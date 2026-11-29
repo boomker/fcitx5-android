@@ -17,7 +17,8 @@ import kotlin.math.ceil
 
 /** Measures configured text metrics, independent of the candidates currently visible. */
 internal class AdaptiveCandidateBarHeight(context: Context, theme: Theme) {
-    private val metrics = context.resources.displayMetrics
+    private val resources = context.resources
+    private val metrics = resources.displayMetrics
     private val candidateUi by lazy {
         CandidateItemUi(context, theme).apply {
             configureHorizontalHighlightSpacing(
@@ -34,7 +35,7 @@ internal class AdaptiveCandidateBarHeight(context: Context, theme: Theme) {
     private data class Configuration(
         val fonts: Long,
         val density: Float,
-        val scaledDensity: Float,
+        val fontScale: Float,
         val annotationOnTop: Boolean,
         val inlineMode: Boolean,
     )
@@ -44,7 +45,7 @@ internal class AdaptiveCandidateBarHeight(context: Context, theme: Theme) {
 
     fun heightDp(annotationOnTop: Boolean, inlineMode: Boolean): Int {
         val current = Configuration(
-            FontProviders.fontGeneration, metrics.density, metrics.scaledDensity,
+            FontProviders.fontGeneration, metrics.density, resources.configuration.fontScale,
             annotationOnTop, inlineMode
         )
         if (current == configuration) return measuredHeightDp
