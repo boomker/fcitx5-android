@@ -14,7 +14,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Properties
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
 fun Project.runCmd(cmd: String, defaultValue: String = ""): String {
     val output = providers.exec {
@@ -87,7 +86,6 @@ val Project.signKey: File?
             val file = File(it).takeIf(File::isAbsolute) ?: rootProject.file(it)
             if (file.exists()) return file
         }
-        @OptIn(ExperimentalEncodingApi::class)
         signKeyBase64?.let {
             if (signKeyTempFile?.exists() == true) {
                 return signKeyTempFile

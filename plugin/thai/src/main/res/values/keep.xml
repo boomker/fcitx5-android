@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Plugin descriptors and descriptions are read dynamically by the host and AboutActivity.
+    App names are referenced through generated build-type aliases. Declare these roots for
+    lint as well as the resource shrinker rules in raw/keep.xml.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@xml/plugin,@string/description,@string/app_name_debug,@string/app_name_release" />

@@ -32,4 +32,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.documentfile)
     implementation(libs.okhttp)
+
+    constraints {
+        implementation(libs.androidx.lifecycle.runtime) {
+            because("Keep transitive Lifecycle and its lint checks aligned with the app.")
+        }
+    }
 }

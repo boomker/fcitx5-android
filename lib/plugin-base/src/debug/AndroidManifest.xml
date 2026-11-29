@@ -17,8 +17,7 @@
             android:name=".AboutActivity"
             android:directBootAware="true"
             android:exported="true"
-            android:theme="@style/DeviceSettingsTheme"
-            tools:targetApi="24">
+            android:theme="@style/DeviceSettingsTheme">
             <intent-filter tools:node="remove">
                 <action android:name="org.fcitx.fcitx5.android.plugin.MANIFEST" />
             </intent-filter>

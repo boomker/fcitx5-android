@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="1.2" android:scaleY="1.2" android:translateX="-10.8" android:translateY="-10.8">
+        <path android:pathData="m40,69.8h28a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1H40a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m35.3,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m43.9,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m52.5,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m61.1,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m69.7,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m35.3,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m43.9,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m52.5,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m61.1,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+        <path android:pathData="m69.7,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" />
+    </group>
+    <path android:pathData="m42.75,28.75v1.88h1.88v5.63h-1.88v15h1.88,8.44 0.94v-15h-0.94,-2.81v-5.63h3.75v-1.88zM54,36.25 L54.75,36.81c0,0 0.75,-0.96 1.49,-2.44h3.38v3.75h-3.75v1.88h9.37v-1.88h-3.75v-3.75h3.75v-1.88h-3.75v-3.75h-1.88v3.75h-2.59c0.41,-1.15 0.72,-2.42 0.72,-3.75h-1.88c0,3.28 -2.63,6.94 -2.63,6.94zM46.5,30.63h1.88v5.63h-1.88zM46.5,38.13h1.88v5.63h1.88v-5.63h1.88v11.25h-7.5v-1.88h5.63v-1.88h-5.63v-1.88h1.88zM55.88,41.88v0.94,8.44h9.37v-9.38zM57.75,43.75h5.62v5.63h-5.62z" android:fillColor="#000000" />
+</vector>

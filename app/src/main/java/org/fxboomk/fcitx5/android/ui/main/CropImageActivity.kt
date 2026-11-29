@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2024-2025 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2024-2026 Fcitx5 for Android Contributors
  */
 
 package org.fxboomk.fcitx5.android.ui.main
@@ -28,11 +28,18 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
 import com.canhub.cropper.CropImageOptions
 import com.canhub.cropper.CropImageView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.ui.common.withLoadingDialog
 import org.fxboomk.fcitx5.android.utils.DefaultAccentColor
 import org.fxboomk.fcitx5.android.utils.item
 import org.fxboomk.fcitx5.android.utils.parcelable
@@ -128,6 +135,8 @@ class CropImageActivity : AppCompatActivity() {
 
     private lateinit var sourceImageUri: Uri
     private lateinit var imagePickerLauncher: ActivityResultLauncher<Intent>
+
+    private var cropJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -246,44 +255,61 @@ class CropImageActivity : AppCompatActivity() {
     }
 
     private fun onCropImage() {
-        val tempOutFile = File.createTempFile("cropped", ".png", cacheDir)
-        try {
-            val bitmap = cropView.getCroppedImage(
-                reqWidth = cropOption.width,
-                reqHeight = cropOption.height,
-                options = CropImageView.RequestSizeOptions.RESIZE_INSIDE,
-            )
-            tempOutFile.outputStream().use { bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            val tempSrcFile = runCatching {
-                val extension = contentResolver.getType(sourceImageUri)?.let {
-                    android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
-                }?.takeIf { it.isNotBlank() } ?: "img"
-                val src = File.createTempFile("source", ".$extension", cacheDir)
-                val input = contentResolver.openInputStream(sourceImageUri)
-                    ?: if (sourceImageUri.scheme == "file") {
-                        val srcPath = sourceImageUri.path ?: return@runCatching null
-                        File(srcPath).inputStream()
-                    } else null
-                if (input == null) return@runCatching null
-                input.use { stream ->
-                    src.outputStream().use { output -> stream.copyTo(output) }
+        if (cropJob?.isActive == true) return
+        cropJob = lifecycleScope.withLoadingDialog(this) {
+            var tempOutFile: File? = null
+            var tempSrcFile: File? = null
+            try {
+                val bitmap = cropView.getCroppedImage(
+                    reqWidth = cropOption.width,
+                    reqHeight = cropOption.height,
+                    options = CropImageView.RequestSizeOptions.RESIZE_INSIDE,
+                )!!
+                val rect = cropView.cropRect!!
+                val rotation = cropView.rotatedDegrees
+                val srcUri = sourceImageUri
+                val outputFile = withContext(Dispatchers.IO) {
+                    val output = File.createTempFile("cropped", ".png", cacheDir).also {
+                        tempOutFile = it
+                    }
+                    output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    tempSrcFile = runCatching {
+                        val extension = contentResolver.getType(srcUri)?.let {
+                            android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
+                        }?.takeIf { it.isNotBlank() } ?: "img"
+                        val src = File.createTempFile("source", ".$extension", cacheDir)
+                        val input = contentResolver.openInputStream(srcUri)
+                            ?: if (srcUri.scheme == "file") {
+                                val srcPath = srcUri.path ?: return@runCatching null
+                                File(srcPath).inputStream()
+                            } else null
+                        if (input == null) return@runCatching null
+                        input.use { stream ->
+                            src.outputStream().use { output -> stream.copyTo(output) }
+                        }
+                        src.takeIf { it.length() > 0L }
+                    }.getOrNull()
+                    output
                 }
-                src.takeIf { it.length() > 0L }
-            }.getOrNull()
-            val success = CropResult.Success(
-                rect = cropView.cropRect!!,
-                rotation = cropView.rotatedDegrees,
-                file = tempOutFile,
-                srcUri = sourceImageUri,
-                srcFile = tempSrcFile
-            )
-            setResult(RESULT_OK, Intent().putExtras(Bundle().apply { putParcelable(CROP_RESULT, success) }))
-        } catch (e: Exception) {
-            tempOutFile.delete()
-            Timber.e("Exception when cropping image: ${e.stackTraceToString()}")
-            toast(e)
-            setResult(RESULT_CANCELED)
+                val success = CropResult.Success(
+                    rect = rect,
+                    rotation = rotation,
+                    file = outputFile,
+                    srcUri = srcUri,
+                    srcFile = tempSrcFile
+                )
+                setResult(RESULT_OK, Intent().putExtras(Bundle().apply { putParcelable(CROP_RESULT, success) }))
+            } catch (e: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    tempOutFile?.delete()
+                    tempSrcFile?.delete()
+                }
+                if (e is CancellationException) throw e
+                Timber.e("Exception when cropping image: ${e.stackTraceToString()}")
+                toast(e)
+                setResult(RESULT_CANCELED)
+            }
+            finish()
         }
-        finish()
     }
 }

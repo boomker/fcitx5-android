@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2025 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fxboomk.fcitx5.android.data
 
@@ -80,7 +80,7 @@ object UserDataManager {
             writeFileTree(dataBasesDir, "databases", zipStream)
             // external
             writeFileTree(externalDir, "external", zipStream)
-            // recently_used moved to SharedPreference and shoud not be exported
+            // recently_used moved to SharedPreference and should not be exported
             // metadata
             zipStream.putNextEntry(ZipEntry("metadata.json"))
             val pkgInfo = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
@@ -135,26 +135,35 @@ object UserDataManager {
         }
     }
 
-    fun import(src: InputStream) = runCatching {
+    fun import(src: InputStream): Result<Metadata> = runCatching {
         ZipInputStream(src).use { zipStream ->
             withTempDir { tempDir ->
-                val extracted = zipStream.extract(tempDir)
-                val metadataFile = extracted.find { it.name == "metadata.json" }
-                    ?: errorRuntime(R.string.exception_user_data_metadata)
+                zipStream.extract(tempDir)
+                val importRoot = userDataImportRoot(tempDir)
+                val metadataFile = File(importRoot, "metadata.json")
+                if (!metadataFile.isFile) {
+                    errorRuntime(R.string.exception_user_data_metadata)
+                }
                 val metadata = json.decodeFromString<Metadata>(metadataFile.readText())
                 if (!isAllowedPackageName(metadata.packageName)) {
                     errorRuntime(R.string.exception_user_data_package_name_mismatch, metadata.packageName)
                 }
-                JsPluginStore.validateBackup(tempDir)
+                JsPluginStore.validateBackup(importRoot)
                 // Copy shared_prefs with package name renaming
-                copySharedPrefs(File(tempDir, "shared_prefs"), sharedPrefsDir, metadata.packageName)
-                copyDir(File(tempDir, "js-voice"), File(appContext.filesDir, "js-voice"))
-                copyDir(File(tempDir, "databases"), dataBasesDir)
-                copyDir(File(tempDir, "external"), externalDir)
-                // keep importing recently_used for backwords compatibility
-                copyDir(File(tempDir, "recently_used"), recentlyUsedDir)
+                copySharedPrefs(File(importRoot, "shared_prefs"), sharedPrefsDir, metadata.packageName)
+                copyDir(File(importRoot, "js-voice"), File(appContext.filesDir, "js-voice"))
+                copyDir(File(importRoot, "databases"), dataBasesDir)
+                copyDir(File(importRoot, "external"), externalDir)
+                // keep importing recently_used for backwards compatibility
+                copyDir(File(importRoot, "recently_used"), recentlyUsedDir)
                 metadata
             }
         }
     }
+}
+
+/** Backups may be wrapped in a single directory when repackaged. */
+internal fun userDataImportRoot(extractedDir: File): File {
+    val topLevel = extractedDir.listFiles().orEmpty()
+    return topLevel.singleOrNull()?.takeIf { it.isDirectory } ?: extractedDir
 }

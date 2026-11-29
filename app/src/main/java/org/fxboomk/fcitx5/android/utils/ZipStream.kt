@@ -1,11 +1,10 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2024 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2024-2026 Fcitx5 for Android Contributors
  */
 
 package org.fxboomk.fcitx5.android.utils
 
-import android.os.Build
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
@@ -18,14 +17,15 @@ fun ZipInputStream.extract(destDir: File): List<File> {
     var entry = nextEntry
     val canonicalDest = destDir.canonicalPath
     while (entry != null) {
-        if (!entry.isDirectory) {
-            val file = File(destDir, entry.name)
-            if (!file.canonicalPath.startsWith(canonicalDest)) throw SecurityException()
-            file.parentFile?.mkdirs()
-            copyTo(file.outputStream())
+        val dest = File(destDir, entry.name).canonicalFile
+        if (dest.path != canonicalDest && !dest.path.startsWith(canonicalDest + File.separator)) {
+            throw SecurityException("ZIP entry escapes destination: ${entry.name}")
+        }
+        if (entry.isDirectory) {
+            dest.mkdirs()
         } else {
-            val dir = File(destDir, entry.name)
-            dir.mkdirs()
+            dest.parentFile?.mkdirs()
+            dest.outputStream().use { copyTo(it) }
         }
         entry = nextEntry
     }

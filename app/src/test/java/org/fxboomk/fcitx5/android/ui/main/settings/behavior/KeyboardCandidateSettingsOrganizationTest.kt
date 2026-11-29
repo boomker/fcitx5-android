@@ -119,7 +119,7 @@ class KeyboardCandidateSettingsOrganizationTest {
             ?.textContent
 
         assertEquals("Floating candidate window", value("candidate_display_mode_floating"))
-        assertEquals("独立悬浮窗", value("llm_prediction_display_mode_floating_window"))
+        assertEquals("Separate floating window", value("llm_prediction_display_mode_floating_window"))
     }
 
     @Test

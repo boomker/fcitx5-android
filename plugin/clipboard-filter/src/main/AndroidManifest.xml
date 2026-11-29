@@ -7,7 +7,10 @@
         <package android:name="org.fcitx.fcitx5.android" />
     </queries>
 
-    <uses-permission android:name="${mainApplicationId}.permission.IPC" />
+    <!-- Signature permission declared by the host, not a misspelled system permission. -->
+    <uses-permission
+        android:name="${mainApplicationId}.permission.IPC"
+        tools:ignore="SystemPermissionTypo" />
 
     <application
         android:icon="@mipmap/ic_launcher_plugin_generic"
@@ -16,8 +19,7 @@
             android:name=".MainService"
             android:directBootAware="true"
             android:exported="true"
-            android:permission="${mainApplicationId}.permission.PLUGIN"
-            tools:targetApi="24">
+            android:permission="${mainApplicationId}.permission.PLUGIN">
             <intent-filter>
                 <action android:name="${mainApplicationId}.plugin.SERVICE" />
             </intent-filter>
