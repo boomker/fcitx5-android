@@ -47,7 +47,6 @@
     <string name="filter_blocked_extensions_summary">支援多個副檔名；用逗號或空格分隔，例如 apk, zip, mp4</string>
     <string name="filter_max_file_size_title">最大檔案大小</string>
     <string name="filter_max_file_size_summary">填入後，大於該大小的圖片或檔案將不接收</string>
-    <string name="filter_max_file_size_unit_title">大小單位</string>
     <string name="filter_min_text_chars_title">最少文字字數</string>
     <string name="filter_min_text_chars_summary">少於該字數的文字不接收，留空表示不限</string>
     <string name="filter_max_text_chars_title">最多文字字數</string>
@@ -80,7 +79,7 @@
     <string name="clipboard_permission_dialog_title">允許存取系統剪貼簿</string>
     <string name="clipboard_permission_open_app_info">開啟應用程式資訊</string>
     <string name="clipboard_permission_open_permissions">開啟權限設定</string>
-    <string name="connecting_to">正在連線到 %s...</string>
+    <string name="connecting_to">正在連線到 %s…</string>
     <string name="connection_failed">連線失敗</string>
     <string name="connection_success">連線成功</string>
     <string name="credential_not_set">未設定</string>
@@ -97,7 +96,7 @@
     <string name="local_test_push_empty">請先輸入文字或選擇檔案</string>
     <string name="local_test_push_failed">測試推送失敗</string>
     <string name="local_test_push_file_selected">已選擇檔案：%s</string>
-    <string name="local_test_push_running">正在測試推送...</string>
+    <string name="local_test_push_running">正在測試推送…</string>
     <string name="local_test_push_success">測試推送成功</string>
     <string name="local_username">帳號</string>
     <string name="manual_capture_empty">目前系統剪貼簿為空或無法讀取</string>
@@ -110,9 +109,15 @@
     <string name="sync_account_summary">帳號：%1$s\n密碼：%2$s</string>
     <string name="sync_filter_segment_extensions">忽略 %1$s</string>
     <string name="sync_filter_segment_file_max">檔案/圖片 ≤ %1$d %2$s</string>
-    <string name="sync_filter_segment_text_max">文字 ≤ %1$d 字</string>
-    <string name="sync_filter_segment_text_min">文字 ≥ %1$d 字</string>
-    <string name="sync_filter_segment_text_range">文字 %1$d-%2$d 字</string>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="other">文字 ≤ %1$d 字</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="other">文字 ≥ %1$d 字</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="other">文字 %1$d-%2$d 字</item>
+    </plurals>
     <string name="sync_network_location_required">請先開啟系統定位服務，才能讀取附近的 Wi-Fi 網路。</string>
     <string name="sync_network_manual_blocked_disallowed_ssid">目前 Wi-Fi「%1$s」不在允許清單中，無法建立連線或同步資料。</string>
     <string name="sync_network_manual_blocked_empty">尚未選擇允許同步的 Wi-Fi 網路，無法建立連線或同步資料。</string>
@@ -122,11 +127,15 @@
     <string name="sync_network_open_location_settings">開啟定位設定</string>
     <string name="sync_network_permission_required">請先允許定位資訊與附近 Wi-Fi 權限，才能讀取附近的 Wi-Fi 網路。</string>
     <string name="sync_network_scan_empty">目前沒有掃描到可供選擇的 Wi-Fi 網路。</string>
-    <string name="sync_network_selected_wifi_summary_count">已選擇 %1$d 個 Wi-Fi 網路</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="other">已選擇 %1$d 個 Wi-Fi 網路</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s（目前不可見）</string>
-    <string name="sync_network_summary_allowed_count">僅在允許的 Wi-Fi 網路同步（已選 %1$d 個）</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="other">僅在允許的 Wi-Fi 網路同步（已選 %1$d 個）</item>
+    </plurals>
     <string name="sync_network_summary_allowed_empty">僅在允許的 Wi-Fi 網路同步（未選擇網路）</string>
     <string name="sync_network_summary_wifi_only">僅使用 Wi-Fi 同步</string>
-    <string name="testing_connection">正在測試連線...</string>
+    <string name="testing_connection">正在測試連線…</string>
     <string name="unknown_error">未知錯誤</string>
 </resources>

@@ -38,13 +38,17 @@
     <string name="sync_network_summary_any">允许任意网络同步</string>
     <string name="sync_network_summary_wifi_only">仅使用 Wi-Fi 同步</string>
     <string name="sync_network_summary_allowed_empty">仅在允许的 Wi-Fi 网络同步（未选择网络）</string>
-    <string name="sync_network_summary_allowed_count">仅在允许的 Wi-Fi 网络同步（已选 %1$d 个）</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="other">仅在允许的 Wi-Fi 网络同步（已选 %1$d 个）</item>
+    </plurals>
     <string name="sync_network_wifi_only_title">仅使用 Wi-Fi 同步</string>
     <string name="sync_network_allowed_wifi_only_title">仅在允许的 Wi-Fi 网络同步</string>
     <string name="sync_network_allowed_wifi_only_summary">启用后，只有连上勾选的 Wi-Fi 才会同步</string>
     <string name="sync_network_selected_wifi_title">选择 Wi-Fi 网络</string>
     <string name="sync_network_selected_wifi_summary_empty">未选择任何 Wi-Fi 网络</string>
-    <string name="sync_network_selected_wifi_summary_count">已选择 %1$d 个 Wi-Fi 网络</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="other">已选择 %1$d 个 Wi-Fi 网络</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s（当前不可见）</string>
     <string name="sync_network_permission_required">请先允许位置信息与附近 Wi-Fi 权限，才能读取附近的 Wi-Fi 网络。</string>
     <string name="sync_network_location_required">请先打开系统定位服务，才能读取附近的 Wi-Fi 网络。</string>
@@ -68,9 +72,15 @@
     <string name="sync_filter_category_preview">当前规则</string>
     <string name="sync_filter_preview_title">规则预览</string>
     <string name="sync_filter_preview_empty">当前未启用任何过滤规则</string>
-    <string name="sync_filter_segment_text_range">文本 %1$d-%2$d 字</string>
-    <string name="sync_filter_segment_text_min">文本 ≥ %1$d 字</string>
-    <string name="sync_filter_segment_text_max">文本 ≤ %1$d 字</string>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="other">文本 %1$d-%2$d 字</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="other">文本 ≥ %1$d 字</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="other">文本 ≤ %1$d 字</item>
+    </plurals>
     <string name="sync_filter_segment_extensions">忽略 %1$s</string>
     <string name="sync_filter_segment_file_max">文件/图片 ≤ %1$d %2$s</string>
     <string name="filter_hint_title">生效说明</string>
@@ -80,17 +90,6 @@
     <string name="filter_max_file_size_title">最大文件大小</string>
     <string name="filter_max_file_size_summary">填写后大于该大小的图片或文件不接收</string>
     <string name="filter_max_file_size_value">当前：%1$s %2$s</string>
-    <string name="filter_max_file_size_unit_title">大小单位</string>
-    <string-array name="filter_file_size_unit_entries">
-        <item>KB</item>
-        <item>MB</item>
-        <item>GB</item>
-    </string-array>
-    <string-array name="filter_file_size_unit_values">
-        <item>KB</item>
-        <item>MB</item>
-        <item>GB</item>
-    </string-array>
     <string name="filter_min_text_chars_title">最少文本字符数</string>
     <string name="filter_min_text_chars_summary">少于该字符数的文本不接收，留空表示不限</string>
     <string name="filter_max_text_chars_title">最多文本字符数</string>
@@ -111,14 +110,14 @@
     <string name="local_test_push_send">发送</string>
     <string name="local_test_push_empty">请先输入文本或选择文件</string>
     <string name="local_test_push_file_selected">已选择文件：%s</string>
-    <string name="local_test_push_running">正在测试推送...</string>
+    <string name="local_test_push_running">正在测试推送…</string>
     <string name="local_test_push_success">测试推送成功</string>
     <string name="local_test_push_failed">测试推送失败</string>
     <string name="please_set_server_address">请先设置服务器地址</string>
     <string name="quick_sync_required_title">请先开启同步</string>
     <string name="quick_sync_required_message">测试连接前需要先打开“开启同步”。</string>
-    <string name="testing_connection">正在测试连接...</string>
-    <string name="connecting_to">正在连接到 %s...</string>
+    <string name="testing_connection">正在测试连接…</string>
+    <string name="connecting_to">正在连接到 %s…</string>
     <string name="connection_success">连接成功</string>
     <string name="connection_failed">连接失败</string>
     <string name="unknown_error">未知错误</string>

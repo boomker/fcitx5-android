@@ -95,15 +95,20 @@ object SyncFilterPrefs {
         if (state.minTextChars != null || state.maxTextChars != null) {
             segments += when {
                 state.minTextChars != null && state.maxTextChars != null ->
-                    context.getString(
-                        R.string.sync_filter_segment_text_range,
+                    context.resources.getQuantityString(
+                        R.plurals.sync_filter_segment_text_range,
+                        state.maxTextChars,
                         state.minTextChars,
                         state.maxTextChars
                     )
                 state.minTextChars != null ->
-                    context.getString(R.string.sync_filter_segment_text_min, state.minTextChars)
+                    context.resources.getQuantityString(
+                        R.plurals.sync_filter_segment_text_min, state.minTextChars, state.minTextChars
+                    )
                 else ->
-                    context.getString(R.string.sync_filter_segment_text_max, state.maxTextChars ?: 0)
+                    context.resources.getQuantityString(
+                        R.plurals.sync_filter_segment_text_max, state.maxTextChars ?: 0, state.maxTextChars ?: 0
+                    )
             }
         }
 

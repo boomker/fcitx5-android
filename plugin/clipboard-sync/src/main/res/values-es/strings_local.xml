@@ -47,7 +47,6 @@
     <string name="filter_blocked_extensions_summary">Se admiten varias extensiones; sepárelas con comas o espacios, por ejemplo: apk, zip, mp4</string>
     <string name="filter_max_file_size_title">Tamaño máximo del archivo</string>
     <string name="filter_max_file_size_summary">Al rellenarlo, no se recibirán imágenes o archivos mayores que ese tamaño</string>
-    <string name="filter_max_file_size_unit_title">Unidad de tamaño</string>
     <string name="filter_min_text_chars_title">Mínimo de caracteres de texto</string>
     <string name="filter_min_text_chars_summary">No se recibirá texto con menos caracteres que este valor; vacío significa sin límite</string>
     <string name="filter_max_text_chars_title">Máximo de caracteres de texto</string>
@@ -80,7 +79,7 @@
     <string name="clipboard_permission_dialog_title">Permitir acceso al portapapeles del sistema</string>
     <string name="clipboard_permission_open_app_info">Abrir información de la aplicación</string>
     <string name="clipboard_permission_open_permissions">Abrir configuración de permisos</string>
-    <string name="connecting_to">Conectando a %s...</string>
+    <string name="connecting_to">Conectando a %s…</string>
     <string name="connection_failed">Error de conexión</string>
     <string name="connection_success">Conexión correcta</string>
     <string name="credential_not_set">No configurado</string>
@@ -97,7 +96,7 @@
     <string name="local_test_push_empty">Introduzca texto o seleccione un archivo primero</string>
     <string name="local_test_push_failed">Error en la prueba de envío</string>
     <string name="local_test_push_file_selected">Archivo seleccionado: %s</string>
-    <string name="local_test_push_running">Probando el envío...</string>
+    <string name="local_test_push_running">Probando el envío…</string>
     <string name="local_test_push_success">Prueba de envío correcta</string>
     <string name="local_username">Cuenta</string>
     <string name="manual_capture_empty">El portapapeles del sistema está vacío o no se puede leer</string>
@@ -110,9 +109,21 @@
     <string name="sync_account_summary">Cuenta: %1$s\nContraseña: %2$s</string>
     <string name="sync_filter_segment_extensions">Ignorar %1$s</string>
     <string name="sync_filter_segment_file_max">Archivo/imagen ≤ %1$d %2$s</string>
-    <string name="sync_filter_segment_text_max">Texto ≤ %1$d caracteres</string>
-    <string name="sync_filter_segment_text_min">Texto ≥ %1$d caracteres</string>
-    <string name="sync_filter_segment_text_range">Texto %1$d-%2$d caracteres</string>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="one">Texto ≤ %1$d carácter</item>
+        <item quantity="many">Texto ≤ %1$d caracteres</item>
+        <item quantity="other">Texto ≤ %1$d caracteres</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="one">Texto ≥ %1$d carácter</item>
+        <item quantity="many">Texto ≥ %1$d caracteres</item>
+        <item quantity="other">Texto ≥ %1$d caracteres</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="one">Texto %1$d-%2$d carácter</item>
+        <item quantity="many">Texto %1$d-%2$d caracteres</item>
+        <item quantity="other">Texto %1$d-%2$d caracteres</item>
+    </plurals>
     <string name="sync_network_location_required">Active primero el servicio de ubicación del sistema para leer las redes Wi-Fi cercanas.</string>
     <string name="sync_network_manual_blocked_disallowed_ssid">La red Wi-Fi actual «%1$s» no está en la lista permitida. No se puede establecer una conexión ni sincronizar datos.</string>
     <string name="sync_network_manual_blocked_empty">No se ha seleccionado ninguna red Wi-Fi permitida para la sincronización. No se puede establecer una conexión ni sincronizar datos.</string>
@@ -122,11 +133,19 @@
     <string name="sync_network_open_location_settings">Abrir configuración de ubicación</string>
     <string name="sync_network_permission_required">Permita primero los permisos de ubicación y Wi-Fi cercano para leer las redes Wi-Fi cercanas.</string>
     <string name="sync_network_scan_empty">No se han encontrado redes Wi-Fi disponibles para seleccionar.</string>
-    <string name="sync_network_selected_wifi_summary_count">%1$d redes Wi-Fi seleccionadas</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="one">%1$d red Wi-Fi seleccionada</item>
+        <item quantity="many">%1$d redes Wi-Fi seleccionadas</item>
+        <item quantity="other">%1$d redes Wi-Fi seleccionadas</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s (no visible actualmente)</string>
-    <string name="sync_network_summary_allowed_count">Sincronizar solo en redes Wi-Fi permitidas (%1$d seleccionadas)</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="one">Sincronizar solo en la red Wi-Fi permitida (%1$d seleccionada)</item>
+        <item quantity="many">Sincronizar solo en redes Wi-Fi permitidas (%1$d seleccionadas)</item>
+        <item quantity="other">Sincronizar solo en redes Wi-Fi permitidas (%1$d seleccionadas)</item>
+    </plurals>
     <string name="sync_network_summary_allowed_empty">Sincronizar solo en redes Wi-Fi permitidas (ninguna red seleccionada)</string>
     <string name="sync_network_summary_wifi_only">Sincronizar solo mediante Wi-Fi</string>
-    <string name="testing_connection">Probando la conexión...</string>
+    <string name="testing_connection">Probando la conexión…</string>
     <string name="unknown_error">Error desconocido</string>
 </resources>

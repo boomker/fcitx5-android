@@ -47,7 +47,6 @@
     <string name="filter_blocked_extensions_summary">여러 확장자를 지원합니다. 쉼표나 공백으로 구분하세요. 예: apk, zip, mp4</string>
     <string name="filter_max_file_size_title">최대 파일 크기</string>
     <string name="filter_max_file_size_summary">설정하면 해당 크기를 초과하는 이미지나 파일은 받지 않습니다</string>
-    <string name="filter_max_file_size_unit_title">크기 단위</string>
     <string name="filter_min_text_chars_title">최소 텍스트 문자 수</string>
     <string name="filter_min_text_chars_summary">이 값보다 짧은 텍스트는 받지 않습니다. 비워 두면 제한이 없습니다</string>
     <string name="filter_max_text_chars_title">최대 텍스트 문자 수</string>
@@ -80,7 +79,7 @@
     <string name="clipboard_permission_dialog_title">시스템 클립보드 접근 허용</string>
     <string name="clipboard_permission_open_app_info">앱 정보 열기</string>
     <string name="clipboard_permission_open_permissions">권한 설정 열기</string>
-    <string name="connecting_to">%s에 연결하는 중...</string>
+    <string name="connecting_to">%s에 연결하는 중…</string>
     <string name="connection_failed">연결 실패</string>
     <string name="connection_success">연결 성공</string>
     <string name="credential_not_set">설정되지 않음</string>
@@ -97,7 +96,7 @@
     <string name="local_test_push_empty">먼저 텍스트를 입력하거나 파일을 선택하세요</string>
     <string name="local_test_push_failed">테스트 전송 실패</string>
     <string name="local_test_push_file_selected">선택한 파일: %s</string>
-    <string name="local_test_push_running">테스트 전송 중...</string>
+    <string name="local_test_push_running">테스트 전송 중…</string>
     <string name="local_test_push_success">테스트 전송 성공</string>
     <string name="local_username">계정</string>
     <string name="manual_capture_empty">시스템 클립보드가 비어 있거나 읽을 수 없습니다</string>
@@ -110,9 +109,15 @@
     <string name="sync_account_summary">계정: %1$s\n비밀번호: %2$s</string>
     <string name="sync_filter_segment_extensions">%1$s 무시</string>
     <string name="sync_filter_segment_file_max">파일/이미지 ≤ %1$d %2$s</string>
-    <string name="sync_filter_segment_text_max">텍스트 ≤ %1$d자</string>
-    <string name="sync_filter_segment_text_min">텍스트 ≥ %1$d자</string>
-    <string name="sync_filter_segment_text_range">텍스트 %1$d-%2$d자</string>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="other">텍스트 ≤ %1$d자</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="other">텍스트 ≥ %1$d자</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="other">텍스트 %1$d-%2$d자</item>
+    </plurals>
     <string name="sync_network_location_required">주변 Wi-Fi 네트워크를 읽으려면 먼저 시스템 위치 서비스를 켜세요.</string>
     <string name="sync_network_manual_blocked_disallowed_ssid">현재 Wi-Fi “%1$s”는 허용 목록에 없습니다. 연결을 설정하거나 데이터를 동기화할 수 없습니다.</string>
     <string name="sync_network_manual_blocked_empty">동기화를 허용할 Wi-Fi 네트워크가 선택되지 않았습니다. 연결을 설정하거나 데이터를 동기화할 수 없습니다.</string>
@@ -122,11 +127,15 @@
     <string name="sync_network_open_location_settings">위치 설정 열기</string>
     <string name="sync_network_permission_required">주변 Wi-Fi 네트워크를 읽으려면 먼저 위치 및 주변 Wi-Fi 권한을 허용하세요.</string>
     <string name="sync_network_scan_empty">선택할 수 있는 Wi-Fi 네트워크를 찾지 못했습니다.</string>
-    <string name="sync_network_selected_wifi_summary_count">%1$d개의 Wi-Fi 네트워크 선택됨</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="other">%1$d개의 Wi-Fi 네트워크 선택됨</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s(현재 표시되지 않음)</string>
-    <string name="sync_network_summary_allowed_count">허용된 Wi-Fi 네트워크에서만 동기화(%1$d개 선택됨)</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="other">허용된 Wi-Fi 네트워크에서만 동기화(%1$d개 선택됨)</item>
+    </plurals>
     <string name="sync_network_summary_allowed_empty">허용된 Wi-Fi 네트워크에서만 동기화(네트워크를 선택하지 않음)</string>
     <string name="sync_network_summary_wifi_only">Wi-Fi에서만 동기화</string>
-    <string name="testing_connection">연결 테스트 중...</string>
+    <string name="testing_connection">연결 테스트 중…</string>
     <string name="unknown_error">알 수 없는 오류</string>
 </resources>

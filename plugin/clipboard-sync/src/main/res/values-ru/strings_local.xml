@@ -47,7 +47,6 @@
     <string name="filter_blocked_extensions_summary">Поддерживается несколько расширений; разделяйте их запятыми или пробелами, например: apk, zip, mp4</string>
     <string name="filter_max_file_size_title">Максимальный размер файла</string>
     <string name="filter_max_file_size_summary">После заполнения изображения или файлы больше этого размера приниматься не будут</string>
-    <string name="filter_max_file_size_unit_title">Единица размера</string>
     <string name="filter_min_text_chars_title">Минимальное число символов</string>
     <string name="filter_min_text_chars_summary">Текст короче этого значения приниматься не будет; пусто — без ограничений</string>
     <string name="filter_max_text_chars_title">Максимальное число символов</string>
@@ -80,7 +79,7 @@
     <string name="clipboard_permission_dialog_title">Разрешить доступ к системному буферу обмена</string>
     <string name="clipboard_permission_open_app_info">Открыть сведения о приложении</string>
     <string name="clipboard_permission_open_permissions">Открыть настройки разрешений</string>
-    <string name="connecting_to">Подключение к %s...</string>
+    <string name="connecting_to">Подключение к %s…</string>
     <string name="connection_failed">Не удалось подключиться</string>
     <string name="connection_success">Подключение установлено</string>
     <string name="credential_not_set">Не задано</string>
@@ -97,7 +96,7 @@
     <string name="local_test_push_empty">Сначала введите текст или выберите файл</string>
     <string name="local_test_push_failed">Тестовая отправка не удалась</string>
     <string name="local_test_push_file_selected">Выбранный файл: %s</string>
-    <string name="local_test_push_running">Выполняется тестовая отправка...</string>
+    <string name="local_test_push_running">Выполняется тестовая отправка…</string>
     <string name="local_test_push_success">Тестовая отправка выполнена успешно</string>
     <string name="local_username">Учётная запись</string>
     <string name="manual_capture_empty">Системный буфер обмена пуст или недоступен для чтения</string>
@@ -110,9 +109,24 @@
     <string name="sync_account_summary">Учётная запись: %1$s\nПароль: %2$s</string>
     <string name="sync_filter_segment_extensions">Игнорировать %1$s</string>
     <string name="sync_filter_segment_file_max">Файл/изображение ≤ %1$d %2$s</string>
-    <string name="sync_filter_segment_text_max">Текст ≤ %1$d симв.</string>
-    <string name="sync_filter_segment_text_min">Текст ≥ %1$d симв.</string>
-    <string name="sync_filter_segment_text_range">Текст %1$d-%2$d симв.</string>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="one">Текст ≤ %1$d символ</item>
+        <item quantity="few">Текст ≤ %1$d символа</item>
+        <item quantity="many">Текст ≤ %1$d символов</item>
+        <item quantity="other">Текст ≤ %1$d симв.</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="one">Текст ≥ %1$d символ</item>
+        <item quantity="few">Текст ≥ %1$d символа</item>
+        <item quantity="many">Текст ≥ %1$d символов</item>
+        <item quantity="other">Текст ≥ %1$d симв.</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="one">Текст %1$d-%2$d символ</item>
+        <item quantity="few">Текст %1$d-%2$d символа</item>
+        <item quantity="many">Текст %1$d-%2$d символов</item>
+        <item quantity="other">Текст %1$d-%2$d симв.</item>
+    </plurals>
     <string name="sync_network_location_required">Сначала включите системную геолокацию, чтобы читать доступные сети Wi-Fi.</string>
     <string name="sync_network_manual_blocked_disallowed_ssid">Текущая сеть Wi-Fi «%1$s» отсутствует в списке разрешённых. Подключение и синхронизация данных невозможны.</string>
     <string name="sync_network_manual_blocked_empty">Не выбрана разрешённая для синхронизации сеть Wi-Fi. Подключение и синхронизация данных невозможны.</string>
@@ -122,11 +136,21 @@
     <string name="sync_network_open_location_settings">Открыть настройки геолокации</string>
     <string name="sync_network_permission_required">Сначала предоставьте разрешения на геолокацию и поиск Wi-Fi поблизости, чтобы читать доступные сети Wi-Fi.</string>
     <string name="sync_network_scan_empty">Не найдено доступных для выбора сетей Wi-Fi.</string>
-    <string name="sync_network_selected_wifi_summary_count">Выбрано сетей Wi-Fi: %1$d</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="one">Выбрана %1$d сеть Wi-Fi</item>
+        <item quantity="few">Выбраны %1$d сети Wi-Fi</item>
+        <item quantity="many">Выбрано %1$d сетей Wi-Fi</item>
+        <item quantity="other">Выбрано сетей Wi-Fi: %1$d</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s (сейчас не видна)</string>
-    <string name="sync_network_summary_allowed_count">Синхронизировать только в разрешённых сетях Wi-Fi (выбрано: %1$d)</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="one">Синхронизировать только в разрешённых сетях Wi-Fi (выбрано: %1$d)</item>
+        <item quantity="few">Синхронизировать только в разрешённых сетях Wi-Fi (выбрано: %1$d)</item>
+        <item quantity="many">Синхронизировать только в разрешённых сетях Wi-Fi (выбрано: %1$d)</item>
+        <item quantity="other">Синхронизировать только в разрешённых сетях Wi-Fi (выбрано: %1$d)</item>
+    </plurals>
     <string name="sync_network_summary_allowed_empty">Синхронизировать только в разрешённых сетях Wi-Fi (сети не выбраны)</string>
     <string name="sync_network_summary_wifi_only">Синхронизировать только по Wi-Fi</string>
-    <string name="testing_connection">Проверка подключения...</string>
+    <string name="testing_connection">Проверка подключения…</string>
     <string name="unknown_error">Неизвестная ошибка</string>
 </resources>

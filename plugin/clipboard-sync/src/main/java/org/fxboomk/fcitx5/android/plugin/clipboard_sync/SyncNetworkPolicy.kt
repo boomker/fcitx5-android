@@ -68,7 +68,9 @@ object SyncNetworkPolicy {
         val state = loadState(prefs)
         return when {
             state.allowedWifiOnly && state.allowedSsids.isNotEmpty() ->
-                context.getString(R.string.sync_network_summary_allowed_count, state.allowedSsids.size)
+                context.resources.getQuantityString(
+                    R.plurals.sync_network_summary_allowed_count, state.allowedSsids.size, state.allowedSsids.size
+                )
 
             state.allowedWifiOnly ->
                 context.getString(R.string.sync_network_summary_allowed_empty)
@@ -84,7 +86,7 @@ object SyncNetworkPolicy {
     fun buildSelectedWifiSummary(context: Context, prefs: SharedPreferences): String {
         val count = loadState(prefs).allowedSsids.size
         return if (count > 0) {
-            context.getString(R.string.sync_network_selected_wifi_summary_count, count)
+            context.resources.getQuantityString(R.plurals.sync_network_selected_wifi_summary_count, count, count)
         } else {
             context.getString(R.string.sync_network_selected_wifi_summary_empty)
         }

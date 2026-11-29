@@ -38,13 +38,19 @@
     <string name="sync_network_summary_any">Allow sync on any network</string>
     <string name="sync_network_summary_wifi_only">Sync over Wi-Fi only</string>
     <string name="sync_network_summary_allowed_empty">Sync only on allowed Wi-Fi networks (none selected)</string>
-    <string name="sync_network_summary_allowed_count">Sync only on allowed Wi-Fi networks (%1$d selected)</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="one">Sync only on the allowed Wi-Fi network (%1$d selected)</item>
+        <item quantity="other">Sync only on allowed Wi-Fi networks (%1$d selected)</item>
+    </plurals>
     <string name="sync_network_wifi_only_title">Sync over Wi-Fi only</string>
     <string name="sync_network_allowed_wifi_only_title">Sync only on allowed Wi-Fi networks</string>
     <string name="sync_network_allowed_wifi_only_summary">When enabled, sync is available only on selected Wi-Fi networks</string>
     <string name="sync_network_selected_wifi_title">Select Wi-Fi networks</string>
     <string name="sync_network_selected_wifi_summary_empty">No Wi-Fi networks selected</string>
-    <string name="sync_network_selected_wifi_summary_count">%1$d Wi-Fi networks selected</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="one">%1$d Wi-Fi network selected</item>
+        <item quantity="other">%1$d Wi-Fi networks selected</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s (currently unavailable)</string>
     <string name="sync_network_permission_required">Allow location and nearby Wi-Fi permissions to read nearby Wi-Fi networks.</string>
     <string name="sync_network_location_required">Turn on system location services to read nearby Wi-Fi networks.</string>
@@ -68,9 +74,18 @@
     <string name="sync_filter_category_preview">Current rules</string>
     <string name="sync_filter_preview_title">Rule preview</string>
     <string name="sync_filter_preview_empty">No filter rules are currently enabled</string>
-    <string name="sync_filter_segment_text_range">Text: %1$d–%2$d characters</string>
-    <string name="sync_filter_segment_text_min">Text: ≥ %1$d characters</string>
-    <string name="sync_filter_segment_text_max">Text: ≤ %1$d characters</string>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="one">Text: %1$d–%2$d character</item>
+        <item quantity="other">Text: %1$d–%2$d characters</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="one">Text: ≥ %1$d character</item>
+        <item quantity="other">Text: ≥ %1$d characters</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="one">Text: ≤ %1$d character</item>
+        <item quantity="other">Text: ≤ %1$d characters</item>
+    </plurals>
     <string name="sync_filter_segment_extensions">Ignore %1$s</string>
     <string name="sync_filter_segment_file_max">Files/images: ≤ %1$d %2$s</string>
     <string name="filter_hint_title">How filters work</string>
@@ -80,17 +95,6 @@
     <string name="filter_max_file_size_title">Maximum file size</string>
     <string name="filter_max_file_size_summary">Images and files larger than this size will not be received</string>
     <string name="filter_max_file_size_value">Current: %1$s %2$s</string>
-    <string name="filter_max_file_size_unit_title">Size unit</string>
-    <string-array name="filter_file_size_unit_entries">
-        <item>KB</item>
-        <item>MB</item>
-        <item>GB</item>
-    </string-array>
-    <string-array name="filter_file_size_unit_values">
-        <item>KB</item>
-        <item>MB</item>
-        <item>GB</item>
-    </string-array>
     <string name="filter_min_text_chars_title">Minimum text length</string>
     <string name="filter_min_text_chars_summary">Text shorter than this number of characters will not be received. Leave empty for no limit</string>
     <string name="filter_max_text_chars_title">Maximum text length</string>
@@ -111,14 +115,14 @@
     <string name="local_test_push_send">Send</string>
     <string name="local_test_push_empty">Enter text or select a file first</string>
     <string name="local_test_push_file_selected">Selected file: %s</string>
-    <string name="local_test_push_running">Testing upload...</string>
+    <string name="local_test_push_running">Testing upload…</string>
     <string name="local_test_push_success">Test upload succeeded</string>
     <string name="local_test_push_failed">Test upload failed</string>
     <string name="please_set_server_address">Set the server address first</string>
     <string name="quick_sync_required_title">Enable sync first</string>
     <string name="quick_sync_required_message">Turn on Enable sync before testing the connection.</string>
-    <string name="testing_connection">Testing connection...</string>
-    <string name="connecting_to">Connecting to %s...</string>
+    <string name="testing_connection">Testing connection…</string>
+    <string name="connecting_to">Connecting to %s…</string>
     <string name="connection_success">Connection successful</string>
     <string name="connection_failed">Connection failed</string>
     <string name="unknown_error">Unknown error</string>

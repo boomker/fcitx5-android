@@ -47,7 +47,6 @@
     <string name="filter_blocked_extensions_summary">Mehrere Endungen werden unterstützt; trennen Sie sie mit Kommas oder Leerzeichen, z. B. apk, zip, mp4</string>
     <string name="filter_max_file_size_title">Maximale Dateigröße</string>
     <string name="filter_max_file_size_summary">Wenn gesetzt, werden Bilder oder Dateien über dieser Größe nicht empfangen</string>
-    <string name="filter_max_file_size_unit_title">Größeneinheit</string>
     <string name="filter_min_text_chars_title">Minimale Textlänge</string>
     <string name="filter_min_text_chars_summary">Texte mit weniger Zeichen als dieser Wert werden nicht empfangen; leer bedeutet unbegrenzt</string>
     <string name="filter_max_text_chars_title">Maximale Textlänge</string>
@@ -80,7 +79,7 @@
     <string name="clipboard_permission_dialog_title">Zugriff auf die Systemzwischenablage erlauben</string>
     <string name="clipboard_permission_open_app_info">App-Informationen öffnen</string>
     <string name="clipboard_permission_open_permissions">Berechtigungseinstellungen öffnen</string>
-    <string name="connecting_to">Verbindung mit %s wird hergestellt...</string>
+    <string name="connecting_to">Verbindung mit %s wird hergestellt…</string>
     <string name="connection_failed">Verbindung fehlgeschlagen</string>
     <string name="connection_success">Verbindung erfolgreich</string>
     <string name="credential_not_set">Nicht festgelegt</string>
@@ -97,7 +96,7 @@
     <string name="local_test_push_empty">Geben Sie zuerst Text ein oder wählen Sie eine Datei aus</string>
     <string name="local_test_push_failed">Testübertragung fehlgeschlagen</string>
     <string name="local_test_push_file_selected">Ausgewählte Datei: %s</string>
-    <string name="local_test_push_running">Testübertragung läuft...</string>
+    <string name="local_test_push_running">Testübertragung läuft…</string>
     <string name="local_test_push_success">Testübertragung erfolgreich</string>
     <string name="local_username">Konto</string>
     <string name="manual_capture_empty">Die Systemzwischenablage ist leer oder kann nicht gelesen werden</string>
@@ -110,9 +109,18 @@
     <string name="sync_account_summary">Konto: %1$s\nPasswort: %2$s</string>
     <string name="sync_filter_segment_extensions">%1$s ignorieren</string>
     <string name="sync_filter_segment_file_max">Datei/Bild ≤ %1$d %2$s</string>
-    <string name="sync_filter_segment_text_max">Text ≤ %1$d Zeichen</string>
-    <string name="sync_filter_segment_text_min">Text ≥ %1$d Zeichen</string>
-    <string name="sync_filter_segment_text_range">Text %1$d-%2$d Zeichen</string>
+    <plurals name="sync_filter_segment_text_max">
+        <item quantity="one">Text ≤ %1$d Zeichen</item>
+        <item quantity="other">Text ≤ %1$d Zeichen</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_min">
+        <item quantity="one">Text ≥ %1$d Zeichen</item>
+        <item quantity="other">Text ≥ %1$d Zeichen</item>
+    </plurals>
+    <plurals name="sync_filter_segment_text_range">
+        <item quantity="one">Text %1$d-%2$d Zeichen</item>
+        <item quantity="other">Text %1$d-%2$d Zeichen</item>
+    </plurals>
     <string name="sync_network_location_required">Aktivieren Sie zuerst die Systemortung, um WLAN-Netzwerke in der Nähe zu lesen.</string>
     <string name="sync_network_manual_blocked_disallowed_ssid">Das aktuelle WLAN „%1$s“ ist nicht in der Zulassungsliste. Es kann keine Verbindung hergestellt oder Daten synchronisiert werden.</string>
     <string name="sync_network_manual_blocked_empty">Es wurde kein WLAN für die Synchronisierung ausgewählt. Es kann keine Verbindung hergestellt oder Daten synchronisiert werden.</string>
@@ -122,11 +130,17 @@
     <string name="sync_network_open_location_settings">Standorteinstellungen öffnen</string>
     <string name="sync_network_permission_required">Erlauben Sie zuerst Standort- und WLAN-Berechtigungen für Geräte in der Nähe, um WLAN-Netzwerke in der Nähe zu lesen.</string>
     <string name="sync_network_scan_empty">Derzeit wurden keine auswählbaren WLAN-Netzwerke gefunden.</string>
-    <string name="sync_network_selected_wifi_summary_count">%1$d WLAN-Netzwerke ausgewählt</string>
+    <plurals name="sync_network_selected_wifi_summary_count">
+        <item quantity="one">%1$d WLAN-Netzwerk ausgewählt</item>
+        <item quantity="other">%1$d WLAN-Netzwerke ausgewählt</item>
+    </plurals>
     <string name="sync_network_selected_wifi_unavailable">%1$s (derzeit nicht sichtbar)</string>
-    <string name="sync_network_summary_allowed_count">Nur in zugelassenen WLAN-Netzwerken synchronisieren (%1$d ausgewählt)</string>
+    <plurals name="sync_network_summary_allowed_count">
+        <item quantity="one">Nur im zugelassenen WLAN-Netzwerk synchronisieren (%1$d ausgewählt)</item>
+        <item quantity="other">Nur in zugelassenen WLAN-Netzwerken synchronisieren (%1$d ausgewählt)</item>
+    </plurals>
     <string name="sync_network_summary_allowed_empty">Nur in zugelassenen WLAN-Netzwerken synchronisieren (keine Netzwerke ausgewählt)</string>
     <string name="sync_network_summary_wifi_only">Nur über WLAN synchronisieren</string>
-    <string name="testing_connection">Verbindung wird getestet...</string>
+    <string name="testing_connection">Verbindung wird getestet…</string>
     <string name="unknown_error">Unbekannter Fehler</string>
 </resources>
