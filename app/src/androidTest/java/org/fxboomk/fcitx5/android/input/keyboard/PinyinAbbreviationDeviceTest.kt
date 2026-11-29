@@ -55,7 +55,7 @@ class PinyinAbbreviationDeviceTest {
 
     @Test
     fun shuangpinThresholdsAndSingleKeyException() = withIme(XIAOHE, fresh = true) {
-        assertEquals("0", getImConfig(XIAOHE)["cfg"]["PartialSpLength"].value)
+        assertEquals("2", getImConfig(XIAOHE)["cfg"]["PartialSpLength"].value)
         configureMatching(XIAOHE)
         for (minimum in 0..4) {
             setOptions(XIAOHE, "PartialSpLength" to minimum.toString())

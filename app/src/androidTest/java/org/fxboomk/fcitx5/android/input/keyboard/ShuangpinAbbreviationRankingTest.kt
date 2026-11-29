@@ -54,6 +54,7 @@ import org.fxboomk.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fxboomk.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
 import org.fxboomk.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow
 import org.fxboomk.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
+import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
 import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode
 import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidateViewAdapter
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
@@ -198,8 +199,8 @@ class ShuangpinAbbreviationRankingTest {
                 ui.windowManager.attachWindow(KeyboardWindow)
             }
             ui.type("vgr")
-            ui.awaitRow("the native-mapped best abbreviation after returning from expansion") {
-                ui.visibleHolders().any { it.candidate.isBestAbbreviation }
+            val selectableRow = ui.awaitStableRow("the native-mapped best abbreviation after returning from expansion") {
+                it.candidates.any { candidate -> candidate.isBestAbbreviation }
             }
             ui.awaitComposingEditor()
             val flow = scene.api { eventFlow }
@@ -210,6 +211,8 @@ class ShuangpinAbbreviationRankingTest {
                     }
                 }
                 onMain {
+                    assertEquals("The bound abbreviation changed before its click", selectableRow,
+                        ui.boundRowSnapshot(selectableRow.revision))
                     val holder = ui.visibleHolders().single { it.candidate.isBestAbbreviation }
                     assertEquals(holder.candidate.nativeIndex, holder.idx)
                     assertTrue("The real abbreviation candidate view did not accept its click", holder.itemView.performClick())
@@ -522,6 +525,7 @@ class ShuangpinAbbreviationRankingTest {
         var ui: UiSession? = null
         scene.usesRealEditor = true
         try {
+            scene.clearSyntheticContext()
             onMain {
                 prefs.candidates.mode.setValue(FloatingCandidatesMode.InputDevice)
                 prefs.keyboard.horizontalCandidateStyle.setValue(candidateStyle)
@@ -536,8 +540,11 @@ class ShuangpinAbbreviationRankingTest {
                         put("cand_font_size", fontSizeSp)
                     }
                 }
-                FontProviders.markNeedsRefresh()
+                // The new editor will create/capture its view with this provider.
+                // Consume the queued flag so onStartInputView cannot replace it later.
+                FontProviders.checkAndClearRefreshFlag()
             }
+            instrumentation.waitForIdleSync()
             activity = instrumentation.startActivitySync(Intent(context, GestureEditingTestActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as GestureEditingTestActivity
             val host = requireNotNull(activity)
@@ -557,17 +564,24 @@ class ShuangpinAbbreviationRankingTest {
                 runningService()?.let { it.isInputViewShown && it.currentInputEditorInfo?.fieldId == editor.id } == true
             }
             val service = requireNotNull(runningService())
-            val inputView = requireNotNull(service.inputView)
-            val windowManager = inputView.javaClass.getDeclaredField("windowManager").apply { isAccessible = true }
-                .get(inputView) as InputWindowManager
             instrumentation.waitForIdleSync()
             scene.api {
+                activate(context.applicationInfo.uid, context.packageName)
                 activateIme(scene.inputMethodName)
                 setCapFlags(CapabilityFlags(CapabilityFlag.Preedit, CapabilityFlag.ClientSideInputPanel, CapabilityFlag.Sensitive))
+                focus()
                 reset()
                 setCompact(false)
             }
             scene.awaitRealEditorInputMethod()
+            instrumentation.waitForIdleSync()
+            awaitUi("final attached input method view") {
+                service.inputView?.let { it.isAttachedToWindow && it.isShown } == true &&
+                    service.currentInputEditorInfo?.fieldId == editor.id
+            }
+            val inputView = requireNotNull(service.inputView)
+            val windowManager = inputView.javaClass.getDeclaredField("windowManager").apply { isAccessible = true }
+                .get(inputView) as InputWindowManager
             lateinit var row: RecyclerView
             onMain {
                 windowManager.attachWindow(KeyboardWindow)
@@ -634,11 +648,18 @@ class ShuangpinAbbreviationRankingTest {
         val windowManager: InputWindowManager,
         val originalRowParams: LinearLayout.LayoutParams,
     ) {
+        private val horizontalCandidate by lazy {
+            InputView::class.java.getDeclaredField("horizontalCandidate").apply { isAccessible = true }
+                .get(inputView) as HorizontalCandidateComponent
+        }
+        private val applyingViewport = HorizontalCandidateComponent::class.java.getDeclaredField("viewportApplying")
+            .apply { isAccessible = true }
+
         suspend fun type(code: String) {
-            scene.api { reset() }
+            scene.api { focus(); reset() }
             onMain { editor.setText(""); editor.setSelection(0) }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            scene.api { reset() }
+            scene.api { focus(); reset() }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             awaitUi("cleared editor/native composing text", { editorDiagnostics() }) {
                 editor.text.isEmpty() && scene.clientPreeditNow().isEmpty()
@@ -679,7 +700,9 @@ class ShuangpinAbbreviationRankingTest {
         }
 
         fun boundRowSnapshot(revision: Long): CandidateRowSnapshot? {
-            if (!row.isShown || !row.isAttachedToWindow || row.isComputingLayout || row.width <= 0) return null
+            if (inputView !== runningService()?.inputView || !inputView.isAttachedToWindow ||
+                !row.isShown || !row.isAttachedToWindow || row.isComputingLayout || row.isLayoutRequested ||
+                row.hasPendingAdapterUpdates() || applyingViewport.getBoolean(horizontalCandidate) || row.width <= 0) return null
             val adapter = row.adapter as? HorizontalCandidateViewAdapter ?: return null
             val visible = visibleHolders()
             if (visible.isEmpty() || visible.size != adapter.itemCount) return null
@@ -881,7 +904,30 @@ class ShuangpinAbbreviationRankingTest {
         suspend fun <T> api(block: suspend FcitxAPI.() -> T): T =
             withTimeout(READY_TIMEOUT_MS) { connection.runOnReady(block) }
 
-        suspend fun activate() = api {
+        suspend fun clearSyntheticContext() {
+            api {
+                activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
+                setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
+                focus()
+                reset()
+            }
+            awaitInputMethod("The synthetic context")
+            awaitUi("cleared synthetic context before handing off to the real editor", {
+                connection.runImmediately { diagnostics() }
+            }) {
+                connection.runImmediately {
+                    isEmpty() && clientPreeditCached.isEmpty() && inputPanelCached.preedit.isEmpty()
+                }
+            }
+            api { focus(false) }
+        }
+
+        suspend fun activate() {
+            configureInputMethod()
+            awaitInputMethod("The test context")
+        }
+
+        private suspend fun configureInputMethod() = api {
             assertTrue(availableIme().any { it.uniqueName == inputMethodName })
             val names = (listOf("keyboard-us") + enabledIme().map { it.uniqueName } + inputMethodName).distinct()
             setEnabledIme(names.toTypedArray())
@@ -933,6 +979,10 @@ class ShuangpinAbbreviationRankingTest {
 
         suspend fun awaitRealEditorInputMethod() {
             check(usesRealEditor)
+            awaitInputMethod("The real editor")
+        }
+
+        private suspend fun awaitInputMethod(label: String) {
             // IM subtype notifications and onStartInput enqueue work onto both
             // the main thread and native dispatcher. Drain both before typing;
             // changing to keyboard-us here would enqueue another subtype round.
@@ -946,7 +996,7 @@ class ShuangpinAbbreviationRankingTest {
                         val current = currentIme().uniqueName
                         val cached = inputMethodEntryCached.uniqueName
                         observed = "native=$current; cached=$cached; empty=${isEmpty()}"
-                        assertTrue("The real editor gained input before setup settled: $observed", isEmpty())
+                        assertTrue("$label gained input before setup settled: $observed", isEmpty())
                         current == inputMethodName && cached == inputMethodName
                     }
                     stablePasses = if (matches) stablePasses + 1 else 0
@@ -954,20 +1004,27 @@ class ShuangpinAbbreviationRankingTest {
                 }
                 true
             } == true
-            assertTrue("The real editor input method did not settle before typing: $observed", ready)
+            assertTrue("$label input method did not settle before typing: $observed", ready)
         }
 
-        suspend fun candidates(code: String): List<CandidateWord> = api {
+        suspend fun candidates(code: String): List<CandidateWord> {
             if (!usesRealEditor) {
                 // A service editor may gain focus while the daemon restarts
                 // between tests. Reclaim only our synthetic test context;
                 // the real-row test must keep its EditText connection active.
-                activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
-                setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
-                focus()
-                activateIme("keyboard-us")
-                activateIme(inputMethodName)
+                api {
+                    activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
+                    setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
+                    focus()
+                    if (currentIme().uniqueName != inputMethodName) activateIme(inputMethodName)
+                    reset()
+                }
+                awaitInputMethod("The test context")
             }
+            return sampleCandidates(code)
+        }
+
+        private suspend fun sampleCandidates(code: String): List<CandidateWord> = api {
             assertEquals("The active input method changed before typing $code", inputMethodName, currentIme().uniqueName)
             assertEquals("English spell candidates must be disabled for the Chinese ranking test", "False",
                 getImConfig(inputMethodName)["cfg"]["SpellEnabled"].value)
