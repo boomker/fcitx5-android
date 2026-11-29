@@ -199,7 +199,6 @@ object SyncNetworkPolicy {
         val trimmed = raw?.trim()?.removeSurrounding("\"").orEmpty()
         return trimmed.takeIf {
             it.isNotBlank() &&
-                !it.equals(WifiManager.UNKNOWN_SSID, ignoreCase = true) &&
                 !it.equals("<unknown ssid>", ignoreCase = true)
         }
     }

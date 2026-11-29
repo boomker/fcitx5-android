@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -401,14 +400,7 @@ class SettingsActivity : AppCompatActivity() {
         private fun registerNetworkCallbackIfNeeded() {
             if (networkCallbackRegistered) return
             runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    connectivityManager.registerDefaultNetworkCallback(networkCallback)
-                } else {
-                    val request = NetworkRequest.Builder()
-                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        .build()
-                    connectivityManager.registerNetworkCallback(request, networkCallback)
-                }
+                connectivityManager.registerDefaultNetworkCallback(networkCallback)
                 networkCallbackRegistered = true
             }
         }
@@ -461,11 +453,7 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun isIgnoringBatteryOptimizations(): Boolean {
             val powerManager = requireContext().getSystemService(PowerManager::class.java)
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                powerManager?.isIgnoringBatteryOptimizations(requireContext().packageName) == true
-            } else {
-                true
-            }
+            return powerManager?.isIgnoringBatteryOptimizations(requireContext().packageName) == true
         }
 
         private fun updateSyncNetworkSummary(preference: Preference?) {
@@ -475,15 +463,8 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun requestIgnoreBatteryOptimizations() {
             val context = requireContext()
-            val packageUri = Uri.parse("package:${context.packageName}")
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
-            } else {
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            }
+            // The plugin does not request the permission for direct exemption requests.
             runCatching {
-                startActivity(intent)
-            }.recoverCatching {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }.onFailure {
                 if (it !is ActivityNotFoundException) {
@@ -1435,7 +1416,8 @@ class SettingsActivity : AppCompatActivity() {
             val valueInput = EditText(context).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
                 hint = getString(R.string.filter_max_file_size_title)
-                setText(state.maxFileSizeValue?.toString().orEmpty())
+                // Keep this numeric editor compatible with toLongOrNull when saving.
+                setText(state.maxFileSizeValue?.let { String.format(Locale.ROOT, "%d", it) }.orEmpty())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = spacing
                 }
