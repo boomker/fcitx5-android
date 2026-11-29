@@ -30,6 +30,6 @@ dependencies {
     implementation(libs.androidx.preference)
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation(libs.androidx.documentfile)
     implementation(libs.okhttp)
 }
