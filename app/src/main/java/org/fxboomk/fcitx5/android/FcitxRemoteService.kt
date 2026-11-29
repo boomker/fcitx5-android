@@ -30,6 +30,7 @@ import org.fxboomk.fcitx5.android.data.clipboard.ClipboardManager
 import org.fxboomk.fcitx5.android.data.clipboard.HostClipboardFilter
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.utils.Const
+import org.fxboomk.fcitx5.android.utils.AppLanguage
 import org.fxboomk.fcitx5.android.utils.desc
 import org.fxboomk.fcitx5.android.utils.descEquals
 import org.fxboomk.fcitx5.android.utils.packageSigners
@@ -116,6 +117,15 @@ class FcitxRemoteService : Service() {
         override fun getVersionName(): String = Const.versionName
 
         override fun getPid(): Int = Process.myPid()
+
+        override fun getAppLanguageTag(): String {
+            val identity = Binder.clearCallingIdentity()
+            return try {
+                AppLanguage.selectedTag(this@FcitxRemoteService)
+            } finally {
+                Binder.restoreCallingIdentity(identity)
+            }
+        }
 
         override fun getLoadedPlugins(): MutableMap<String, String> =
             DataManager.getLoadedPlugins().map {

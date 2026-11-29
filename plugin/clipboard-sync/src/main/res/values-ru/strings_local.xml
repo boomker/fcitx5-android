@@ -1,6 +1,6 @@
 <resources>
     <string name="plugin_description">Синхронизация буфера обмена с сервисами OneClip / ClipCascade / SyncClipboard</string>
-    <string name="settings_title">Настройки</string>
+    <string name="settings_title">Синхронизация буфера обмена</string>
     <string name="about_title">О плагине</string>
     <string name="about_summary">Исходный репозиторий, версия сборки и поддерживаемые серверы</string>
     <string name="quick_sync_tile_label">Синхронизация буфера обмена</string>
@@ -75,7 +75,7 @@
     <string name="about_server_oneclip_summary">Нажмите, чтобы открыть главную страницу OneClip</string>
     <string name="about_server_syncclipboard_summary">Нажмите, чтобы открыть проект SyncClipboard на GitHub</string>
     <string name="about_source_repo_summary">https://github.com/boomker/fcitx5-android</string>
-    <string name="app_display_name">ClipboardSync</string>
+    <string name="app_display_name">Синхронизация буфера обмена</string>
     <string name="clipboard_permission_dialog_message">В Android нет единого диалога разрешений времени выполнения для буфера обмена. Обычно необходимо вручную разрешить этому плагину доступ к системному буферу обмена. Если на вашем устройстве есть параметры «Чтение буфера обмена», «Доступ к буферу обмена», «Чтение буфера обмена в фоновом режиме» или аналогичные, включите их для ClipboardSync. Также рекомендуется сохранить разрешение на работу в фоновом режиме.</string>
     <string name="clipboard_permission_dialog_title">Разрешить доступ к системному буферу обмена</string>
     <string name="clipboard_permission_open_app_info">Открыть сведения о приложении</string>

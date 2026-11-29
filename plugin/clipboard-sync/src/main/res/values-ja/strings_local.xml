@@ -1,6 +1,6 @@
 <resources>
     <string name="plugin_description">OneClip / ClipCascade / SyncClipboard サービスとクリップボードを同期</string>
-    <string name="settings_title">設定</string>
+    <string name="settings_title">クリップボード同期</string>
     <string name="about_title">このプラグインについて</string>
     <string name="about_summary">ソースコードリポジトリ、ビルド版数、対応サーバー</string>
     <string name="quick_sync_tile_label">クリップボード同期</string>
@@ -75,7 +75,7 @@
     <string name="about_server_oneclip_summary">タップして OneClip のホームページを開く</string>
     <string name="about_server_syncclipboard_summary">タップして SyncClipboard の GitHub プロジェクトを開く</string>
     <string name="about_source_repo_summary">https://github.com/boomker/fcitx5-android</string>
-    <string name="app_display_name">ClipboardSync</string>
+    <string name="app_display_name">クリップボード同期</string>
     <string name="clipboard_permission_dialog_message">Android にはクリップボード用の統一された実行時権限ダイアログがありません。通常は、このプラグインによるシステムクリップボードへのアクセスを手動で許可する必要があります。端末に「クリップボードの読み取り」「クリップボードへのアクセス」「バックグラウンドでクリップボードを読み取る」などの設定がある場合は、ClipboardSync に対して有効にしてください。バックグラウンド実行の許可も維持することをおすすめします。</string>
     <string name="clipboard_permission_dialog_title">システムクリップボードへのアクセスを許可</string>
     <string name="clipboard_permission_open_app_info">アプリ情報を開く</string>

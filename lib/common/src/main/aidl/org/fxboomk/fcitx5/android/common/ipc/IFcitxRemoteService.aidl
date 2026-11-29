@@ -31,4 +31,7 @@ interface IFcitxRemoteService {
    void reloadPinyinDict();
    /** Reload fcitx quick phrase */
    void reloadQuickPhrase();
+
+   /** Selected host UI language as a BCP 47 tag; empty means follow system. */
+   String getAppLanguageTag();
 }
