@@ -17,7 +17,6 @@ import org.fxboomk.fcitx5.android.core.data.DataManager.dataDir
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.utils.FileUtil
 import org.fxboomk.fcitx5.android.utils.appContext
-import org.fxboomk.fcitx5.android.utils.isJavaIdentifier
 import org.fxboomk.fcitx5.android.utils.packageSigners
 import org.xmlpull.v1.XmlPullParser
 import timber.log.Timber
@@ -166,16 +165,6 @@ object DataManager {
                 eventType = parser.next()
             }
             parser.close()
-
-            if (description?.startsWith("@string/") == true) {
-                // Replace "@string/" with string resource
-                val s = description.substring(8)
-                if (s.isJavaIdentifier()) {
-                    @SuppressLint("DiscouragedApi")
-                    val id = res.getIdentifier(s, "string", packageName)
-                    if (id != 0) description = res.getString(id)
-                }
-            }
 
             if (apiVersion != null && description != null) {
                 if (PluginDescriptor.pluginAPI == apiVersion) {

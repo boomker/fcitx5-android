@@ -4,8 +4,11 @@
  */
 package org.fxboomk.fcitx5.android.core.data
 
+import android.annotation.SuppressLint
+import android.content.Context
 import org.fxboomk.fcitx5.android.BuildConfig
 import org.fxboomk.fcitx5.android.core.data.PluginDescriptor.Companion.pluginPackagePrefixes
+import org.fxboomk.fcitx5.android.utils.isJavaIdentifier
 
 /**
  * Metadata of a plugin, at `res/xml/plugin.xml`
@@ -35,6 +38,20 @@ data class PluginDescriptor(
     val nativeLibraryDir: String
 ) {
     val name = normalizePackageName(packageName)
+
+    /** Resolve presentation text at display time so language changes do not require a plugin reload. */
+    @SuppressLint("DiscouragedApi")
+    fun localizedDescription(context: Context): String {
+        if (!description.startsWith("@string/")) return description
+        val resourceName = description.removePrefix("@string/")
+        if (!resourceName.isJavaIdentifier()) return description
+        return runCatching {
+            val resources = context.createPackageContext(packageName, 0)
+                .createConfigurationContext(context.resources.configuration).resources
+            val id = resources.getIdentifier(resourceName, "string", packageName)
+            if (id == 0) description else resources.getString(id)
+        }.getOrDefault(description)
+    }
 
     companion object {
         const val pluginPackagePrefix = "org.fxboomk.fcitx5.android.plugin."

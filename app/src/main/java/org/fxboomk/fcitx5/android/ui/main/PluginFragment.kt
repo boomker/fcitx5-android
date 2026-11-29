@@ -42,10 +42,12 @@ import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.data.DataManager
 import org.fxboomk.fcitx5.android.core.data.FileSource
 import org.fxboomk.fcitx5.android.core.data.PluginDescriptor
@@ -177,26 +179,25 @@ class PluginFragment : PaddingPreferenceFragment() {
 
     private fun DataManager.whenSynced(block: () -> Unit) {
         lifecycleScope.launch {
-            if (!synced) {
-                suspendCancellableCoroutine {
-                    if (synced) {
-                        it.resumeWith(Result.success(Unit))
-                    } else {
-                        addOnNextSyncedCallback {
-                            it.resumeWith(Result.success(Unit))
-                        }
-                    }
-                }
-            }
+            (requireActivity() as MainActivity).viewModel.fcitx.runOnReady {}
+            this@PluginFragment.synced = getSyncedPluginSet()
+            this@PluginFragment.detected = detectPlugins()
             block.invoke()
         }
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        DataManager.whenSynced {
-            synced = DataManager.getSyncedPluginSet()
-            detected = DataManager.detectPlugins()
-            preferenceScreen = createPreferenceScreen()
+        val fcitx = (requireActivity() as MainActivity).viewModel.fcitx
+        lifecycleScope.launch {
+            fcitx.runImmediately { eventFlow }
+                .onSubscription { emit(FcitxEvent.ReadyEvent()) }
+                .filterIsInstance<FcitxEvent.ReadyEvent>()
+                .collect {
+                    fcitx.runOnReady {}
+                    synced = DataManager.getSyncedPluginSet()
+                    detected = DataManager.detectPlugins()
+                    preferenceScreen = createPreferenceScreen()
+                }
         }
     }
 
@@ -313,8 +314,14 @@ class PluginFragment : PaddingPreferenceFragment() {
                         val pkgName = it.packageName
                         addPreference(LongClickPreference(context).apply {
                             isSingleLineTitle = false
-                            setTitle(it.name)
-                            setSummary("${it.versionName}\n${it.description}")
+                            title = if (it.name == "clipboard-sync") {
+                                runCatching {
+                                    val pluginContext = context.createPackageContext(pkgName, 0)
+                                        .createConfigurationContext(context.resources.configuration)
+                                    pluginContext.getString(pluginContext.applicationInfo.labelRes)
+                                }.getOrDefault(it.name)
+                            } else it.name
+                            setSummary("${it.versionName}\n${it.localizedDescription(context)}")
                             onPreferenceClickListener = androidx.preference.Preference.OnPreferenceClickListener {
                                 startPluginAboutActivity(pkgName)
                                 true

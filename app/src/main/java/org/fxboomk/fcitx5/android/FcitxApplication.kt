@@ -30,6 +30,7 @@ import org.fxboomk.fcitx5.android.data.prefs.SmartDefaultInitializer
 import org.fxboomk.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.input.font.FontProviders
+import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginCatalog
 import org.fxboomk.fcitx5.android.ui.main.LogActivity
 import org.fxboomk.fcitx5.android.utils.AppUtil
 import org.fxboomk.fcitx5.android.utils.AppLanguage
@@ -45,6 +46,8 @@ class FcitxApplication : Application() {
     @Volatile
     private var localizedApplicationContext: Context? = null
 
+    private var appLocaleTags: String? = null
+
     @Volatile
     private var fcitxLocale: String? = null
 
@@ -58,6 +61,11 @@ class FcitxApplication : Application() {
         localizedApplicationContext = configuration?.let {
             org.fxboomk.fcitx5.android.utils.AppLanguage.wrap(applicationContext, it)
         } ?: org.fxboomk.fcitx5.android.utils.AppLanguage.wrap(applicationContext)
+        val localeTags = appLocaleContext.resources.configuration.locales.toLanguageTags()
+        if (appLocaleTags != null && appLocaleTags != localeTags) {
+            JsPluginCatalog.invalidate()
+        }
+        appLocaleTags = localeTags
         configuration?.let(::refreshFcitxLocale)
     }
 
