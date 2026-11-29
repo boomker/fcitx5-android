@@ -361,6 +361,8 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         private fun syncQuickSyncSwitchState(prefs: SharedPreferences?) {
+            // A network update posted before onStop can outlive this fragment's view.
+            if (!isAdded || view == null) return
             val sharedPrefs = prefs ?: return
             val enabled = isQuickSyncEnabled(sharedPrefs)
             val unreachable = isQuickSyncUnreachable(sharedPrefs)

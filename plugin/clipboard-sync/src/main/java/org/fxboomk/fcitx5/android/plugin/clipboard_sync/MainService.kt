@@ -121,6 +121,7 @@ class MainService : FcitxPluginService() {
 
         fun startSyncService(context: Context, reason: String, forceEnableSync: Boolean = false) {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            if (!forceEnableSync && !prefs.getBoolean(PREF_QUICK_SYNC, DEFAULT_QUICK_SYNC_ENABLED)) return
             val intent = Intent(context, MainService::class.java).apply {
                 action = ACTION_START_SYNC
                 putExtra(EXTRA_START_REASON, reason)
@@ -1526,7 +1527,7 @@ class MainService : FcitxPluginService() {
     }
 
     private fun ensureSelfStarted() {
-        if (selfStarted) return
+        if (selfStarted || !shouldAutoStart(this)) return
         runCatching {
             startSyncService(this, "self-start")
             selfStarted = true
