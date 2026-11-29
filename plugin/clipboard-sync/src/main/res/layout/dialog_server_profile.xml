@@ -22,6 +22,7 @@
 
     <EditText
         android:id="@+id/custom_alias_edit"
+        android:importantForAutofill="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
@@ -37,6 +38,7 @@
 
     <EditText
         android:id="@+id/server_address_edit"
+        android:importantForAutofill="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"

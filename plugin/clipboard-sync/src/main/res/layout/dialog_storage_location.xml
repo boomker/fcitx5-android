@@ -10,6 +10,7 @@
 
     <EditText
         android:id="@+id/storage_path_edit"
+        android:importantForAutofill="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="@string/storage_location_hint"
