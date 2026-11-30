@@ -1107,6 +1107,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             return
         }
+        if (inputView?.handleEmojiSearchEvent(event) == true) {
+            if (event is FcitxEvent.KeyEvent && !event.data.states.virtual) {
+                cachedKeyEvents.remove(event.data.timestamp)
+            }
+            return
+        }
         when (event) {
             is FcitxEvent.CandidateListEvent -> {
                 if (event.data.candidates.isNotEmpty()) clearSuppressedNativePrediction()

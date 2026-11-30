@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">表情符号</string>
+    <string name="emoji_picker_kaomoji">颜文字</string>
     <string name="ai_assistant">AI 助手</string>
     <string name="js_app_none">请先导入应用插件，并添加 AI 或 LLM 用途标签。</string>
     <string name="js_app_password">密码输入框中不可使用 AI 助手。</string>

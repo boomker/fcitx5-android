@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">絵文字</string>
+    <string name="emoji_picker_kaomoji">顔文字</string>
     <string name="ai_assistant">AI アシスタント</string>
     <string name="js_app_none">アプリプラグインをインポートし、先に AI または LLM タグを追加してください。</string>
     <string name="js_app_password">パスワード入力欄では AI アシスタントを利用できません。</string>

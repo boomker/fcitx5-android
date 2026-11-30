@@ -105,6 +105,8 @@ import org.fxboomk.fcitx5.android.input.keyboard.keyboardHeightPercentOverride
 import org.fxboomk.fcitx5.android.input.keyboard.resolveTextKeyboardLayout
 import org.fxboomk.fcitx5.android.input.keyboard.withKeyboardHeightPercentOverride
 import org.fxboomk.fcitx5.android.input.picker.PickerWindow
+import org.fxboomk.fcitx5.android.input.picker.EmojiPanelUi
+import org.fxboomk.fcitx5.android.input.picker.EMOJI_SEARCH_GRID_WEIGHT
 import org.fxboomk.fcitx5.android.input.picker.emojiPicker
 import org.fxboomk.fcitx5.android.input.picker.kaomojiPicker
 import org.fxboomk.fcitx5.android.input.picker.symbolPicker
@@ -3274,11 +3276,20 @@ class InputView(
                 windowManager.currentWindowOrNull() is KeyboardWindow &&
                 !isAdjustingMode &&
                 !isButtonsAdjustingOverlayVisible
-        val targetHeight = when {
+        val baseTargetHeight = when {
             collapseKeyboardWindow -> 1
             isEffectiveFloating -> resolveFloatingHeight()
             else -> keyboardHeightPx
         }
+        val searchModeExtraHeight = emojiSearchHandler
+            ?.takeIf { it.active && !collapseKeyboardWindow }
+            ?.let { it.searchBarHeightPx + (baseTargetHeight * EMOJI_SEARCH_GRID_WEIGHT).toInt() }
+            ?: 0
+        // Search mode embeds a complete text keyboard below the picker grid.
+        // The grid uses half the keyboard's layout weight, so reserving half a
+        // base height keeps the text keyboard full-sized while halving the
+        // empty space between the search bar and keyboard.
+        val targetHeight = baseTargetHeight + searchModeExtraHeight
         windowManager.view.visibility = if (collapseKeyboardWindow) INVISIBLE else VISIBLE
         windowManager.view.updateLayoutParams {
             height = targetHeight
@@ -3442,7 +3453,7 @@ class InputView(
                 broadcaster.onPagedCandidateUpdate(data)
             }
             is FcitxEvent.ClientPreeditEvent -> {
-                if (clipboardSearchActive) return
+                if (clipboardSearchActive || emojiSearchHandler?.active == true) return
                 preeditEmptyState.updatePreeditEmptyState(clientPreedit = it.data)
                 broadcaster.onClientPreeditUpdate(it.data)
             }
@@ -3536,6 +3547,30 @@ class InputView(
             else -> return false
         }
         return false
+    }
+
+    private var emojiSearchHandler: EmojiPanelUi.SearchHandler? = null
+
+    internal fun setEmojiSearchHandler(handler: EmojiPanelUi.SearchHandler?) {
+        val wasActive = emojiSearchHandler?.active == true
+        emojiSearchHandler = handler
+        if (wasActive || handler?.active == true) updateEmojiSearchLayout()
+    }
+
+    internal fun updateEmojiSearchLayout() {
+        updateKeyboardSize()
+        requestLayout()
+        service.window.window?.decorView?.requestLayout()
+        requestBlurRefresh(retryFrames = 2, hierarchyChanged = true)
+    }
+
+    internal fun handleEmojiSearchEvent(event: FcitxEvent<*>): Boolean {
+        val handled = emojiSearchHandler?.handleEvent(event) == true
+        if (handled && event is FcitxEvent.ClientPreeditEvent) {
+            // Keep the shared keyboard composition state in sync while search owns the text.
+            preeditEmptyState.updatePreeditEmptyState(clientPreedit = event.data)
+        }
+        return handled
     }
 
     fun handleClipboardSearchKeyAction(action: KeyAction): Boolean {

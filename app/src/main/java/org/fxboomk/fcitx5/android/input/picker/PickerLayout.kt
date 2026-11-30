@@ -39,27 +39,59 @@ class PickerLayout(
     textSize: Float,
     policy: PickerPolicy,
     keyActionListener: KeyActionListener,
-    popupActionListener: PopupActionListener
+    popupActionListener: PopupActionListener,
+    onSearchStateChanged: (Boolean) -> Unit = {}
 ) : ConstraintLayout(context) {
 
-    val symbolPanel = SymbolPanelUi(
-        ctx = context,
-        theme = theme,
-        catalogType = catalogType,
-        columns = columns,
-        textSize = textSize,
-        policy = policy,
-        keyActionListener = keyActionListener,
-        popupActionListener = popupActionListener
-    )
+    internal val pickerPanel = when (catalogType) {
+        SymbolCatalogType.Symbols -> SymbolPanelUi(
+            ctx = context,
+            theme = theme,
+            catalogType = catalogType,
+            columns = columns,
+            textSize = textSize,
+            policy = policy,
+            keyActionListener = keyActionListener,
+            popupActionListener = popupActionListener
+        ).let { panel ->
+            PickerPanelLifecycle(panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach, null)
+        }
+        SymbolCatalogType.Emoji, SymbolCatalogType.Kaomoji -> EmojiPanelUi(
+            ctx = context,
+            theme = theme,
+            catalogType = catalogType,
+            columns = columns,
+            textSize = textSize,
+            policy = policy,
+            keyActionListener = keyActionListener,
+            popupActionListener = popupActionListener,
+            onSearchStateChanged = onSearchStateChanged
+        ).let { panel ->
+            PickerPanelLifecycle(panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach, panel.searchHandler)
+        }
+    }
 
     init {
-        symbolPanel.root.id = View.generateViewId()
-        add(symbolPanel.root, lParams(matchConstraints, matchConstraints) {
+        pickerPanel.root.id = View.generateViewId()
+        add(pickerPanel.root, lParams(matchConstraints, matchConstraints) {
             topOfParent()
             bottomOfParent()
             leftOfParent()
             rightOfParent()
         })
     }
+}
+
+internal class PickerPanelLifecycle(
+    val root: View,
+    private val onAttach: () -> Unit,
+    private val onRefresh: () -> Unit,
+    private val onScrollToTop: () -> Unit,
+    private val onDetach: () -> Unit,
+    val searchHandler: EmojiPanelUi.SearchHandler?
+) {
+    fun attach() = onAttach()
+    fun refresh() = onRefresh()
+    fun scrollToTop() = onScrollToTop()
+    fun detach() = onDetach()
 }

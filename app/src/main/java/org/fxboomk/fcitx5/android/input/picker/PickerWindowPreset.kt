@@ -8,13 +8,12 @@ package org.fxboomk.fcitx5.android.input.picker
  * 三个面板的组装点。
  *
  * 布局参数对应 Foxy 的 catalog 语义：
- * - 符号 / 表情条目短，用多列网格（Foxy 为 6 列）；
- * - 颜文字是 `multiLine` catalog，条目可长达 60+ 字符，Foxy 对 multiLine 用 **1 列**，
- *   这里保持一致，否则 `AutoScaleTextView` 会把长颜文字压到看不清。
+ * - 符号使用 6 列网格；emoji 根据面板宽度自动排布（单元格目标宽度 38dp）；
+ * - 颜文字是 `multiLine` catalog，使用 3 列网格，超宽条目由 `TextKeyView` 等比缩小字号显示。
  *
- * 面板内部只有左栏底部的 ⌨ / ⌫ 两枚键（与 Foxy 的 `ly.j` / `ly.k` 对应）。
- * **面板之间的跳转不在面板里**，由布局按键（LayoutSwitchKey 的 Symbol / Emoji /
- * Kaomoji 目标）配置，目标名见 [PickerWindow.Key.layerTargetNames]。
+ * 符号面板保留独立布局；emoji 与颜文字共用 [EmojiPanelUi]，并可通过底部类别栏互相切换。
+ * 三者也继续支持布局按键（LayoutSwitchKey 的 Symbol / Emoji / Kaomoji 目标）切换，
+ * 目标名见 [PickerWindow.Key.layerTargetNames]。
  */
 fun symbolPicker(): PickerWindow = PickerWindow(
     key = PickerWindow.Key.Symbol,
@@ -34,6 +33,6 @@ fun emojiPicker(): PickerWindow = PickerWindow(
 fun kaomojiPicker(): PickerWindow = PickerWindow(
     key = PickerWindow.Key.Kaomoji,
     catalogType = SymbolCatalogType.Kaomoji,
-    columns = 1,
+    columns = 3,
     textSize = 15f
 )

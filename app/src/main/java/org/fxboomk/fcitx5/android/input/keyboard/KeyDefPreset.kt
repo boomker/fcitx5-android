@@ -428,7 +428,7 @@ class CommaKey(
                 Popup.Menu.Item(
                     "Emoji",
                     R.drawable.ic_baseline_tag_faces_24,
-                    KeyAction.PickerSwitchAction()
+                    KeyAction.PickerSwitchAction(PickerWindow.Key.Emoji)
                 ),
                 Popup.Menu.Item(
                     "QuickPhrase",

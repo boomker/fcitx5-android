@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">Emoji</string>
+    <string name="emoji_picker_kaomoji">Kaomoji</string>
     <string name="ai_assistant">KI-Assistent</string>
     <string name="js_app_none">Importieren Sie zuerst ein App-Plugin und versehen Sie es mit dem Tag „AI“ oder „LLM“.</string>
     <string name="js_app_password">Der KI-Assistent ist in Passwortfeldern nicht verfügbar.</string>

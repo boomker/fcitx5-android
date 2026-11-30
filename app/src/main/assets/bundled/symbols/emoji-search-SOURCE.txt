@@ -1,0 +1,7 @@
+Emoji search annotations and territory names were derived from Unicode CLDR JSON 49.0.0:
+- https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-annotations-full/annotations/zh/annotations.json
+- https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-annotations-full/annotations/en/annotations.json
+- https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-localenames-full/main/zh/territories.json
+- https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-localenames-full/main/en/territories.json
+
+Default annotations are indexed per emoji. When a presentation variant or ZWJ sequence has no exact CLDR annotation, annotations for its component emoji are used. Territory names and region codes support country and regional flag searches. A small set of common Chinese search aliases is maintained as supplemental index data. The complete Unicode License V3 notice is in emoji-search-LICENSE.txt.

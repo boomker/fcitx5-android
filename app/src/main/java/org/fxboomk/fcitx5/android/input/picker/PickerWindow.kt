@@ -4,9 +4,16 @@
  */
 package org.fxboomk.fcitx5.android.input.picker
 
+import android.view.inputmethod.EditorInfo
 import androidx.core.content.ContextCompat
 import androidx.transition.Transition
+import org.fxboomk.fcitx5.android.core.CapabilityFlags
+import org.fxboomk.fcitx5.android.core.FcitxEvent
+import org.fxboomk.fcitx5.android.core.InputMethodEntry
+import org.fxboomk.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fxboomk.fcitx5.android.input.dependency.context
+import org.fxboomk.fcitx5.android.input.dependency.inputMethodService
+import org.fxboomk.fcitx5.android.input.dependency.inputView
 import org.fxboomk.fcitx5.android.input.dependency.theme
 import org.fxboomk.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
@@ -45,7 +52,7 @@ class PickerWindow(
     private val columns: Int,
     private val textSize: Float,
     private val policy: PickerPolicy = DefaultPickerPolicy()
-) : InputWindow.SimpleInputWindow<PickerWindow>(), EssentialWindow {
+) : InputWindow.SimpleInputWindow<PickerWindow>(), EssentialWindow, InputBroadcastReceiver {
 
     enum class Key : EssentialWindow.Key {
         Symbol,
@@ -91,6 +98,8 @@ class PickerWindow(
     private val windowManager: InputWindowManager by manager.must()
     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
     private val popup: PopupComponent by manager.must()
+    private val service by manager.inputMethodService()
+    private val inputView by manager.inputView()
 
     private lateinit var pickerLayout: PickerLayout
 
@@ -119,7 +128,8 @@ class PickerWindow(
             is KeyAction.FcitxKeyAction -> {
                 // we want the behavior of CommitAction (commit the character as-is),
                 // but don't want to include it in recently used list
-                commonKeyActionListener.listener.onKeyAction(KeyAction.CommitAction(it.act), source)
+                val action = if (searchHandler?.active == true) it else KeyAction.CommitAction(it.act)
+                commonKeyActionListener.listener.onKeyAction(action, source)
             }
 
             else -> {
@@ -133,7 +143,7 @@ class PickerWindow(
             when (it) {
                 is PopupAction.ShowKeyboardAction -> {
                     // 长按弹出键盘展示期间不要移动底层列表
-                    pickerLayout.symbolPanel.scrollToTop()
+                    if (searchHandler == null) pickerLayout.pickerPanel.scrollToTop()
                 }
                 else -> {}
             }
@@ -149,13 +159,22 @@ class PickerWindow(
         textSize,
         policy,
         keyActionListener,
-        popupActionListener
+        popupActionListener,
+        onSearchStateChanged = { _ ->
+            service.postFcitxJob { reset() }
+            inputView.updateEmojiSearchLayout()
+        }
     ).apply {
         pickerLayout = this
     }
 
     override fun onAttached() {
-        pickerLayout.symbolPanel.apply {
+        inputView.setEmojiSearchHandler(pickerLayout.pickerPanel.searchHandler)
+        pickerLayout.pickerPanel.searchHandler?.keyboard?.let { keyboard ->
+            (windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                .configureAuxiliaryKeyboard(keyboard)
+        }
+        pickerLayout.pickerPanel.apply {
             // 重建同时会按当前字体配置重新绑定可见项
             attach()
             refresh()
@@ -164,7 +183,35 @@ class PickerWindow(
     }
 
     override fun onDetached() {
-        pickerLayout.symbolPanel.detach()
+        inputView.setEmojiSearchHandler(null)
+        pickerLayout.pickerPanel.detach()
         popup.dismissAll()
+    }
+
+    private val searchHandler: EmojiPanelUi.SearchHandler?
+        get() = if (this::pickerLayout.isInitialized) pickerLayout.pickerPanel.searchHandler else null
+
+    override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
+        searchHandler?.onStartInput(info, capFlags, restarting)
+    }
+
+    override fun onImeUpdate(ime: InputMethodEntry) {
+        searchHandler?.onImeUpdate(ime)
+    }
+
+    override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
+        searchHandler?.onCandidateUpdate(data)
+    }
+
+    override fun onPunctuationUpdate(mapping: Map<String, String>) {
+        searchHandler?.onPunctuationUpdate(mapping)
+    }
+
+    override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        searchHandler?.onPreeditEmptyStateUpdate(empty)
+    }
+
+    override fun onReturnKeyDrawableUpdate(resourceId: Int) {
+        searchHandler?.onReturnKeyDrawableUpdate(resourceId)
     }
 }

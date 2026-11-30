@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">Emoji</string>
+    <string name="emoji_picker_kaomoji">Kaomoji</string>
     <string name="ai_assistant">Asistente de IA</string>
     <string name="js_app_none">Importa primero un complemento de aplicación y añádele la etiqueta «AI» o «LLM».</string>
     <string name="js_app_password">El asistente de IA no está disponible en campos de contraseña.</string>

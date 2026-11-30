@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">Эмодзи</string>
+    <string name="emoji_picker_kaomoji">Каомодзи</string>
     <string name="ai_assistant">ИИ-ассистент</string>
     <string name="js_app_none">Сначала импортируйте плагин приложения и добавьте тег AI или LLM.</string>
     <string name="js_app_password">ИИ-ассистент недоступен в полях пароля.</string>

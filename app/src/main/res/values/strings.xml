@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="PluralsCandidate">
+    <string name="emoji_picker_emoji">Emoji</string>
+    <string name="emoji_picker_kaomoji">Kaomoji</string>
     <string name="ai_assistant">AI assistant</string>
     <string name="js_app_none">Import an app plugin and add an AI or LLM tag first.</string>
     <string name="js_app_password">AI assistant is unavailable in password fields.</string>

@@ -51,7 +51,7 @@ import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 
 /**
- * 符号 / 表情 / 颜文字面板，**面板独占整个键盘区域**：
+ * 符号面板，**面板独占整个键盘区域**：
  * 面板按键是「点一下即时上屏」，不需要空格/回车那一整行，那行只会白白吃掉约 1/4 高度。
  *
  * 分组栏摆在哪由 [SymbolPanelStyle] 决定，两套风格共用同一份分组数据与交互：
@@ -80,8 +80,7 @@ import splitties.views.dsl.core.Ui
  * - **⌨** 返回文字键盘（与 Foxy `gu.java` case 8 的 `k5("default")` 同义）；
  * - **⌫** 退格删除，长按连续删除（与 Foxy case 15 的 `wz(j30.BACKSPACE, 0)` 同义）。
  *
- * **面板之间的切换不在这里**，而是和 Foxy 一样交由**布局按键**配置：
- * 在布局编辑器里给 LayoutSwitchKey 选 Symbol / Emoji / Kaomoji 目标
+ * 符号、emoji 和颜文字使用各自的面板，可以通过布局按键切换
  * （见 `PickerWindow.Key.layerTargetNames`）。
  *
  * 「返回键盘」在工具栏最左侧还有第二个入口（见 `IdleUi.setBackToKeyboardMode`）：
@@ -93,8 +92,7 @@ import splitties.views.dsl.core.Ui
  * - 网格项复用本项目的 [TextKeyView]，因此自动继承主题圆角、边框、按压高亮与字体设置。
  * - 保留长按弹出（emoji 肤色）能力，Foxy 面板没有该交互。
  *
- * 列数由 [columns] 决定：符号/表情为 6 列，颜文字为 1 列（条目很长，见 Foxy 的
- * `multiLine` 语义）。
+ * 网格列数由 [columns] 决定；emoji 与颜文字使用独立的 [EmojiPanelUi] 布局。
  *
  * 风格是**纯呈现层**：切换风格只重建视图结构（[applyStyle]），符号数据源、最近使用、
  * 过滤策略、上屏与长按行为全部不变。设置改完后下次面板显示即生效，不需要重启输入法。
@@ -125,7 +123,7 @@ class SymbolPanelUi(
 
         const val GRID_ITEM_HEIGHT_DP = 40
 
-        /** 每个面板保留最近十行记录，颜文字面板也按单列计算。 */
+        /** 保留相当于十行网格的最近使用记录。 */
         const val RECENT_ROWS = 10
 
         /** 分组标签文字大小。 */

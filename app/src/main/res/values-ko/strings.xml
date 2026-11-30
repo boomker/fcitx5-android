@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="emoji_picker_emoji">이모지</string>
+    <string name="emoji_picker_kaomoji">카오모지</string>
     <string name="ai_assistant">AI 어시스턴트</string>
     <string name="js_app_none">먼저 앱 플러그인을 가져오고 AI 또는 LLM 태그를 추가하세요.</string>
     <string name="js_app_password">비밀번호 입력란에서는 AI 어시스턴트를 사용할 수 없습니다.</string>

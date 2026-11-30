@@ -113,6 +113,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var composingState = false
     private var composingHasPreedit = false
     private var floatingGboardSideKeyStyle = false
+    private var currentHorizontalGapScale = 1f
+    private var punctuationMapping: Map<String, String> = emptyMap()
 
     private val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
 
@@ -301,6 +303,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     }
 
     override fun onPunctuationUpdate(mapping: Map<String, String>) {
+        punctuationMapping = mapping
         currentKeyboard?.onPunctuationUpdate(mapping)
     }
 
@@ -357,8 +360,19 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         keyboards.values.forEach { it.setTextScale(scale) }
     }
 
+    fun configureAuxiliaryKeyboard(keyboard: BaseKeyboard) {
+        keyboard.setTextScale(currentTextScale)
+        keyboard.setHorizontalGapScale(currentHorizontalGapScale)
+        keyboard.setFloatingGboardSideKeyStyle(floatingGboardSideKeyStyle)
+        keyboard.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
+        currentInputMethod?.let(keyboard::onInputMethodUpdate)
+        keyboard.onPunctuationUpdate(punctuationMapping)
+        keyboard.onCompositionStateChanged(composingState, composingHasPreedit)
+    }
+
     fun setHorizontalGapScale(scale: Float) {
         val target = scale.coerceIn(0.5f, 1f)
+        currentHorizontalGapScale = target
         currentKeyboard?.setHorizontalGapScale(target)
     }
 
