@@ -1907,6 +1907,7 @@ class ImageTextKeyView(
 ) :
     TextKeyView(ctx, theme, def, horizontalGapScale), KeyViewWithImage {
     override val img = imageView {
+        id = View.generateViewId()
         configure(theme, def.src, def.variant, def.viewId)
         val defaultColor = when (def.variant) {
             Variant.Normal -> theme.keyTextColor
@@ -1920,43 +1921,45 @@ class ImageTextKeyView(
         appearanceView.apply {
             add(img, lParams(dp(13), dp(13)))
         }
+        // Punctuation needs its ink height, not a full line of font leading.
+        mainText.useGlyphBounds = true
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             centerHorizontally()
+            constrainedHeight = true
+            topToBottom = img.id
+            topMargin = dp(1)
             bottomToBottom = parentId
-            bottomMargin = vMargin + dp(4)
+            verticalBias = 1f
             topToTop = unset
         }
         img.updateLayoutParams<ConstraintLayout.LayoutParams> {
             centerHorizontally()
             topToTop = parentId
         }
-        updateMargins(resources.configuration.orientation)
     }
 
-    private fun updateMargins(orientation: Int) {
-        when (orientation) {
-            Configuration.ORIENTATION_LANDSCAPE -> {
-                mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    bottomMargin = vMargin + dp(2)
-                }
-                img.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    topMargin = vMargin + dp(4)
-                }
-            }
-
-            else -> {
-                mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    bottomMargin = vMargin + dp(4)
-                }
-                img.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                    topMargin = vMargin + dp(8)
-                }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val availableHeight = (MeasureSpec.getSize(heightMeasureSpec) - 2 * vMargin).coerceAtLeast(1)
+        // Reserve room for both glyphs even in short landscape/floating rows.
+        val iconSize = minOf(dp(13), (availableHeight / 2).coerceAtLeast(1))
+        val iconTopMargin = vMargin + minOf(dp(if (landscape) 4 else 8), availableHeight / 8)
+        val textBottomMargin = vMargin + minOf(dp(if (landscape) 2 else 4), availableHeight / 8)
+        val iconParams = img.layoutParams as ConstraintLayout.LayoutParams
+        if (iconParams.width != iconSize || iconParams.height != iconSize || iconParams.topMargin != iconTopMargin) {
+            img.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                width = iconSize
+                height = iconSize
+                topMargin = iconTopMargin
             }
         }
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        updateMargins(newConfig.orientation)
+        val textParams = mainText.layoutParams as ConstraintLayout.LayoutParams
+        if (textParams.bottomMargin != textBottomMargin) {
+            mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                bottomMargin = textBottomMargin
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     override fun updateTheme(newTheme: Theme) {

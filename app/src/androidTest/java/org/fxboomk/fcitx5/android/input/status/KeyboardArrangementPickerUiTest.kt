@@ -417,7 +417,11 @@ class KeyboardArrangementPickerUiTest {
                 assertEquals(960, after.width)
             }
             val cardHeight = onMain { ui.cards.getValue(ShuangpinKeyboardLayout.Full).height }
-            assertReused(narrower, show(width = 960, height = 840))
+            val resized = show(width = 960, height = 840)
+            narrower.zip(resized).forEach { (before, after) ->
+                assertNotSame(before, after)
+                assertEquals(840, after.height)
+            }
             onMain { assertTrue("Changing the panel height must resize its cards",
                 ui.cards.getValue(ShuangpinKeyboardLayout.Full).height > cardHeight) }
 
@@ -426,11 +430,22 @@ class KeyboardArrangementPickerUiTest {
                 prefs.keyboardHeightPercentLandscape.setValue(30)
             }
             val taller = show(width = 960, height = 840)
-            narrower.zip(taller).forEach { (before, after) ->
+            resized.zip(taller).forEach { (before, after) ->
                 assertNotSame(before, after)
-                assertTrue("Changing the keyboard height must resize its image", after.height > before.height)
+                assertEquals("The measured body takes precedence over screen height preferences", 840, after.height)
             }
             assertReused(taller, show(width = 960, height = 840))
+
+            // Landscape and floating sizes must not retain the screen-derived aspect ratio.
+            for ((width, height) in listOf(1920 to 480, 640 to 480, 640 to 600)) {
+                val images = show(width = width, height = height)
+                images.forEach {
+                    assertEquals(width, it.width)
+                    assertEquals(height, it.height)
+                    assertTrue("Resized previews must contain keyboard pixels", pixelColors(it).size > 2)
+                }
+                assertReused(images, show(width = width, height = height))
+            }
         } finally {
             onMain {
                 ui.clearPreviews()

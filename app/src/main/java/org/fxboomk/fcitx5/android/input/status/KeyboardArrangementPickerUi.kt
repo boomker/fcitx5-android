@@ -6,7 +6,6 @@ package org.fxboomk.fcitx5.android.input.status
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
@@ -23,14 +22,12 @@ import androidx.core.view.allViews
 import androidx.core.view.children
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
-import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayout
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayouts
 import org.fxboomk.fcitx5.android.input.keyboard.Shuangpin18Keys
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
-import org.fxboomk.fcitx5.android.input.keyboard.keyboardHeightPercentOverride
 import org.fxboomk.fcitx5.android.input.keyboard.resolveTextKeyboardLayout
 import splitties.dimensions.dp
 
@@ -49,6 +46,7 @@ internal class KeyboardArrangementPickerUi(
     private var previewsDirty = true
     private var previewSize = 0 to 0
     private var previewWidth = 0
+    private var previewHeight = 0
     private var previewGeneration = 0L
     private var renderPosted = false
     private var initialScrollPending = true
@@ -139,13 +137,18 @@ internal class KeyboardArrangementPickerUi(
     private fun ensurePreview(variant: ShuangpinKeyboardLayout) {
         val currentIme = ime ?: return
         val image = previewImages[variant] ?: return
-        if (image.drawable == null) image.setImageBitmap(renderKeyboard(currentIme, variant, previewWidth))
+        if (image.drawable == null) {
+            image.setImageBitmap(renderKeyboard(currentIme, variant, previewWidth, previewHeight))
+        }
     }
 
     private fun renderPreviews(viewportWidth: Int, viewportHeight: Int) {
         val currentIme = ime ?: return
         clearPreviews()
         previewWidth = viewportWidth
+        // This panel occupies the keyboard body, including floating/resized layouts.
+        // Screen metrics can describe a different orientation or window size.
+        previewHeight = viewportHeight
         // Leave part of the next card visible so horizontal browsing is discoverable.
         val cardWidth = (viewportWidth - paddingLeft - paddingRight - dp(32)).coerceAtLeast(dp(96))
         val cardHeight = viewportHeight - paddingTop - paddingBottom
@@ -236,19 +239,14 @@ internal class KeyboardArrangementPickerUi(
         ime: InputMethodEntry,
         layout: ShuangpinKeyboardLayout,
         previewWidth: Int,
+        previewHeight: Int,
     ): Bitmap {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val prefs = AppPrefs.getInstance().keyboard
         val resolution = TextKeyboard.textLayoutJson?.let { json ->
             resolveTextKeyboardLayout(
                 json, ime.uniqueName, ime.displayName, ime.subMode.label,
                 subModeName = ime.subMode.name, layoutVariant = layout,
             )
         }
-        val heightPercent = resolution?.keyboardHeightPercentOverride(landscape)
-            ?: if (landscape) prefs.keyboardHeightPercentLandscape.getValue()
-        else prefs.keyboardHeightPercent.getValue()
-        val previewHeight = (resources.displayMetrics.heightPixels * heightPercent / 100).coerceAtLeast(1)
         return KeyboardArrangementPreviewCache.getOrRender(
             context, theme, ime, layout, resolution?.rows, previewWidth, previewHeight,
             layout == ShuangpinKeyboardLayout.Compact18 && Shuangpin18Keys.showSemicolon(ime.uniqueName),
