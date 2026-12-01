@@ -52,20 +52,15 @@ object SmartDefaultInitializer {
      */
     fun getSmartDefaults(deviceType: DeviceType): Pair<Boolean, Int> {
         return when (deviceType) {
-            // Tablet: enabled + low threshold for always split
-            DeviceType.TABLET -> true to 420
+            // Large screens: enable split only after the usable keyboard width reaches 600dp.
+            DeviceType.TABLET -> true to DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP
 
-            // Foldable: enabled + balanced threshold for inner/outer screens
-            DeviceType.FOLDABLE -> true to 440
+            // Foldables use the same minimum; narrow outer displays remain unsplit by width.
+            DeviceType.FOLDABLE -> true to DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP
 
-            // Large phone: enabled + high threshold, split in landscape only
-            DeviceType.LARGE_PHONE -> true to 520
-
-            // Small phone: enabled + higher threshold, rarely split
-            DeviceType.SMALL_PHONE -> true to 500
-
-            // Standard phone: enabled + standard threshold
-            DeviceType.PHONE -> true to 470
+            // Keep phone thresholds above common landscape widths; runtime policy still requires a large-screen device.
+            DeviceType.LARGE_PHONE, DeviceType.SMALL_PHONE, DeviceType.PHONE ->
+                true to recommendedSplitKeyboardThresholdDp(deviceType)
         }
     }
 }

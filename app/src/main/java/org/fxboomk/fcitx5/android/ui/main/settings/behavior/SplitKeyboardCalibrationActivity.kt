@@ -29,6 +29,8 @@ import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fxboomk.fcitx5.android.data.prefs.SplitKeyboardStateManager
+import org.fxboomk.fcitx5.android.data.prefs.recommendedSplitKeyboardThresholdDp
+import org.fxboomk.fcitx5.android.data.prefs.shouldUseSplitKeyboardAutomatically
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.utils.DefaultAccentColor
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
@@ -90,10 +92,9 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val DEFAULT_THRESHOLD = 470
         private const val DEFAULT_GAP = 20
         private const val THRESHOLD_MIN = 300
-        private const val THRESHOLD_MAX = 700
+        private const val THRESHOLD_MAX = 1200
         private const val GAP_MIN = 5
         private const val GAP_MAX = 60
     }
@@ -542,7 +543,12 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
             else -> getString(R.string.split_keyboard_orientation_portrait)
         }
         val splitEnabled = keyboardPrefs.splitKeyboardEnabled.getValue()
-        val willSplit = splitEnabled && currentKeyboardWidth >= currentThreshold
+        val willSplit = shouldUseSplitKeyboardAutomatically(
+            enabled = splitEnabled,
+            deviceType = info.deviceType,
+            keyboardWidthDp = currentKeyboardWidth,
+            thresholdDp = currentThreshold,
+        )
         val (recommendedThreshold, reason) = calculateRecommendedThreshold(info)
 
         val infoText = buildString {
@@ -560,18 +566,18 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
 
     private fun calculateRecommendedThreshold(info: DeviceInfoCollector.DeviceInfo): Pair<Int, String> {
         return when (info.deviceType) {
-            DeviceType.TABLET -> 420 to getString(R.string.split_keyboard_recommend_reason_tablet)
+            DeviceType.TABLET -> recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_tablet)
             DeviceType.FOLDABLE -> {
                 if (info.hasMultipleScreens) {
                     val minSmallestWidth = info.screenConfigs.minOfOrNull { it.smallestWidthDp } ?: 440
-                    440 to getString(R.string.split_keyboard_recommend_reason_foldable_multi, minSmallestWidth)
+                    recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_foldable_multi, minSmallestWidth)
                 } else {
-                    440 to getString(R.string.split_keyboard_recommend_reason_foldable)
+                    recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_foldable)
                 }
             }
-            DeviceType.LARGE_PHONE -> 520 to getString(R.string.split_keyboard_recommend_reason_large_phone)
-            DeviceType.SMALL_PHONE -> 500 to getString(R.string.split_keyboard_recommend_reason_small_phone)
-            DeviceType.PHONE -> 470 to getString(R.string.split_keyboard_recommend_reason_phone)
+            DeviceType.LARGE_PHONE -> recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_large_phone)
+            DeviceType.SMALL_PHONE -> recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_small_phone)
+            DeviceType.PHONE -> recommendedSplitKeyboardThresholdDp(info.deviceType) to getString(R.string.split_keyboard_recommend_reason_phone)
         }
     }
 
@@ -615,18 +621,18 @@ class SplitKeyboardCalibrationActivity : AppCompatActivity() {
     }
 
     private fun resetToDefaults() {
-        currentThreshold = DEFAULT_THRESHOLD
+        currentThreshold = splitKeyboardManager.getRecommendedThreshold().first
         currentGap = DEFAULT_GAP
         refreshCurrentKeyboardWidth()
 
-        thresholdSeekBar.progress = DEFAULT_THRESHOLD - THRESHOLD_MIN
+        thresholdSeekBar.progress = currentThreshold - THRESHOLD_MIN
         gapSeekBar.progress = DEFAULT_GAP - GAP_MIN
 
-        thresholdValueText.text = "$DEFAULT_THRESHOLD dp"
+        thresholdValueText.text = "$currentThreshold dp"
         gapValueText.text = "$DEFAULT_GAP %"
         
         // Save settings to trigger external keyboard refresh
-        splitKeyboardManager.setSplitKeyboardThreshold(DEFAULT_THRESHOLD)
+        splitKeyboardManager.setSplitKeyboardThreshold(currentThreshold)
         splitKeyboardManager.setSplitGapPercent(DEFAULT_GAP)
         
         updatePreview()

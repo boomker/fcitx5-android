@@ -396,7 +396,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 30,
                 R.string.landscape,
                 "keyboard_height_percent_landscape",
-                48,
+                20,
                 10,
                 90,
                 "%"
@@ -456,7 +456,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
 
         // Internal split keyboard settings (no UI, managed via calibration activity)
-        val splitKeyboardThreshold = ManagedPreference.PInt(sharedPreferences, "split_keyboard_threshold", 470).apply { register() }
+        val splitKeyboardThreshold = ManagedPreference.PInt(
+            sharedPreferences,
+            "split_keyboard_threshold",
+            DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP
+        ).apply { register() }
         val splitKeyboardGapPercent = ManagedPreference.PInt(sharedPreferences, "split_keyboard_gap_percent", 20).apply { register() }
 
         // When enabled, use landscape layout parameters (height/padding/etc.) while split keyboard is active

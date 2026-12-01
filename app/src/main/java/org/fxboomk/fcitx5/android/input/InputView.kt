@@ -45,6 +45,7 @@ import androidx.preference.PreferenceManager
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
@@ -561,7 +562,13 @@ class InputView(
         }
         // Bottom handle (centered horizontally on bottom edge)
         floatingBottomHandle.translationX = kX + (kWidth - viewLength) / 2
-        floatingBottomHandle.translationY = kY + kHeight - viewThickness / 2
+        val containerHeight =
+            if (height > 0) height.toFloat() else resources.displayMetrics.heightPixels.toFloat()
+        floatingBottomHandle.translationY = FloatingMoveHandlePlacement.clampHandleTop(
+            preferredTop = kY + kHeight - viewThickness / 2,
+            containerHeight = containerHeight,
+            handleHeight = viewThickness.toFloat(),
+        )
 
         val bottomDrawable = createHandleDrawable()
         floatingBottomHandle.background = android.graphics.drawable.InsetDrawable(
@@ -582,8 +589,6 @@ class InputView(
         val moveGapAbove = dp(8)
         // Keep extra clearance below to avoid the bottom resize handle's touch area.
         val moveGapBelow = dp(20)
-        val containerHeight =
-            if (height > 0) height.toFloat() else resources.displayMetrics.heightPixels.toFloat()
         floatingMoveHandleAbove = FloatingMoveHandlePlacement.placement(
             keyboardTop = kY,
             keyboardHeight = kHeight.toFloat(),
@@ -592,12 +597,24 @@ class InputView(
             needBelow = (moveHandleSize + moveGapBelow).toFloat(),
             currentlyAbove = floatingMoveHandleAbove
         ) == FloatingMoveHandlePlacement.ABOVE
-        adjustableHandle.translationX = kX + (kWidth - moveHandleSize) / 2
-        adjustableHandle.translationY = if (floatingMoveHandleAbove != false) {
+        val preferredMoveHandleX = kX + (kWidth - moveHandleSize) / 2
+        val preferredMoveHandleTop = if (floatingMoveHandleAbove != false) {
             kY - moveHandleSize - moveGapAbove
         } else {
             kY + kHeight + moveGapBelow
         }
+        adjustableHandle.translationX = FloatingMoveHandlePlacement.clampHandleWithinKeyboard(
+            preferredStart = preferredMoveHandleX,
+            keyboardStart = kX,
+            keyboardExtent = kWidth.toFloat(),
+            handleExtent = moveHandleSize.toFloat(),
+        )
+        adjustableHandle.translationY = FloatingMoveHandlePlacement.clampHandleWithinKeyboard(
+            preferredStart = preferredMoveHandleTop,
+            keyboardStart = kY,
+            keyboardExtent = kHeight.toFloat(),
+            handleExtent = moveHandleSize.toFloat(),
+        )
 
         val moveBgDrawable = createHandleDrawable(moveHandleSize / 2f)
         val moveIconDrawable = ContextCompat.getDrawable(context, R.drawable.ic_move_handle_cross)?.mutate()
@@ -1082,18 +1099,18 @@ class InputView(
     private var lastAdjustingTouchY = 0f
     private var adjustingStartKeyboardTop = 0
 
-    private fun resolveKeyboardHeightPercent(): Int {
+    private fun resolveKeyboardHeightPercent(landscape: Boolean = isLayoutLandscape): Int {
         adjustingKeyboardHeightPercent
-            ?.takeIf { isAdjustingMode && isLayoutLandscape == adjustingKeyboardHeightLandscape }
+            ?.takeIf { isAdjustingMode && landscape == adjustingKeyboardHeightLandscape }
             ?.let { return it }
-        return resolveCurrentLayoutHeightPercentOverride() ?: if (isLayoutLandscape) {
+        return resolveCurrentLayoutHeightPercentOverride(landscape) ?: if (landscape) {
             keyboardPrefs.keyboardHeightPercentLandscape.getValue()
         } else {
             keyboardPrefs.keyboardHeightPercent.getValue()
         }
     }
 
-    private fun resolveCurrentLayoutHeightPercentOverride(): Int? {
+    private fun resolveCurrentLayoutHeightPercentOverride(landscape: Boolean = isLayoutLandscape): Int? {
         val ime = TextKeyboard.ime ?: return null
         val json = TextKeyboard.textLayoutJson ?: return null
         // 优先级：子模式覆写 > 父级输入法布局覆写 > 文件级覆写（全局默认由调用方兜底）
@@ -1104,8 +1121,8 @@ class InputView(
             subModeLabel = TextKeyboard.layoutSubModeForIme(ime).label,
             subModeName = TextKeyboard.layoutSubModeForIme(ime).name,
             layoutVariant = TextKeyboard.layoutVariantForIme(ime),
-        )?.keyboardHeightPercentOverride(isLayoutLandscape)
-            ?: json.fileLevelKeyboardHeightPercentOverride(isLayoutLandscape)
+        )?.keyboardHeightPercentOverride(landscape)
+            ?: json.fileLevelKeyboardHeightPercentOverride(landscape)
     }
 
     private fun resolveCurrentLayoutHeightOverrideTarget(landscape: Boolean): KeyboardHeightOverrideTarget? {
@@ -1651,12 +1668,21 @@ class InputView(
 
     private fun updateKeyboardCorners() {
         val preference = ThemeManager.prefs.keyboardTopCornerRadius
-        val topRadius = if (isEffectiveFloating && !preference.sharedPreferences.contains(preference.key)) {
+        val configuredTopRadius = if (isEffectiveFloating && !preference.sharedPreferences.contains(preference.key)) {
             floatingCornerRadiusPx.toFloat()
         } else dp(preference.getValue().coerceIn(0, 48).toFloat())
+        val topRadius = LandscapeKeyboardLayoutPolicy.topCornerRadius(
+            configuredRadius = configuredTopRadius,
+            minLandscapeRadius = floatingCornerRadiusPx.toFloat(),
+            isLandscape = isLandscapeOrientation,
+        )
         keyboardView.setCornerRadii(
             topRadius,
-            if (isEffectiveFloating) floatingCornerRadiusPx.toFloat() else 0f
+            when {
+                isLandscapeOrientation -> topRadius
+                isEffectiveFloating -> floatingCornerRadiusPx.toFloat()
+                else -> 0f
+            }
         )
     }
 
@@ -1686,6 +1712,7 @@ class InputView(
     private var floatingHeightPx = 0
     private var floatingSizeConfigurationKey: FloatingSizeConfigurationKey? = null
     private var floatingToggleRefreshPending = false
+    private var lastSystemWindowInsets: WindowInsets? = null
 
     private data class FloatingSizeConfigurationKey(
         val orientation: Int,
@@ -1947,8 +1974,22 @@ class InputView(
     private val minFloatingHeightPx: Int
         get() = dp(100).coerceAtMost(resources.displayMetrics.heightPixels)
 
+    private val floatingAvailableHeightPx: Int
+        get() {
+            val containerHeight = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+            val bottomInset = (bottomPaddingSpace.layoutParams as? LayoutParams)?.bottomMargin ?: 0
+            return (containerHeight - bottomInset).coerceAtLeast(0)
+        }
+
     private val maxFloatingHeightPx: Int
-        get() = (resources.displayMetrics.heightPixels - dp(80)).coerceAtLeast(minFloatingHeightPx)
+        get() = LandscapeKeyboardLayoutPolicy.maxFloatingHeight(
+            screenHeight = floatingAvailableHeightPx,
+            minHeight = minFloatingHeightPx,
+            isLandscape = isLandscapeOrientation,
+            portraitBottomMargin = dp(80),
+            landscapeTopBarHeight = dp(kawaiiBar.barHeight),
+            landscapeBottomPadding = keyboardBottomPaddingPx,
+        )
 
     private val minOneHandWidthPx: Int
         get() = dp(180).coerceAtMost(resources.displayMetrics.widthPixels)
@@ -1969,16 +2010,28 @@ class InputView(
     private fun resolveFloatingWidth(): Int {
         invalidateSizeCachesIfConfigurationChanged()
         if (floatingWidthPx <= 0) {
+            val metrics = resources.displayMetrics
+            val portraitWidth = if (isLandscapeOrientation) metrics.heightPixels else metrics.widthPixels
             val legacyRatio = floatingWidthRatioLegacyPref
             val legacyPx = floatingWidthLegacyPref
-            floatingWidthPx = when {
-                floatingWidthRatioPref > 0f ->
-                    (resources.displayMetrics.widthPixels * floatingWidthRatioPref).toInt()
-                legacyRatio > 0f ->
-                    (resources.displayMetrics.widthPixels * legacyRatio).toInt()
-                legacyPx > 0 -> legacyPx
-                else -> (resources.displayMetrics.widthPixels * 0.8f).toInt()
+            val portraitDefault = if (floatingWidthPortraitRatioPref > 0f) {
+                (portraitWidth * floatingWidthPortraitRatioPref).toInt()
+            } else {
+                (portraitWidth * 0.8f).toInt()
             }
+            val orientationSpecific = when {
+                floatingWidthRatioPref > 0f -> (metrics.widthPixels * floatingWidthRatioPref).toInt()
+                isLandscapeOrientation && floatingWidthPortraitRatioPref > 0f -> portraitDefault
+                legacyRatio > 0f -> (portraitWidth * legacyRatio).toInt()
+                legacyPx > 0 -> legacyPx
+                else -> 0
+            }
+            floatingWidthPx = LandscapeKeyboardLayoutPolicy.initialFloatingDimension(
+                orientationSpecificDimension = orientationSpecific,
+                portraitDimension = portraitDefault,
+                minDimension = minFloatingWidthPx,
+                maxDimension = maxFloatingWidthPx,
+            )
             if (floatingWidthRatioPref <= 0f && (legacyRatio > 0f || legacyPx > 0)) {
                 persistFloatingWidth()
             }
@@ -1999,16 +2052,30 @@ class InputView(
     private fun resolveFloatingHeight(): Int {
         invalidateSizeCachesIfConfigurationChanged()
         if (floatingHeightPx <= 0) {
+            val metrics = resources.displayMetrics
+            val portraitHeight = if (isLandscapeOrientation) metrics.widthPixels else metrics.heightPixels
             val legacyRatio = floatingHeightRatioLegacyPref
             val legacyPx = floatingHeightLegacyPref
-            floatingHeightPx = when {
-                floatingHeightRatioPref > 0f ->
-                    (resources.displayMetrics.heightPixels * floatingHeightRatioPref).toInt()
-                legacyRatio > 0f ->
-                    (resources.displayMetrics.heightPixels * legacyRatio).toInt()
-                legacyPx > 0 -> legacyPx
+            val portraitDefault = when {
+                floatingHeightPortraitRatioPref > 0f ->
+                    (portraitHeight * floatingHeightPortraitRatioPref).toInt()
+                isLandscapeOrientation ->
+                    (portraitHeight * resolveKeyboardHeightPercent(landscape = false) / 100f * 0.8f).toInt()
                 else -> keyboardHeightPx
             }
+            val orientationSpecific = when {
+                floatingHeightRatioPref > 0f -> (metrics.heightPixels * floatingHeightRatioPref).toInt()
+                isLandscapeOrientation && floatingHeightPortraitRatioPref > 0f -> portraitDefault
+                legacyRatio > 0f -> (portraitHeight * legacyRatio).toInt()
+                legacyPx > 0 -> legacyPx
+                else -> 0
+            }
+            floatingHeightPx = LandscapeKeyboardLayoutPolicy.initialFloatingDimension(
+                orientationSpecificDimension = orientationSpecific,
+                portraitDimension = portraitDefault,
+                minDimension = minFloatingHeightPx,
+                maxDimension = maxFloatingHeightPx,
+            )
             if (floatingHeightRatioPref <= 0f && (legacyRatio > 0f || legacyPx > 0)) {
                 persistFloatingHeight()
             }
@@ -3261,6 +3328,7 @@ class InputView(
     }
 
     private fun updateKeyboardSize() {
+        lastSystemWindowInsets?.let(::updateBottomSystemInset)
         lastAppliedKeyboardHeightPercent = resolveKeyboardHeightPercent()
         applyStoredOneHandSideIfNeeded()
 
@@ -3388,10 +3456,21 @@ class InputView(
         })
     }
 
-    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+    private fun updateBottomSystemInset(insets: WindowInsets) {
+        val compatInsets = WindowInsetsCompat.toWindowInsetsCompat(insets)
         bottomPaddingSpace.updateLayoutParams<LayoutParams> {
-            bottomMargin = getNavBarBottomInset(insets)
+            bottomMargin = LandscapeKeyboardLayoutPolicy.bottomInset(
+                reportedBottomInset = getNavBarBottomInset(insets),
+                navigationBarInset = compatInsets
+                    .getInsets(WindowInsetsCompat.Type.navigationBars()).bottom,
+                shorten = isLandscapeOrientation || isEffectiveFloating,
+            )
         }
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        lastSystemWindowInsets = insets
+        updateBottomSystemInset(insets)
         return insets
     }
 

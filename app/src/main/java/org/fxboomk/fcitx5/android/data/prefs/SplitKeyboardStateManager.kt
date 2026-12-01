@@ -13,6 +13,41 @@ import android.content.res.Configuration
 import org.fxboomk.fcitx5.android.utils.DeviceInfoCollector
 import org.fxboomk.fcitx5.android.utils.DeviceType
 
+internal const val DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP = 600
+private const val PHONE_SPLIT_KEYBOARD_THRESHOLD_DP = 900
+
+internal fun recommendedSplitKeyboardThresholdDp(deviceType: DeviceType): Int = when (deviceType) {
+    DeviceType.TABLET, DeviceType.FOLDABLE -> DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP
+    DeviceType.LARGE_PHONE, DeviceType.SMALL_PHONE, DeviceType.PHONE -> PHONE_SPLIT_KEYBOARD_THRESHOLD_DP
+}
+
+private fun legacyRecommendedSplitKeyboardThresholdDp(deviceType: DeviceType): Int = when (deviceType) {
+    DeviceType.TABLET -> 420
+    DeviceType.FOLDABLE -> 440
+    DeviceType.LARGE_PHONE -> 520
+    DeviceType.SMALL_PHONE -> 500
+    DeviceType.PHONE -> 470
+}
+
+internal fun resolveSplitKeyboardThresholdDp(deviceType: DeviceType, configuredThresholdDp: Int): Int =
+    if (configuredThresholdDp == legacyRecommendedSplitKeyboardThresholdDp(deviceType)) {
+        recommendedSplitKeyboardThresholdDp(deviceType)
+    } else {
+        configuredThresholdDp
+    }
+
+internal fun shouldUseSplitKeyboardAutomatically(
+    enabled: Boolean,
+    deviceType: DeviceType,
+    keyboardWidthDp: Int,
+    thresholdDp: Int,
+): Boolean {
+    if (!enabled || (deviceType != DeviceType.TABLET && deviceType != DeviceType.FOLDABLE)) {
+        return false
+    }
+    return keyboardWidthDp >= thresholdDp
+}
+
 /**
  * Split keyboard state manager.
  *
@@ -129,16 +164,15 @@ class SplitKeyboardStateManager private constructor(private val context: Context
      * @return true if split keyboard should be used
      */
     fun shouldUseSplitKeyboard(viewWidthPx: Int): Boolean {
-        // If switch is off → never split
-        if (!keyboardPrefs.splitKeyboardEnabled.getValue()) {
-            return false
-        }
-
         // Calculate keyboard width from actual view width
         val density = context.resources.displayMetrics.density
         val keyboardWidthDp = (viewWidthPx / density).toInt()
-        val threshold = getSplitKeyboardThreshold()
-        return keyboardWidthDp >= threshold
+        return shouldUseSplitKeyboardAutomatically(
+            enabled = keyboardPrefs.splitKeyboardEnabled.getValue(),
+            deviceType = getDeviceInfo().deviceType,
+            keyboardWidthDp = keyboardWidthDp,
+            thresholdDp = getSplitKeyboardThreshold(),
+        )
     }
 
     /**
@@ -152,7 +186,10 @@ class SplitKeyboardStateManager private constructor(private val context: Context
      * Get split keyboard threshold.
      */
     fun getSplitKeyboardThreshold(): Int {
-        return keyboardPrefs.splitKeyboardThreshold.getValue()
+        return resolveSplitKeyboardThresholdDp(
+            deviceType = getDeviceInfo().deviceType,
+            configuredThresholdDp = keyboardPrefs.splitKeyboardThreshold.getValue(),
+        )
     }
 
     /**
@@ -182,19 +219,19 @@ class SplitKeyboardStateManager private constructor(private val context: Context
     fun getRecommendedThreshold(): Pair<Int, String> {
         val deviceType = getDeviceInfo().deviceType
         return when (deviceType) {
-            DeviceType.TABLET -> 420 to "split_keyboard_recommend_reason_tablet"
+            DeviceType.TABLET -> DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP to "split_keyboard_recommend_reason_tablet"
             DeviceType.FOLDABLE -> {
                 val info = getDeviceInfo()
                 if (info.hasMultipleScreens) {
                     val minSmallestWidth = info.screenConfigs.minOfOrNull { it.smallestWidthDp } ?: 440
-                    440 to "split_keyboard_recommend_reason_foldable_multi"
+                    DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP to "split_keyboard_recommend_reason_foldable_multi"
                 } else {
-                    440 to "split_keyboard_recommend_reason_foldable"
+                    DEFAULT_SPLIT_KEYBOARD_THRESHOLD_DP to "split_keyboard_recommend_reason_foldable"
                 }
             }
-            DeviceType.LARGE_PHONE -> 520 to "split_keyboard_recommend_reason_large_phone"
-            DeviceType.SMALL_PHONE -> 500 to "split_keyboard_recommend_reason_small_phone"
-            DeviceType.PHONE -> 470 to "split_keyboard_recommend_reason_phone"
+            DeviceType.LARGE_PHONE -> recommendedSplitKeyboardThresholdDp(deviceType) to "split_keyboard_recommend_reason_large_phone"
+            DeviceType.SMALL_PHONE -> recommendedSplitKeyboardThresholdDp(deviceType) to "split_keyboard_recommend_reason_small_phone"
+            DeviceType.PHONE -> recommendedSplitKeyboardThresholdDp(deviceType) to "split_keyboard_recommend_reason_phone"
         }
     }
 
@@ -221,8 +258,6 @@ class SplitKeyboardStateManager private constructor(private val context: Context
      */
     companion object {
         private const val TAG = "SplitKeyboardState"
-        private const val DEFAULT_THRESHOLD = 470
-        private const val DEFAULT_GAP = 20
         private const val GAP_MIN = 5
         private const val GAP_MAX = 60
 

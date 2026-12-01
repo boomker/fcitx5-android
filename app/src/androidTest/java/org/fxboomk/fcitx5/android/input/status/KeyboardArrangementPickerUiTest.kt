@@ -53,6 +53,7 @@ import org.fxboomk.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManag
 import org.fxboomk.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerDialog
 import org.fxboomk.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.utils.DeviceType
 import org.junit.Assert.*
 import org.junit.ClassRule
 import org.junit.Test
@@ -516,7 +517,10 @@ class KeyboardArrangementPickerUiTest {
                 }
             }
             val wideWidth = (800 * density).toInt()
-            assertTrue(SplitKeyboardStateManager.getInstance().shouldUseSplitKeyboard(wideWidth))
+            val manager = SplitKeyboardStateManager.getInstance()
+            val deviceType = manager.getDeviceInfo().deviceType
+            val isLargeScreen = deviceType == DeviceType.TABLET || deviceType == DeviceType.FOLDABLE
+            assertEquals(isLargeScreen, manager.shouldUseSplitKeyboard(wideWidth))
             val wide = onMain { ShuangpinKeyboardLayout.entries.map { bitmap(ui, it) } }
             showPreview(activity, ui, entry, wideWidth)
             val repeated = loadBothPreviews(ui)

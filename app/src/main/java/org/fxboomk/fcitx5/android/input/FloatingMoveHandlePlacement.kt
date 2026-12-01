@@ -30,4 +30,17 @@ object FloatingMoveHandlePlacement {
             else -> if (currentlyAbove == false) BELOW else ABOVE
         }
     }
+
+    fun clampHandleTop(preferredTop: Float, containerHeight: Float, handleHeight: Float): Float =
+        preferredTop.coerceIn(0f, (containerHeight - handleHeight).coerceAtLeast(0f))
+
+    fun clampHandleWithinKeyboard(
+        preferredStart: Float,
+        keyboardStart: Float,
+        keyboardExtent: Float,
+        handleExtent: Float,
+    ): Float {
+        val maxStart = keyboardStart + (keyboardExtent - handleExtent).coerceAtLeast(0f)
+        return preferredStart.coerceIn(keyboardStart, maxStart)
+    }
 }
