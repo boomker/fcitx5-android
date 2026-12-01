@@ -17,10 +17,12 @@ import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.allViews
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
+import org.fxboomk.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
 import org.junit.Assert.assertEquals
@@ -103,6 +105,44 @@ class NumberKeyboardInteractionTest {
         onMain { assertEquals("Cancelling the popup must not type a character", "", editor.text.toString()) }
         tap(percent)
         awaitEditorText(editor, "%")
+    }
+
+    @Test
+    fun advancedMathSuggestionsDisplayAndCommitFromTheCandidateBar() = withEditor { editor, service, keyboard ->
+        val equals = onMain {
+            keyboard.allViews.filterIsInstance<TextKeyView>().single { it.mainText.text.toString() == "=" }
+        }
+        fun candidate(expected: String): CandidateViewHolder? =
+            service.inputView?.allViews?.filterIsInstance<RecyclerView>()?.flatMap { row ->
+                (0 until row.childCount).asSequence().mapNotNull {
+                    row.getChildViewHolder(row.getChildAt(it)) as? CandidateViewHolder
+                }
+            }?.singleOrNull { it.text == expected && it.itemView.isShown }
+
+        for ((expression, expected) in listOf(
+            "5!" to "120", "2^3" to "8", "√9" to "3", "√2" to "1.414",
+            "3>2" to "true", "3<2" to "false",
+            "3≥3" to "true", "3≤2" to "false",
+            "3>=3" to "true", "3<=2" to "false",
+        )) {
+            onMain {
+                editor.setText(expression)
+                editor.setSelection(expression.length)
+            }
+            await { service.currentInputSelection.run { start == expression.length && end == expression.length } }
+            tap(equals)
+            awaitEditorText(editor, "$expression=")
+            await(failureMessage = { "Missing calculator candidate for $expression= → $expected" }) {
+                candidate(expected) != null
+            }
+            if (expression == "3>2") {
+                // Allow the compositor to display the newly bound candidate row.
+                SystemClock.sleep(250)
+                screenshot("number-keyboard-comparison.png")
+            }
+            tap(onMain { requireNotNull(candidate(expected)).itemView })
+            awaitEditorText(editor, "$expression=$expected")
+        }
     }
 
     private fun percentKey(keyboard: NumberKeyboard) = onMain {
