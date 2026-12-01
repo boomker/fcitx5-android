@@ -120,11 +120,14 @@ class EmojiSearchInputActionTest {
             "🐱" to listOf("猫", "cat")
         )
 
-        assertTrue(emojiSearchMatches("动物与自然", "🐶", "狗", searchTerms))
-        assertTrue(emojiSearchMatches("动物与自然", "🐶", "PUP", searchTerms))
-        assertTrue(emojiSearchMatches("动物与自然", "🐶", "🐶", searchTerms))
-        assertTrue(emojiSearchMatches("动物与自然", "🐱", "动物与自然", searchTerms))
-        assertFalse(emojiSearchMatches("动物与自然", "🐱", "狗", searchTerms))
+        val groups = listOf(SymbolGroup("动物与自然", listOf("🐶", "🐱")))
+        fun search(query: String) = searchEmojiCatalog(groups, query, emptyMap(), searchTerms)
+
+        assertEquals(listOf("🐶"), search("狗"))
+        assertEquals(listOf("🐶"), search("PUP"))
+        assertEquals(listOf("🐶"), search("🐶"))
+        assertEquals(listOf("🐶", "🐱"), search("动物与自然"))
+        assertEquals(emptyList<String>(), search("bird"))
     }
 
     @Test

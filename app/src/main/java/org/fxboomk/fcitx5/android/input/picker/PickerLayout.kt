@@ -8,8 +8,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
 import androidx.constraintlayout.widget.ConstraintLayout
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.theme.Theme
+import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
+import org.fxboomk.fcitx5.android.input.keyboard.KeyDef
+import org.fxboomk.fcitx5.android.input.keyboard.LayoutSwitchKey
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.popup.PopupActionListener
 import splitties.views.dsl.constraintlayout.bottomOfParent
 import splitties.views.dsl.constraintlayout.lParams
@@ -26,7 +32,7 @@ import splitties.views.dsl.core.add
  * `ABC , <切换> 空格 . 回车`，但符号面板的按键本身是「点一下即时上屏」，
  * 空格/回车/逗号在面板里没有意义，那行只会白白吃掉约 1/4 的键盘高度。
  *
- * 键盘级操作只有 ⌨ 与 ⌫ 两枚小键，位置随面板风格而定（左侧分组栏时在左栏底部，
+ * 键盘级操作只有 ABC 与 ⌫ 两枚小键，位置随面板风格而定（左侧分组栏时在左栏底部，
  * 顶部分组栏风格时分居顶栏两端，见 [SymbolPanelUi] 与 [SymbolPanelStyle]）；
  * **面板之间的切换属于布局按键的配置**，不在这里硬编码。
  */
@@ -94,4 +100,22 @@ internal class PickerPanelLifecycle(
     fun refresh() = onRefresh()
     fun scrollToTop() = onScrollToTop()
     fun detach() = onDetach()
+}
+
+internal fun pickerBackToKeyboardKey(
+    context: Context,
+    theme: Theme,
+    keyActionListener: KeyActionListener
+): TextKeyView {
+    val key = LayoutSwitchKey("ABC", TextKeyboard.Name)
+    return TextKeyView(context, theme, key.appearance as KeyDef.Appearance.Text).apply {
+        contentDescription = context.getString(R.string.back_to_keyboard)
+        isFocusable = true
+        swipeEnabled = false
+        setOnClickListener {
+            keyActionListener.onKeyAction(
+                KeyAction.LayoutSwitchAction(key.to), KeyActionListener.Source.Keyboard
+            )
+        }
+    }
 }

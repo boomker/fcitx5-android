@@ -1299,10 +1299,12 @@
     <string name="symbol_catalog_summary_builtin">In der App enthaltene Daten</string>
     <string name="symbol_catalog_summary_custom">Benutzerdefiniert: %1$s</string>
     <string name="symbol_catalog_summary_missing">Eigene Datei fehlt, integrierte Daten werden verwendet: %1$s</string>
-    <string name="symbol_catalog_import">Importieren</string>
+    <string name="symbol_catalog_import">JSON importieren</string>
+    <string name="symbol_catalog_export">JSON exportieren</string>
     <string name="symbol_catalog_import_ok">Importiert und ausgewählt: %1$s</string>
-    <string name="symbol_catalog_import_failed">Import fehlgeschlagen: keine gültige Symboldatei</string>
-    <string name="symbol_catalog_dir_hint">Eigene Kataloge werden gespeichert unter:\n%1$s</string>
+    <string name="symbol_catalog_import_failed">Import fehlgeschlagen. Wähle eine gültige JSON-Datei aus.</string>
+    <string name="symbol_catalog_export_ok">Katalog exportiert</string>
+    <string name="symbol_catalog_export_failed">Katalog konnte nicht exportiert werden</string>
     <string name="js_voice_provider_qwen_asr">Qwen-Spracherkennung</string>
     <string name="js_voice_provider_doubao_asr">Doubao-Spracherkennung</string>
     <string name="js_voice_provider_tencent_asr">Tencent Cloud-Spracherkennung</string>

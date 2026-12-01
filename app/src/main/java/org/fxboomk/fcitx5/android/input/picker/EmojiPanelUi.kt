@@ -110,15 +110,26 @@ private fun Int.printableEmojiSearchKeyCodePoint(): Int? {
     return codePoint.takeIf { isUnicodeKeysym || it in 0x20..0x7e }
 }
 
-internal fun emojiSearchMatches(
-    groupName: String,
-    symbol: String,
+internal fun searchEmojiCatalog(
+    groups: List<SymbolGroup>,
     query: String,
-    searchTerms: Map<String, List<String>>
-): Boolean {
-    if (groupName.contains(query, ignoreCase = true)) return true
-    if (symbol.contains(query, ignoreCase = true)) return true
-    return searchTerms[symbol].orEmpty().any { it.contains(query, ignoreCase = true) }
+    keywords: Map<String, List<String>>,
+    annotations: Map<String, List<String>> = emptyMap()
+): List<String> {
+    fun matches(text: String) = text.contains(query, ignoreCase = true)
+    return buildSet {
+        for (group in groups) {
+            val matchesGroup = group.names.any(::matches)
+            for (symbol in group.symbols) {
+                if (matchesGroup || matches(symbol) ||
+                    keywords[symbol].orEmpty().any(::matches) ||
+                    annotations[symbol].orEmpty().any(::matches)
+                ) {
+                    add(symbol)
+                }
+            }
+        }
+    }.toList()
 }
 
 internal fun emojiSubgroupIcon(
@@ -317,9 +328,16 @@ class EmojiPanelUi(
         }
     }
     private val searchBox = buildSearchBox()
-    private val searchBackButton = createBackToKeyboardButton {}.apply {
+    private val searchBackButton = ImageView(ctx).apply {
         setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.ic_baseline_arrow_back_24)
             ?.mutate()?.apply { setTint(theme.keyTextColor) })
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
+        contentDescription = ctx.getString(R.string.back_to_keyboard)
+        isClickable = true
+        isFocusable = true
+        background = tabRipple()
+        setOnClickListener { deactivateSearch() }
         visibility = View.GONE
     }
     private val topBar = buildTopBar()
@@ -436,13 +454,7 @@ class EmojiPanelUi(
         renderSearch()
         gridRecycler.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             if (right - left != oldRight - oldLeft) {
-                val availableWidth = right - left - gridRecycler.paddingLeft - gridRecycler.paddingRight
-                if (catalog.multiLine) {
-                    gridLayoutManager.spanCount = emojiGridColumnCount(multiLine = true)
-                } else {
-                    gridLayoutManager.spanCount =
-                        (availableWidth / ctx.dp(EMOJI_CELL_WIDTH_DP)).coerceIn(4, 16)
-                }
+                updateGridColumns(right - left)
             }
             if (bottom - top != oldBottom - oldTop && bottom > top) {
                 val availableHeight = bottom - top - gridRecycler.paddingTop - gridRecycler.paddingBottom
@@ -475,11 +487,8 @@ class EmojiPanelUi(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
-        addView(createBackToKeyboardButton {
-            keyActionListener.onKeyAction(
-                KeyAction.LayoutSwitchAction(TextKeyboard.Name), KeyActionListener.Source.Keyboard
-            )
-        }, LinearLayout.LayoutParams(ctx.dp(CATEGORY_ICON_SIZE_DP), ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(pickerBackToKeyboardKey(ctx, theme, keyActionListener),
+            LinearLayout.LayoutParams(ctx.dp(CATEGORY_ICON_SIZE_DP), ViewGroup.LayoutParams.MATCH_PARENT))
         addView(createCategoryButton("😀", R.string.emoji_picker_emoji, catalogType == SymbolCatalogType.Emoji) {
             switchTo(SymbolCatalogType.Emoji)
         }, LinearLayout.LayoutParams(ctx.dp(CATEGORY_ICON_SIZE_DP), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -492,19 +501,6 @@ class EmojiPanelUi(
         })
         addView(backspaceKey, LinearLayout.LayoutParams(ctx.dp(CATEGORY_ICON_SIZE_DP), ViewGroup.LayoutParams.MATCH_PARENT))
     }
-
-    private fun createBackToKeyboardButton(action: () -> Unit) =
-        ImageView(ctx).apply {
-            setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.ic_baseline_keyboard_24)
-                ?.mutate()?.apply { setTint(theme.keyTextColor) })
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
-            contentDescription = ctx.getString(R.string.back_to_keyboard)
-            isClickable = true
-            isFocusable = true
-            background = tabRipple()
-            setOnClickListener { if (searchActive) deactivateSearch() else action() }
-        }
 
     private fun buildSearchBox(): View {
         val searchIcon = ImageView(ctx).apply {
@@ -686,6 +682,7 @@ class EmojiPanelUi(
     fun refresh() {
         val selectedName = groups.getOrNull(selectedGroupIndex)?.name
         catalog = SymbolCatalogs.get(catalogType)
+        updateGridColumns(gridRecycler.width)
         val catalogGroups = catalog.groups.mapNotNull { group ->
             val filtered = group.symbols.filter(policy::filter)
             if (filtered.isEmpty()) null else group.copy(symbols = filtered)
@@ -703,6 +700,15 @@ class EmojiPanelUi(
         selectedGroupIndex = groups.indexOfFirst { it.name == selectedName }.takeIf { it >= 0 } ?: 0
         subgroupAdapter.notifyDataSetChanged()
         updateItems()
+    }
+
+    private fun updateGridColumns(width: Int) {
+        val availableWidth = width - gridRecycler.paddingLeft - gridRecycler.paddingRight
+        gridLayoutManager.spanCount = if (catalog.multiLine || availableWidth <= 0) {
+            emojiGridColumnCount(catalog.multiLine)
+        } else {
+            (availableWidth / ctx.dp(EMOJI_CELL_WIDTH_DP)).coerceIn(4, 16)
+        }
     }
 
     fun scrollToTop() {
@@ -741,11 +747,9 @@ class EmojiPanelUi(
                 }
             }
         } else {
-            groups.flatMap { group ->
-                group.symbols.filter { symbol ->
-                    emojiSearchMatches(group.name, symbol, query, emojiSearchTerms)
-                }
-            }.distinct().map { EmojiGridItem.Symbol(it) }
+            // The first group is history, which can contain entries from another catalog.
+            searchEmojiCatalog(groups.drop(1), query, catalog.keywords, emojiSearchTerms)
+                .map { EmojiGridItem.Symbol(it) }
         }
         gridRecycler.scrollToPosition(0)
     }
@@ -774,24 +778,28 @@ class EmojiPanelUi(
     private inner class SubgroupAdapter : RecyclerView.Adapter<SubgroupHolder>() {
         override fun getItemCount() = groups.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SubgroupHolder =
-            SubgroupHolder(AutoScaleTextView(ctx).apply {
+        override fun getItemViewType(position: Int) = if (catalog.multiLine) 1 else 0
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SubgroupHolder {
+            val multiLine = viewType == 1
+            return SubgroupHolder(AutoScaleTextView(ctx).apply {
                 gravity = Gravity.CENTER
-                scaleMode = if (catalog.multiLine) AutoScaleTextView.Mode.None else AutoScaleTextView.Mode.Proportional
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (catalog.multiLine) 12f else 16f)
+                scaleMode = if (multiLine) AutoScaleTextView.Mode.None else AutoScaleTextView.Mode.Proportional
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (multiLine) 12f else 16f)
                 includeFontPadding = false
                 isSingleLine = true
-                if (catalog.multiLine) {
+                if (multiLine) {
                     minWidth = ctx.dp(52)
                     setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
                 }
                 layoutParams = RecyclerView.LayoutParams(
-                    if (catalog.multiLine) ViewGroup.LayoutParams.WRAP_CONTENT else ctx.dp(36),
+                    if (multiLine) ViewGroup.LayoutParams.WRAP_CONTENT else ctx.dp(36),
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 isClickable = true
                 isFocusable = true
             })
+        }
 
         override fun onBindViewHolder(holder: SubgroupHolder, position: Int) = holder.bind(position)
     }

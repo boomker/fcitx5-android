@@ -94,6 +94,47 @@ class SymbolCatalogParseTest {
     }
 
     @Test
+    fun importedCatalogSearchFindsKeywordsAndGroupNames() {
+        val text = """{
+            "groups": [
+                {"names": {"zh": "露营", "en": "Camping"}, "symbols": ["🪵", "🔥"]},
+                {"names": {"zh": "微笑", "en": "Smile"}, "symbols": ["(^_^)", "🪵"]}
+            ],
+            "keywords": {"🪵": ["柴火", "firewood"], "(^_^)": ["开心"], "🐶": ["柴火"]}
+        }"""
+        val catalog = SymbolCatalogs.parse(text, "zh-CN")
+        fun search(query: String) = searchEmojiCatalog(catalog.groups, query, catalog.keywords)
+
+        Assert.assertEquals(listOf("🪵"), search("柴火"))
+        Assert.assertEquals(listOf("🪵"), search("FIREWOOD"))
+        Assert.assertEquals(listOf("🪵", "🔥"), search("Camping"))
+        Assert.assertEquals(listOf("(^_^)"), search("开心"))
+        Assert.assertEquals(listOf("(^_^)"), search("^_^"))
+    }
+
+    @Test
+    fun importedCatalogCanBeExportedAndReadAgainWithAllItsNamesAndKeywords() {
+        val text = """{
+            // Legacy files may include comments.
+            "multiLine": true,
+            "groups": [{"names": {"zh": "网站", "en": "Links"}, "symbols": ["https://example.com"]}],
+            "keywords": {"https://example.com": ["example"]}
+        }"""
+        val imported = SymbolCatalogs.decodeUsableFile("\uFEFF$text")
+        val exported = SymbolCatalogs.encode(imported)
+
+        Assert.assertEquals(imported, SymbolCatalogs.decodeUsableFile(exported))
+        Assert.assertEquals("Links", SymbolCatalogs.parse(exported, "en-US").groups.single().name)
+        Assert.assertEquals("网站", SymbolCatalogs.parse(exported, "zh-CN").groups.single().name)
+        Assert.assertEquals(listOf("https://example.com"), imported.groups.single().symbols)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun catalogWithoutUsableGroupsCannotBeImported() {
+        SymbolCatalogs.decodeUsableFile("""{"groups": [{"names": {"en": "Empty"}, "symbols": [""]}]}""")
+    }
+
+    @Test
     fun testResolveNamePrefersExactTagOverLanguage() {
         // 组名解析按 Foxy 的回退链：完整标签 > 语言主标签
         val names = mapOf("zh" to "简", "zh-Hant" to "繁", "en" to "En")

@@ -39,7 +39,6 @@ import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
 import org.fxboomk.fcitx5.android.input.keyboard.KeyDef
 import org.fxboomk.fcitx5.android.input.keyboard.ImageKeyView
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
-import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.borderedKeyBackgroundDrawable
 import org.fxboomk.fcitx5.android.input.keyboard.insetRadiusDrawable
 import org.fxboomk.fcitx5.android.input.keyboard.shadowedKeyBackgroundDrawable
@@ -128,12 +127,6 @@ class SymbolPanelUi(
 
         /** 分组标签文字大小。 */
         const val TAB_TEXT_SIZE = 13f
-
-        /** 功能键文字大小，对齐 Foxy 的 20sp（左栏两枚键均分 84dp，每枚 42dp）。 */
-        const val UTILITY_KEY_TEXT_SIZE = 20f
-
-        /** 与 Foxy 的 `ly.j` / `ly.k` 相同的字形。 */
-        const val LABEL_BACK_TO_KEYBOARD = "⌨"
 
         val DigitRange = '0'.code..'9'.code
         val FullWidthDigitRange = '０'.code..'９'.code
@@ -414,46 +407,7 @@ class SymbolPanelUi(
      *
      * 复用 [TextKeyView]，因此自动继承主题的按键背景、圆角、边框、按压高亮与字体设置。
      */
-    private fun createUtilityKey(
-        label: String,
-        descriptionRes: Int,
-        action: KeyAction,
-        repeat: Boolean = false
-    ): TextKeyView {
-        val appearance = KeyDef.Appearance.Text(
-            displayText = label,
-            textSize = UTILITY_KEY_TEXT_SIZE,
-            variant = KeyDef.Appearance.Variant.Alternative,
-            border = KeyDef.Appearance.Border.Default
-        )
-        return TextKeyView(ctx, theme, appearance).apply {
-            id = View.generateViewId()
-            mainText.text = label
-            mainText.setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
-                FontProviders.getFontSize("key_main_font", UTILITY_KEY_TEXT_SIZE)
-            )
-            mainText.setFontTypeFace("key_main_font")
-            contentDescription = ctx.getString(descriptionRes)
-            // 功能键不参与滑动切页/长按弹窗等键盘手势
-            swipeEnabled = false
-            onGestureListener = null
-            val fire = { keyActionListener.onKeyAction(action, KeyActionListener.Source.Keyboard) }
-            setOnClickListener { fire() }
-            if (repeat) {
-                // 退格长按连续删除，与键盘上的退格键一致
-                repeatEnabled = true
-                onRepeatListener = { fire() }
-            }
-        }
-    }
-
-    // ⌨ 返回键盘 —— 与 Foxy 的 ly.j 对应
-    private fun backToKeyboardKey() = createUtilityKey(
-        label = LABEL_BACK_TO_KEYBOARD,
-        descriptionRes = R.string.back_to_keyboard,
-        action = KeyAction.LayoutSwitchAction(TextKeyboard.Name)
-    )
+    private fun backToKeyboardKey() = pickerBackToKeyboardKey(ctx, theme, keyActionListener)
 
     // ⌫ 删除，长按连续删除 —— 与 Foxy 的 ly.k 对应
     private fun backspaceKey(): ImageKeyView {
@@ -523,7 +477,7 @@ class SymbolPanelUi(
         }
     }
 
-    /** 上：顶栏 = ⌨ · 分组栏（横向，可拖动） · ⌫；下：符号网格。 */
+    /** 上：顶栏 = ABC · 分组栏（横向，可拖动） · ⌫；下：符号网格。 */
     private fun buildTopBarLayout(): View {
         val keyLp = {
             LinearLayout.LayoutParams(
