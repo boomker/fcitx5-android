@@ -12,54 +12,32 @@ This fork mainly strengthens two areas:
 
 ## Recent Updates
 
-The following summarizes the 76 commits from November 11 through November 22, 2026, grouped by theme (merge commits excluded):
+The following summarizes the 45 commits from November 23 through December 1, 2026, grouped by theme (merge commits excluded):
 
-- Shuangpin correction and fallback candidates:
-  - Added Shuangpin neighbor-key correction: codes that cannot be matched generate up to three correction candidates ordered by preference from adjacent-key relationships, with learning, forgetting, and reset interfaces, without changing the input code, fuzzy options, or the shared dictionary.
-  - The default correction recovery hint is prioritized in the second visible slot of the horizontal candidate bar and starts learning once selected; learned correction candidates rise gradually while a valid candidate keeps the leading position, and a manual reset can move them to a later page or behind all valid candidates in two stages.
-  - Learning and reset are isolated per Shuangpin scheme and raw code, and survive engine restarts; the "Forget" candidate action adjusts later correction placement based on whether the item is on the first page.
-  - The horizontal candidate bar reserves the second slot for the default correction recovery hint; the best abbreviated-input candidate keeps its engine ranking when naturally visible, or gets a reserved trailing slot otherwise. Both can appear together, with width limits for essential candidates at large font sizes to keep them visible on the first page.
-  - Native candidates support fallback, deferred-fallback, and best-abbreviation markers; deferred fallbacks only appear on later pages, and the expanded page skips items already shown on the first page while preserving native indexes.
-  - Digit swipes, long-press digits, and direct text commits all map visible order to native candidate indexes, so first-page fallback candidates can be selected correctly; with no candidates the digit is still committed, and modifier keys do not intercept.
-  - When only deferred fallback candidates exist, the horizontal bar keeps an expand entry on the otherwise empty first page so the full candidate list remains reachable.
+- Candidate annotations and candidate bars:
+  - Character cards now distinguish Pinyin and Wubi labels, while single-character candidates no longer repeat the character and its reading; ordinary abbreviation candidates continue filling the first page when space remains, with native indexes preserved in the expanded list.
+  - Pinyin annotations support Off, Rare characters only, Automatic, and All single characters, with placement above or beside the candidate; horizontal, grid, expanded, and floating candidates adapt their row height and text size.
+  - Candidate and annotation fonts can be configured separately in the font-set editor. Toolbar height can adapt per input method or submode and remember its setting, and the maximum number of long-word suggestions is configurable.
 
-- Shuangpin 18-key layout and preedit syllables:
-  - The 18-key layout supports custom editing, live preview, and free letter-group regrouping: group keys can be split, merged, or repeated, and the key editor uses a letter field plus factory-group dropdown with full-partition validation before saving.
-  - Group keys support uppercase hints, sublabels, and up/down swipe actions; punctuation and uppercase sublabel positions are mutually exclusive and hide automatically when space is tight; custom schemes show `l;` only when the mapping actually uses a semicolon.
-  - The preedit syllable strip confirms syllables in order; from the third syllable the inline strip collapses into a panel opened from a button at the right of the code line, and it closes automatically when the phrase shortens or syllables disappear.
-  - Long codes now use a single-line scrollable viewport that follows the caret horizontally and can be dragged back; unselected and unavailable accessibility states plus both lowercase display modes are covered.
-  - Both 26-key and 18-key compact Shuangpin layouts now support syllable selection through the strip (previously only the compact layout did).
-  - Fuzzy correction is disabled on the compact keyboard, and composing-state overrides now depend on whether a preedit exists; abbreviation matching uses a 0 (off) or 2–4 length threshold, a single key always counts as completion, and the separate "partial Shuangpin matching" switch was removed.
-  - A new fuzzy-initial matching switch allows `z/zh`, `c/ch`, and `s/sh` matches in abbreviated Shuangpin input; it is disabled in the settings UI for the 18-key layout while retaining the saved value, and can be adjusted after switching back to 26 keys.
-  - Lowercase letters selected from an 18-key long-press popup now use literal input: any existing composition finishes first, then letters appear unchanged in a separate preedit buffer with the syllable strip temporarily hidden. The buffer supports appending, caret editing, Esc to clear, and Return or punctuation to commit.
+- Shuangpin and custom schemes:
+  - Letters selected from an 18-key popup keep their composition state and support uppercase English prediction; swiping the two-letter keys left or right enters the corresponding letter, while compact-layout punctuation keeps its normal submission behavior.
+  - Automatic floating candidates for custom Shuangpin schemes keep rare English and long-word completions off the first page while retaining the default highlight for later selection; resetting a sublayout can choose 26-key or 18-key layouts independently.
 
-- Candidates and input behavior:
-  - Candidates are reordered and capped on the first page by type (single characters, phrases, English, emoji), so phrases, rare English, and runs of emoji no longer crowd the front; two-code Shuangpin keeps this syllable's single characters first and shows at most one emoji.
-  - Digit selection now shares one path across regular digit keys, the numpad, and direct text commits, and emoji folded into a candidate action no longer take a digit index.
-  - A new emoji-folding switch groups related emoji/symbols into one candidate with an action to expand the rest; turning it off shows each item separately.
-  - Pinyin settings gained candidate pronunciation annotations: Off / Rare characters only / Always / Automatic, defaulting to rare characters only, with readings shown in candidate comments.
-  - Choosing "Candidate details" from a candidate's long-press menu opens a character card with word and per-character readings, multiple readings for single characters, radicals/stroke counts, decomposition and component readings, stroke order, and Unicode code points/blocks. Wubi input adds word and per-character codes; the complete details can be copied or committed, with fields shown according to bundled data coverage.
-  - Candidate display and selection share the current state, and stale candidate actions are guarded to reduce wrong selections during fast typing or state changes; deactivation events from an old input context no longer affect the current focus.
-  - Return syncs the locally highlighted candidate to the engine before committing; on 26-key Shuangpin a plain Return now commits the raw keys, compact/grouped Shuangpin keeps committing the highlighted candidate, and Shift+Return controls the separator.
-  - An unfinished final syllable and explicitly confirmed syllable boundaries always offer completion candidates, regardless of the abbreviation switch or threshold; appending a letter turns it into an interior abbreviation, deleting restores terminal completion, and match offsets stay absolute after a prefix is selected.
-  - The expanded candidate bar's Return key now follows the key icon theme instead of the Gboard override.
+- App language and plugin localization:
+  - Added an app-language setting that can follow the system or use a fixed language, with changes propagated to the input service, native gettext catalogs, JS plugins, symbol catalogs, and standalone settings pages.
+  - Custom Shuangpin names, plugin descriptions, clipboard-sync settings, and OpenCC configuration names refresh with the app language, and English no longer falls back to translations from another language.
 
-- Theme, settings, and status bar:
-  - Added a keyboard glass background (window blur), blur radius, opacity, and top corner radius; merged main/other key opacity, removed the wallpaper blend ratio, and reorganized "theme mode" into "keyboard settings".
-  - The theme appearance page gained a keyboard test entry, and key setting names now state radius and effect semantics.
-  - Preference reset components moved to `ui.common.preference` with unified names; change notifications iterate a snapshot so listeners that add or remove listeners during a callback no longer miss updates.
-  - The status bar gained layout-file and keyboard-arrangement switches; the arrangement panel shows 26-key/18-key thumbnails and applies immediately, with lazy preview rendering and a 32 MB LRU bitmap cache.
-  - Removed obsolete Gboard per-region opacity and wallpaper blend strings, and fixed keyboard glass window gravity in RTL.
+- Clipboard keywords and synchronization:
+  - Clipboard text now extracts URLs, email addresses, phone numbers, IP addresses, and numbers into a new "Keywords" category; a recently copied URL can appear as a short-lived suggestion in browser address fields and be committed directly.
+  - Clipboard sync now handles disabled services, network callbacks, and Android foreground-service API levels more safely, uses native plural resources, and upgrades `DocumentFile` to 1.1.0.
 
-- JS plugins and AI assistant:
-  - The assistant's Translate purpose now accepts a target language (Auto / Simplified or Traditional Chinese / English, Japanese, Korean, French, German, Spanish, Russian), replacing the separate "Chinese to English" purpose; legacy values normalize to Translate + English.
-  - The target language participates in the result cache key and temporary selection parsing, and switching languages clears the previous translation; the plugin is now 1.23.8.
+- Emoji, symbols, and the number keyboard:
+  - Added a searchable emoji panel with group, symbol, and keyword matching plus a recent group; custom emoji, symbol, and kaomoji catalogs support JSON import and export.
+  - The number keypad gained a scrollable operator column, a two-column landscape layout, and a long-press per-mille symbol on the percent key; the calculator now suggests factorial, power, square-root, and comparison results.
 
-- Build and dependencies:
-  - ONNX Runtime Android was upgraded to 1.32.0 and ONNX Runtime GenAI Android to 0.20.0-f5a.1; a weekly version-check workflow was added.
-  - The GenAI prebuilt is now published from a verified in-repo AAR that checks SHA-256, both ABIs, and 16 KB LOAD alignment of `libmat.so`; `rebuild_mat.py` gained an offline `--verify` mode that needs no NDK/CMake.
-  - Synced the fcitx5, libime, and fcitx5-chinese-addons submodules to the Shuangpin correction, best abbreviated-input candidates, pronunciation annotations, and terminal-syllable completion implementation; the fcitx5 submodule now points to a maintained fork.
-  - Added device regression tests for pronunciation annotations, gradual correction learning, best-abbreviation ranking, candidate actions, and character cards, with stronger isolation of input methods and input state between tests.
+- Layout, rotation, and build system:
+  - Fixed landscape, split, and floating-keyboard dimensions, system insets, and drag bounds; rotation now preserves the manually selected arrangement, symbol group, and keyboard-height state.
+  - Upgraded Gradle, AGP, Kotlin, KSP, and AndroidX dependencies, moved to compileSdk 37 while retaining minSdk 24 / targetSdk 36, hardened backup and ZIP path validation, added QuickJS compatibility coverage, and synchronized the fcitx5, libime, and Chinese addon submodules.
 
 ## Highlights
 
@@ -75,6 +53,8 @@ The following summarizes the 76 commits from November 11 through November 22, 20
 - Image entries support a `View image` context action via the system default app.
 - Image and file clipboard items are preserved as URI-based entries whenever possible, so file sending works beyond plain text.
 - Long-text clipboard entries (more than 10 characters) support tokenized/chunked presentation for easier browsing and reuse.
+- Clipboard text is automatically classified into URLs, email addresses, phone numbers, IP addresses, and numbers in a separate searchable "Keywords" category, which can also be cleared independently.
+- In browser address fields, a recently copied URL can appear briefly as a candidate and be committed with one tap.
 - Clipboard history limits can be configured per category.
 - Clipboard category switching and search refresh are more stable, reducing stale results when changing categories or reopening the search overlay.
 
@@ -102,6 +82,7 @@ Plugin capabilities include:
   - file extensions
   - maximum file size
 - Built-in settings for connection testing, push testing, and system clipboard permission guidance.
+- Disabling sync no longer starts the foreground service by mistake; network callbacks and Android foreground-service API checks are safer, and settings, plural resources, permissions, and directory selection follow the host app language.
 
 If your workflow is “copy on desktop, input on phone” or “copy on phone, receive on desktop”, this fork treats it as a core feature.
 
@@ -113,9 +94,12 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - Editable custom Shuangpin schemes support independent mapping editing, explicit syllable overrides, renaming, and separate input-method settings and layouts per scheme; "Zhongwenzhixing" is no longer listed and legacy configs migrate to Ziranma.
 - Shuangpin supports neighbor-key correction candidates: codes that cannot be matched produce up to three candidates ordered by preference, with the default recovery hint prioritized in the second slot of the horizontal candidate bar. Selection starts learning and gradually raises ranking while a valid candidate keeps the leading position; a two-stage manual reset moves corrections later. Learning is isolated per scheme and raw code and survives engine restarts.
 - The horizontal candidate bar preserves the best abbreviated-input candidate: it keeps its original rank when naturally visible, or appears at the end of the first page otherwise, alongside any correction recovery hint. Essential candidates have width limits at large font sizes, and digit selection still follows visible order.
+- Ordinary abbreviation candidates continue filling the remaining first-page width instead of being displaced by deferred corrections, while expanded lists for custom Shuangpin schemes keep contiguous native indexes.
 - Shuangpin abbreviation matching supports a length threshold and a separate fuzzy-initial matching switch; the switch is disabled in the settings UI for 18 keys, retaining its value for use after switching back to 26 keys.
 - Both 26-key and 18-key compact Shuangpin layouts support confirming syllables in order from the preedit syllable strip, with an expandable panel from the third syllable and caret-following horizontal scrolling for long codes.
 - Pinyin candidates support four pronunciation annotation modes, defaulting to rare characters only; related emoji/symbols can be folded and expanded for selection.
+- Pinyin annotations can appear above or beside candidates, with adaptive text sizing for the main candidate and annotation; candidate and annotation fonts can be configured separately, and toolbar height can adapt per input method or submode.
+- Pinyin settings can limit long-word suggestions, and automatic floating candidates for custom Shuangpin schemes keep rare English and long-word completions off the first page while leaving them selectable later.
 - Choose "Candidate details" from a candidate's long-press menu to view a character card with word and character readings, radicals/stroke counts, decomposition, component readings, stroke order, and Unicode information where bundled data is available. Wubi input also shows word and per-character codes, and the complete details can be copied or committed.
 - Digit swipes, long presses, and direct text commits select candidates in visible order, folded emoji do not consume an index, and first-page fallback candidates are selectable; the Forget action uses first-page context to adjust correction placement.
 - RIME plugin support remains available for custom schemas, dictionaries, and advanced configuration.
@@ -133,6 +117,7 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - AI candidates support two display modes, Standalone floating window and Expanded candidate area, for browsing more prediction results.
 - The floating candidate window supports smart positioning and flipping above the cursor; the physical keyboard can select visible AI/calculator candidates with digits, commit the currently visible candidate or first prediction with Space, and route shortcuts to the arrow-highlighted item.
 - Calculator results appear in both the horizontal candidate bar and the floating candidate window.
+- The calculator supports factorial, powers, square roots, and `>`, `<`, `>=`, and `<=` comparisons, exposing results as candidate suggestions.
 - On the virtual keyboard, AI predictions and native/Rime candidates follow the same prediction-space behavior; on a physical keyboard, Space prioritizes the currently visible candidate or first prediction.
 - Swiping a digit-key alternate character selects the matching candidate when candidates are visible and still commits the digit otherwise; on a physical keyboard, Rime candidates can be navigated with the arrow keys.
 - Horizontal candidate bars support independent item-spacing and highlight styling, with correct refreshes when paging.
@@ -185,6 +170,7 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - A toolbar customization key opens the button and icon customizer directly; KawaiiBar now uses LinearLayoutManager, keeping buttons equally wide and active states intact after holder reuse.
 - A keyboard height adjustment overlay lets you drag the key height in place, and the height controls are part of the status-menu configuration.
 - The status bar gained layout-file and keyboard-arrangement switches; the arrangement panel applies 26-key/18-key thumbnails immediately, with lazy preview loading and a bitmap cache.
+- An app-language setting can follow the system or use a fixed language, refreshing the input service, native gettext catalogs, JS plugins, symbol catalogs, and standalone settings pages together.
 
 ### 6. In-app updates and version retrieval
 
@@ -225,9 +211,10 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 ### 10. Symbol panel and floating keyboard
 
 - The symbol panel was rewritten in a Foxy style with custom catalogs and two layouts; its backspace key follows the key icon theme, and a Korean character set plus reordered groups were added.
+- The emoji panel supports group, symbol, and keyword search with a recent group; emoji, symbol, and kaomoji catalogs can be imported and exported as JSON.
 - The toolbar gained symbol-panel and voice-input shortcuts, with voice input as a regular button that supports active icons and the key theme.
 - "Layout and split" was renamed to "Split and floating", and the complete floating-keyboard implementation is migrated and configurable separately from the split keyboard.
-- Theme switching and state persistence for the floating keyboard, input method picker, and keyboard adjustment overlay continue to be refined.
+- Landscape, split, and floating-keyboard dimensions, system insets, and drag bounds were corrected; rotation now preserves the manually selected arrangement, symbol group, and keyboard-height state.
 
 ## Supported input methods
 
@@ -257,11 +244,13 @@ If the main app is already installed, you can also download and install the late
 
 ### Requirements
 
-- Android SDK Platform 36 / Build-Tools 36.1.0
+- Android SDK Platform 37 / Build-Tools 36.1.0
 - Android NDK 28.0.13004108
 - CMake 3.31.6
 - `extra-cmake-modules`
 - `gettext`
+
+The repository uses the Gradle 9.9.3 Wrapper, compileSdk 37, and targetSdk 36.
 
 The app currently supports Android 7.0 (API 24) and newer.
 
