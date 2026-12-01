@@ -70,7 +70,9 @@ internal fun keyboardLayoutOnStartInput(
     }
 }
 
-class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), EssentialWindow,
+class KeyboardWindow internal constructor(
+    private val layoutState: KeyboardLayoutState = KeyboardLayoutState(),
+) : InputWindow.SimpleInputWindow<KeyboardWindow>(), EssentialWindow,
     InputBroadcastReceiver {
 
     private val service by manager.inputMethodService()
@@ -104,8 +106,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     private var currentTextScale = 1.0f
 
     private val keyboards = hashMapOf<String, BaseKeyboard>()
+    private val layoutGeneration = layoutState.bindWindow()
     private var currentKeyboardName = ""
-    private var layoutManuallySelected = false
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
     private var preeditEmpty = true
     private var hasVisibleCandidates = false
@@ -201,7 +203,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     override fun onCreateView(): View {
         updateCurrentInputMethod(fcitx.runImmediately { inputMethodEntryCached })
         keyboardView = context.frameLayout(R.id.keyboard_view)
-        attachLayout(TextKeyboard.Name)
+        attachLayout(layoutState.currentLayout)
         return keyboardView
     }
 
@@ -216,6 +218,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private fun attachLayout(target: String) {
         currentKeyboardName = target
+        layoutState.currentLayout = target
         getOrCreateKeyboard(target)?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
@@ -239,8 +242,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     fun switchLayout(to: String, remember: Boolean = true) {
         val target = to.ifEmpty { lastSymbolType }
         ContextCompat.getMainExecutor(service).execute {
+            if (!layoutState.isCurrentWindow(layoutGeneration)) return@execute
             if (remember) {
-                layoutManuallySelected = true
+                layoutState.manuallySelected = true
             }
             if (target == TextKeyboard.Name || target == NumberKeyboard.Name) {
                 if (remember && target != TextKeyboard.Name) {
@@ -283,15 +287,10 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             currentKeyboard?.onCompositionStateChanged(false)
             service.inputView?.requestBlurRefresh(retryFrames = 2, hierarchyChanged = true)
         }
-        val targetLayout = keyboardLayoutOnStartInput(
+        val targetLayout = layoutState.layoutOnStartInput(
             inputType = info.inputType,
-            currentLayout = currentKeyboardName,
             restarting = restarting,
-            manuallySelected = layoutManuallySelected,
         )
-        if (!restarting) {
-            layoutManuallySelected = false
-        }
         switchLayout(targetLayout, remember = false)
         updateCompositionState()
     }

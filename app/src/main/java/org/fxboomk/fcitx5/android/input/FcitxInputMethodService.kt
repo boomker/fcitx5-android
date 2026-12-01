@@ -94,6 +94,7 @@ import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.input.cursor.CursorRange
 import org.fxboomk.fcitx5.android.input.cursor.CursorTracker
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
+import org.fxboomk.fcitx5.android.input.keyboard.KeyboardLayoutState
 import org.fxboomk.fcitx5.android.input.keyboard.shouldResetCapsStateOnHardwareTyping
 import org.fxboomk.fcitx5.android.input.keyboard.AutoCloseBracket
 import org.fxboomk.fcitx5.android.input.keyboard.resolveHardwarePredictionDigit
@@ -163,7 +164,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             if (intent.action != org.fxboomk.fcitx5.android.utils.AppLanguage.ACTION_LANGUAGE_CHANGED) return
             localizedBaseContext = org.fxboomk.fcitx5.android.utils.AppLanguage.wrap(originalBaseContext)
             if (this@FcitxInputMethodService::lastKnownConfig.isInitialized) {
-                lastKnownConfig = resources.configuration
+                lastKnownConfig = Configuration(resources.configuration)
             }
             refreshInputViewsForAppLanguage()
         }
@@ -199,6 +200,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var inputBindingGeneration = 0
     private var inputSessionGeneration = 0
     internal val editorSession = EditorSessionTracker()
+    internal val keyboardLayoutState = KeyboardLayoutState()
 
     private fun endEditorWork() {
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(this)
@@ -1097,7 +1099,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         super.onCreate()
         decorView = window.window!!.decorView
         contentView = decorView.findViewById(android.R.id.content)
-        lastKnownConfig = resources.configuration
+        lastKnownConfig = Configuration(resources.configuration)
     }
 
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
@@ -1849,6 +1851,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         currentInputConnection?.setSelection(end, end)
     }
 
+    // Resources can update their Configuration before this service receives the callback.
     private lateinit var lastKnownConfig: Configuration
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1871,6 +1874,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         Timber.d("onConfigurationChanged diff=$diff")
         val hasMeaningfulDiff = diff and f != diff
         if (hasMeaningfulDiff) {
+            keyboardLayoutState.onConfigurationChanged(currentInputEditorInfo?.let {
+                EditorSessionTracker.Editor(it.packageName, it.fieldId, it.inputType, it.imeOptions)
+            })
             postFcitxJob { reset() }
         } else {
             Timber.d("onConfigurationChanged: skip reset for keyboard/uiMode-only diff=$diff")
@@ -1883,7 +1889,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (hasMeaningfulDiff) {
             super.onConfigurationChanged(newConfig)
         }
-        lastKnownConfig = newConfig
+        lastKnownConfig = Configuration(newConfig)
     }
 
     override fun onWindowShown() {
@@ -2414,13 +2420,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         jsAppDismiss?.invoke()
+        val editor = EditorSessionTracker.Editor(
+            attribute.packageName, attribute.fieldId, attribute.inputType, attribute.imeOptions
+        )
+        keyboardLayoutState.onStartInput(editor, restarting)
         if (editorSession.start(
-                EditorSessionTracker.Editor(
-                    attribute.packageName,
-                    attribute.fieldId,
-                    attribute.inputType,
-                    attribute.imeOptions,
-                ),
+                editor,
                 restarting,
             )
         ) {
@@ -2876,6 +2881,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onUnbindInput() {
+        keyboardLayoutState.onUnbindInput()
         editorSession.end()
         endEditorWork()
         cachedKeyEvents.evictAll()

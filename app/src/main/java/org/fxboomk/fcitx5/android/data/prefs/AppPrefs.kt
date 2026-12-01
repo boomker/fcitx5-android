@@ -396,7 +396,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 30,
                 R.string.landscape,
                 "keyboard_height_percent_landscape",
-                20,
+                40,
                 10,
                 90,
                 "%"

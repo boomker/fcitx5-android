@@ -1498,7 +1498,7 @@ class InputView(
     private var aiSuggestionPresentationListener:
         ((AiSuggestionStripComponent.PresentationState) -> Unit)? = null
     private val horizontalCandidate = HorizontalCandidateComponent()
-    private val keyboardWindow = KeyboardWindow()
+    private val keyboardWindow = KeyboardWindow(service.keyboardLayoutState)
     private val symbolPicker = symbolPicker()
     private val emojiPicker = emojiPicker()
     private val kaomojiPicker = kaomojiPicker()

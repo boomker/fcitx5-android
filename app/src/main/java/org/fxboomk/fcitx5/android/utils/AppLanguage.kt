@@ -140,7 +140,9 @@ object AppLanguage {
     /** Apply the app language to components that do not inherit AppCompat's delegate. */
     fun wrap(context: Context): Context {
         val languageTag = selectedTag(context)
-        val configuration = Configuration(context.resources.configuration)
+        // Only override locale. Copying display/window configuration here freezes the
+        // attached base context's dimensions and rotation after a configuration change.
+        val configuration = Configuration()
         configuration.setLocales(
             if (languageTag.isEmpty()) Resources.getSystem().configuration.locales
             else LocaleList.forLanguageTags(languageTag)
