@@ -202,6 +202,7 @@ class ClipboardSearchOverlay(
                         R.string.clipboard_search_auto_all_results
                     } else when (result.category) {
                         ClipboardSearchCategory.All -> R.string.clipboard_search_all_results
+                        ClipboardSearchCategory.Keywords -> R.string.clipboard_search_keyword_results
                         ClipboardSearchCategory.Favorites -> R.string.clipboard_search_favorite_results
                         ClipboardSearchCategory.Local -> R.string.clipboard_search_local_results
                         ClipboardSearchCategory.Remote -> R.string.clipboard_search_remote_results

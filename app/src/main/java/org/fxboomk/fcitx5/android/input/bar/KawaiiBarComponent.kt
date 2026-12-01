@@ -6,8 +6,12 @@ package org.fxboomk.fcitx5.android.input.bar
 
 import org.fxboomk.fcitx5.android.input.assistant.AiAssistant
 import android.graphics.Color
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.text.InputType
 import android.util.Size
 import android.view.KeyEvent
 import android.view.View
@@ -35,6 +39,7 @@ import org.fxboomk.fcitx5.android.core.CandidateWord
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.FcitxEvent.CandidateListEvent
 import org.fxboomk.fcitx5.android.data.clipboard.ClipboardManager
+import org.fxboomk.fcitx5.android.data.clipboard.ClipboardKeywords
 import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.prefs.ManagedPreference
@@ -182,6 +187,31 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private var clipboardTimeoutJob: Job? = null
     private var clipboardPreviewJob: Job? = null
+    private var clipboardSuggestionEntry: ClipboardEntry? = null
+    private var suggestedUrl: String? = null
+    private var addressField = false
+    private var dismissedClipboardTimestamp: Long? = null
+
+    private fun refreshAddressSuggestion(entry: ClipboardEntry): Boolean {
+        if (!addressField || entry.isUriEntry() || entry.sensitive ||
+            entry.timestamp == dismissedClipboardTimestamp || clipboardItemTimeout.getValue() == 0) return false
+        val now = System.currentTimeMillis()
+        val url = ClipboardKeywords.recentUrl(entry.text, entry.timestamp, now)
+            ?: return false
+        clipboardTimeoutJob?.cancel()
+        clipboardPreviewJob?.cancel()
+        clipboardSuggestionEntry = entry
+        suggestedUrl = url
+        idleUi.clipboardUi.showText(url.take(42))
+        isClipboardFresh = true
+        clipboardTimeoutJob = service.lifecycleScope.launch {
+            delay(ClipboardKeywords.URL_TIMEOUT_MILLIS - (now - entry.timestamp))
+            clearClipboardSuggestion()
+            evalIdleUiState()
+        }
+        evalIdleUiState()
+        return true
+    }
 
     private var isClipboardFresh: Boolean = false
     private var isInlineSuggestionPresent: Boolean = false
@@ -204,6 +234,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             service.lifecycleScope.launch {
                 if (clipboardItemTimeout.getValue() == 0) return@launch
                 clipboardPreviewJob?.cancel()
+                if (refreshAddressSuggestion(it)) return@launch
+                clipboardSuggestionEntry = it
+                suggestedUrl = null
                 if (it.text.isEmpty()) {
                     clearClipboardSuggestion()
                 } else if (it.isUriEntry() && it.type.startsWith("image/")) {
@@ -239,12 +272,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 clearClipboardSuggestion()
                 evalIdleUiState()
             } else if (isClipboardFresh) {
-                launchClipboardTimeoutJob()
+                if (clipboardSuggestionEntry?.let(::refreshAddressSuggestion) != true) launchClipboardTimeoutJob()
             }
         }
 
     private fun clearClipboardSuggestion() {
         isClipboardFresh = false
+        clipboardSuggestionEntry = null
+        suggestedUrl = null
         clipboardTimeoutJob?.cancel()
         clipboardTimeoutJob = null
         clipboardPreviewJob?.cancel()
@@ -619,7 +654,18 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         ui.clipboardUi.suggestionView.apply {
             setOnClickListener {
-                val handled = ClipboardManager.lastEntry?.let {
+                val handled = clipboardSuggestionEntry?.let {
+                    val url = suggestedUrl
+                    if (url != null) {
+                        if (ClipboardKeywords.recentUrl(it.text, it.timestamp, System.currentTimeMillis()) == null) {
+                            clearClipboardSuggestion()
+                            evalIdleUiState()
+                            return@setOnClickListener
+                        }
+                        service.commitText(url)
+                        dismissedClipboardTimestamp = it.timestamp
+                        return@let true
+                    }
                     if (it.isUriEntry()) {
                         service.pasteOrOpenClipboardContent(it.text)
                     } else {
@@ -634,7 +680,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 evalIdleUiState()
             }
             setOnLongClickListener {
-                ClipboardManager.lastEntry?.let {
+                clipboardSuggestionEntry?.let {
                     AppUtil.launchClipboardEdit(context, it.id, true)
                 }
                 true
@@ -901,6 +947,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
+        addressField = isAddressField(info)
+        // Re-evaluate on editor changes; never commit a suggestion from the previous field.
+        if (suggestedUrl != null) clearClipboardSuggestion()
+        ClipboardManager.lastEntry?.let(::refreshAddressSuggestion)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             idleUi.privateMode(info.imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         }
@@ -910,6 +960,26 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             idleUi.inlineSuggestionsBar.clear()
         }
         evalIdleUiState()
+    }
+
+    private fun isAddressField(info: EditorInfo): Boolean {
+        if (info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        if (variation == InputType.TYPE_TEXT_VARIATION_URI) return true
+        // Some browsers (including Via) expose their omnibox as plain text with GO,
+        // rather than TYPE_TEXT_VARIATION_URI. Do not apply this fallback to web
+        // forms, passwords, multiline editors, or text fields in non-browser apps.
+        if (variation != InputType.TYPE_TEXT_VARIATION_NORMAL ||
+            info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 ||
+            info.imeOptions and EditorInfo.IME_MASK_ACTION != EditorInfo.IME_ACTION_GO
+        ) return false
+        val packageName = info.packageName ?: return false
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(packageName)
+        return context.packageManager.queryIntentActivities(browserIntent, PackageManager.GET_RESOLVED_FILTER).any {
+            it.activityInfo.packageName == packageName && it.filter?.countDataAuthorities() == 0
+        }
     }
 
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {

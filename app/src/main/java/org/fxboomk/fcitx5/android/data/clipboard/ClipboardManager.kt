@@ -169,6 +169,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         val normalizedEntry = normalizeEntry(entry)
         if (normalizedEntry.text.isBlank()) return normalizedEntry
         return try {
+            saveKeywords(normalizedEntry)
             clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)?.let {
                 val updated = it.copy(
                     timestamp = normalizedEntry.timestamp,
@@ -222,6 +223,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     suspend fun get(id: Int) = clbDao.get(id)
 
     suspend fun haveUnpinned(category: ClipboardCategory) = when (category) {
+        ClipboardCategory.Keywords -> clbDao.haveUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE)
         ClipboardCategory.All -> clbDao.findUnpinnedIds().isNotEmpty()
         ClipboardCategory.Favorites -> false
         ClipboardCategory.Local -> clbDao.haveUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL)
@@ -230,6 +232,27 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     fun allEntries() = clbDao.allEntries()
+
+    fun keywordEntries() = clbDao.textEntriesBySource(ClipboardKeywords.SOURCE)
+
+    private suspend fun saveKeywords(entry: ClipboardEntry) {
+        if (entry.isUriEntry() || entry.source == ClipboardKeywords.SOURCE) return
+        val keywords = ClipboardKeywords.extract(entry.text).values.flatten().distinct()
+        if (keywords.isEmpty()) return
+        clbDb.withTransaction {
+            keywords.forEach { text ->
+                val existing = clbDao.find(text, entry.sensitive, ClipboardKeywords.SOURCE)
+                if (existing != null) {
+                    clbDao.updateTime(existing.id, entry.timestamp)
+                } else {
+                    clbDao.insert(ClipboardEntry(text = text, timestamp = entry.timestamp,
+                        source = ClipboardKeywords.SOURCE, sensitive = entry.sensitive))
+                }
+            }
+            trimOutdatedEntries(clbDao.getAllUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE), localLimitPref.getValue())
+        }
+        updateItemCount()
+    }
 
     fun favoriteEntries() = clbDao.favoriteEntries()
 
@@ -290,6 +313,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         fallbackFromLocalToAll = fallbackFromLocalToAll,
         searchCategory = { target, normalizedQuery ->
             when (target) {
+                ClipboardSearchCategory.Keywords -> clbDao.searchTextEntriesBySource(ClipboardKeywords.SOURCE, normalizedQuery)
                 ClipboardSearchCategory.All -> mergeClipboardSearchEntries(
                     textEntries = clbDao.searchTextEntries(normalizedQuery),
                     mediaEntries = searchMediaEntries(
@@ -402,6 +426,10 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun deleteAll(category: ClipboardCategory, skipPinned: Boolean = true): IntArray {
         val ids = when (category) {
+            ClipboardCategory.Keywords -> {
+                if (skipPinned) clbDao.findUnpinnedTextEntryIdsBySource(ClipboardKeywords.SOURCE)
+                else clbDao.findAllTextEntryIdsBySource(ClipboardKeywords.SOURCE)
+            }
             ClipboardCategory.All -> {
                 if (skipPinned) {
                     clbDao.findUnpinnedIds()
@@ -557,6 +585,10 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     private suspend fun removeOutdated() {
         var deletedAny = false
+        deletedAny = trimOutdatedEntries(
+            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE),
+            localLimitPref.getValue()
+        ) || deletedAny
         deletedAny = trimOutdatedEntries(
             clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL),
             localLimitPref.getValue()

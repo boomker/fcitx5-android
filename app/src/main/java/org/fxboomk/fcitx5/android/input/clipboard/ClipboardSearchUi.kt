@@ -72,6 +72,7 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     private val categoryButtons = linkedMapOf(
         ClipboardSearchCategory.All to createCategoryButton(R.string.clipboard_category_all),
+        ClipboardSearchCategory.Keywords to createCategoryButton(R.string.clipboard_category_keywords),
         ClipboardSearchCategory.Favorites to createCategoryButton(R.string.clipboard_category_favorites),
         ClipboardSearchCategory.Local to createCategoryButton(R.string.clipboard_category_local),
         ClipboardSearchCategory.Remote to createCategoryButton(R.string.clipboard_search_category_remote),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clipboard_category_keywords">Keywords</string>
+    <string name="clipboard_search_keyword_results">Keywords: %1$d results</string>
+    <string name="clipboard_extract_number">Extract numbers</string>
+    <string name="clipboard_extract_phone">Extract phone numbers</string>
+    <string name="clipboard_extract_ip">Extract IP addresses</string>
+    <string name="clipboard_extract_url">Extract URLs</string>
+    <string name="clipboard_extract_email">Extract email addresses</string>
+</resources>

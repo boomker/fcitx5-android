@@ -9,6 +9,7 @@ import org.fxboomk.fcitx5.android.R
 
 enum class ClipboardCategory(@StringRes val titleRes: Int) {
     All(R.string.clipboard_category_all),
+    Keywords(R.string.clipboard_category_keywords),
     Favorites(R.string.clipboard_category_favorites),
     Local(R.string.clipboard_category_local),
     Media(R.string.clipboard_category_media),

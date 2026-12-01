@@ -272,6 +272,7 @@ class ClipboardWindow(
     ) {
         when (category) {
             ClipboardCategory.All -> ClipboardManager.allEntries()
+            ClipboardCategory.Keywords -> ClipboardManager.keywordEntries()
             ClipboardCategory.Favorites -> ClipboardManager.favoriteEntries()
             ClipboardCategory.Local -> ClipboardManager.localTextEntries()
             ClipboardCategory.Media -> ClipboardManager.mediaEntries()
@@ -431,10 +432,10 @@ class ClipboardWindow(
             }
             searchButton.setOnClickListener {
                 service.inputView?.openClipboardSearch(
-                    if (currentCategory == ClipboardCategory.Favorites) {
-                        ClipboardSearchCategory.Favorites
-                    } else {
-                        ClipboardSearchCategory.Local
+                    when (currentCategory) {
+                        ClipboardCategory.Favorites -> ClipboardSearchCategory.Favorites
+                        ClipboardCategory.Keywords -> ClipboardSearchCategory.Keywords
+                        else -> ClipboardSearchCategory.Local
                     }
                 )
             }

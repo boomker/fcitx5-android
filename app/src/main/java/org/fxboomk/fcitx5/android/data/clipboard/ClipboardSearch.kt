@@ -8,6 +8,7 @@ import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 
 enum class ClipboardSearchCategory {
     All,
+    Keywords,
     Favorites,
     Local,
     Remote,

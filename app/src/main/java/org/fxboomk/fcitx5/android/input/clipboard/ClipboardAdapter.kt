@@ -27,6 +27,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.data.clipboard.ClipboardKeywords
+import org.fxboomk.fcitx5.android.data.clipboard.ClipboardKeywordType
 import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.utils.DeviceUtil
@@ -327,6 +329,25 @@ abstract class ClipboardAdapter(
         if (splittableText != null) {
             menu.item(R.string.split_words, R.drawable.ic_baseline_spellcheck_24, iconTint) {
                 onSplitText(splittableText)
+            }
+        }
+        if (!isUriEntry) {
+            ClipboardKeywords.extract(entry.text).forEach { (type, values) ->
+                val title = when (type) {
+                    ClipboardKeywordType.Number -> R.string.clipboard_extract_number
+                    ClipboardKeywordType.Phone -> R.string.clipboard_extract_phone
+                    ClipboardKeywordType.Ip -> R.string.clipboard_extract_ip
+                    ClipboardKeywordType.Url -> R.string.clipboard_extract_url
+                    ClipboardKeywordType.Email -> R.string.clipboard_extract_email
+                }
+                val submenu = menu.addSubMenu(title)
+                values.forEach { value ->
+                    submenu.add(if (entry.sensitive && maskSensitive) ClipboardEntry.BULLET.repeat(min(42, value.length)) else value)
+                        .setOnMenuItemClickListener {
+                            onPaste(entry.copy(text = value))
+                            true
+                        }
+                }
             }
         }
         imageUri?.let { uri ->
