@@ -5,11 +5,15 @@
 package org.fxboomk.fcitx5.android.input.keyboard
 
 import org.fxboomk.fcitx5.android.input.EditorSessionTracker
+import org.fxboomk.fcitx5.android.input.picker.PickerGroupSelection
+import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 
 /** The selected panel outlives input views, but remains scoped to the current editor. */
 internal class KeyboardLayoutState {
     var currentLayout = TextKeyboard.Name
     var manuallySelected = false
+    var currentPicker: PickerWindow.Key? = null
+    val pickerGroupSelections = mutableMapOf<PickerWindow.Key, PickerGroupSelection>()
 
     private var configurationEditor: EditorSessionTracker.Editor? = null
     private var configurationRestartPending = false
@@ -34,6 +38,7 @@ internal class KeyboardLayoutState {
         if (!continuingConfiguration) {
             configurationEditor = null
             configurationRestartPending = false
+            if (!restarting) currentPicker = null
         }
     }
 
@@ -41,6 +46,14 @@ internal class KeyboardLayoutState {
         configurationEditor = null
         configurationRestartPending = false
         continuingConfiguration = false
+        currentPicker = null
+    }
+
+    fun pickerOnStartInput(restarting: Boolean, resetOnFocusChange: Boolean): PickerWindow.Key? {
+        if (!continuingConfiguration && (resetOnFocusChange || !restarting)) {
+            currentPicker = null
+        }
+        return currentPicker
     }
 
     fun layoutOnStartInput(inputType: Int, restarting: Boolean): String {

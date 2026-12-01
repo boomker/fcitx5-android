@@ -267,6 +267,7 @@ class SymbolPanelUi(
         fun bind(position: Int) {
             val active = position == selectedIndex
             label.text = groups[position].name
+            label.isSelected = active
             label.setTextColor(
                 if (active) theme.accentKeyTextColor else theme.keyTextColor.alpha(0.65f)
             )
@@ -581,6 +582,13 @@ class SymbolPanelUi(
     fun refresh() {
         if (style != stylePref.getValue()) applyStyle()
         rebuild()
+    }
+
+    internal fun saveGroupSelection(): PickerGroupSelection? =
+        PickerGroupSelection.capture(groups, selectedIndex, hasRecent)
+
+    internal fun restoreGroupSelection(selection: PickerGroupSelection) {
+        selection.indexIn(groups, hasRecent)?.let(::selectGroup)
     }
 
     private fun selectGroup(index: Int) {

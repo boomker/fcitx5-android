@@ -680,7 +680,7 @@ class EmojiPanelUi(
     }
 
     fun refresh() {
-        val selectedName = groups.getOrNull(selectedGroupIndex)?.name
+        val selection = saveGroupSelection()
         catalog = SymbolCatalogs.get(catalogType)
         updateGridColumns(gridRecycler.width)
         val catalogGroups = catalog.groups.mapNotNull { group ->
@@ -697,7 +697,7 @@ class EmojiPanelUi(
             SymbolGroup(ctx.getString(R.string.symbol_panel_recent), recent)
         }
         groups = listOf(recentGroup) + catalogGroups
-        selectedGroupIndex = groups.indexOfFirst { it.name == selectedName }.takeIf { it >= 0 } ?: 0
+        selectedGroupIndex = selection?.indexIn(groups, hasRecent = true) ?: 0
         subgroupAdapter.notifyDataSetChanged()
         updateItems()
     }
@@ -714,6 +714,13 @@ class EmojiPanelUi(
     fun scrollToTop() {
         subgroupRecycler.scrollToPosition(selectedGroupIndex)
         gridRecycler.scrollToPosition(0)
+    }
+
+    internal fun saveGroupSelection(): PickerGroupSelection? =
+        PickerGroupSelection.capture(groups, selectedGroupIndex, hasRecent = true)
+
+    internal fun restoreGroupSelection(selection: PickerGroupSelection) {
+        selection.indexIn(groups, hasRecent = true)?.let(::selectGroup)
     }
 
     private fun selectGroup(index: Int) {

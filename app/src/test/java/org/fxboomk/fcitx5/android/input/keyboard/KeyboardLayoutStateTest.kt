@@ -6,8 +6,10 @@ package org.fxboomk.fcitx5.android.input.keyboard
 
 import android.text.InputType
 import org.fxboomk.fcitx5.android.input.EditorSessionTracker
+import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class KeyboardLayoutStateTest {
@@ -112,5 +114,88 @@ class KeyboardLayoutStateTest {
         state.onStartInput(editor, restarting = false)
         assertEquals(NumberKeyboard.Name, state.layoutOnStartInput(editor.inputType, false))
         assertFalse(state.manuallySelected)
+    }
+
+    @Test
+    fun rotationKeepsEachPickerThroughFrameworkAndActivityRestarts() {
+        PickerWindow.Key.entries.forEach { picker ->
+            val state = selectedNumberState().apply { currentPicker = picker }
+            repeat(2) {
+                state.onConfigurationChanged(textEditor)
+                state.onStartInput(textEditor, restarting = true)
+                assertEquals(picker, state.pickerOnStartInput(true, resetOnFocusChange = true))
+                state.onStartInput(textEditor, restarting = false)
+                repeat(2) {
+                    assertEquals(picker, state.pickerOnStartInput(false, resetOnFocusChange = true))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun nextFreshInputResetsPickerEvenWithTheSameEditorId() {
+        val state = selectedNumberState().apply {
+            currentPicker = PickerWindow.Key.Symbol
+            onConfigurationChanged(textEditor)
+            onStartInput(textEditor, restarting = true)
+            onStartInput(textEditor, restarting = false)
+        }
+        assertEquals(PickerWindow.Key.Symbol, state.pickerOnStartInput(false, true))
+        state.onStartInput(textEditor, restarting = false)
+        assertNull(state.pickerOnStartInput(false, resetOnFocusChange = false))
+        assertNull(state.currentPicker)
+    }
+
+    @Test
+    fun aDifferentEditorCannotInheritTheRotationPicker() {
+        listOf(
+            textEditor.copy(packageName = "another.editor"),
+            textEditor.copy(fieldId = 2),
+            textEditor.copy(inputType = InputType.TYPE_CLASS_NUMBER),
+            textEditor.copy(imeOptions = 6),
+        ).forEach { editor ->
+            val state = selectedNumberState().apply {
+                currentPicker = PickerWindow.Key.Emoji
+                onConfigurationChanged(textEditor)
+                onStartInput(editor, restarting = false)
+            }
+            assertNull(state.pickerOnStartInput(false, resetOnFocusChange = false))
+            assertNull(state.currentPicker)
+        }
+    }
+
+    @Test
+    fun ordinaryPickerRestartsStillHonorFocusResetPreference() {
+        val state = selectedNumberState().apply { currentPicker = PickerWindow.Key.Emoji }
+        state.onStartInput(textEditor, restarting = true)
+        assertEquals(PickerWindow.Key.Emoji, state.pickerOnStartInput(true, resetOnFocusChange = false))
+        assertNull(state.pickerOnStartInput(true, resetOnFocusChange = true))
+        assertNull(state.currentPicker)
+    }
+
+    @Test
+    fun userCanChangeOrLeavePickerAfterRotating() {
+        val state = selectedNumberState().apply {
+            currentPicker = PickerWindow.Key.Symbol
+            onConfigurationChanged(textEditor)
+            onStartInput(textEditor, restarting = false)
+            currentPicker = PickerWindow.Key.Emoji
+        }
+        assertEquals(PickerWindow.Key.Emoji, state.pickerOnStartInput(false, true))
+        state.currentPicker = null
+        assertNull(state.pickerOnStartInput(false, true))
+    }
+
+    @Test
+    fun disconnectClearsPickerAndPendingConfiguration() {
+        val state = selectedNumberState().apply {
+            currentPicker = PickerWindow.Key.Kaomoji
+            onConfigurationChanged(textEditor)
+            onStartInput(textEditor, restarting = true)
+            onUnbindInput()
+        }
+        assertNull(state.currentPicker)
+        state.onStartInput(textEditor, restarting = false)
+        assertNull(state.pickerOnStartInput(false, resetOnFocusChange = false))
     }
 }

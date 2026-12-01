@@ -103,6 +103,9 @@ class PickerWindow(
 
     private lateinit var pickerLayout: PickerLayout
 
+    internal val groupSelection: PickerGroupSelection?
+        get() = if (this::pickerLayout.isInitialized) pickerLayout.pickerPanel.saveGroupSelection() else null
+
     override fun enterAnimation(lastWindow: InputWindow): Transition? = null
 
     override fun exitAnimation(nextWindow: InputWindow): Transition? = null
@@ -166,6 +169,7 @@ class PickerWindow(
         }
     ).apply {
         pickerLayout = this
+        service.keyboardLayoutState.pickerGroupSelections[key]?.let(pickerPanel.restoreGroupSelection)
     }
 
     override fun onAttached() {

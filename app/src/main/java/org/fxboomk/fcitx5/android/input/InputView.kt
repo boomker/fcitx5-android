@@ -1502,6 +1502,12 @@ class InputView(
     private val symbolPicker = symbolPicker()
     private val emojiPicker = emojiPicker()
     private val kaomojiPicker = kaomojiPicker()
+
+    internal fun savePickerGroupSelections() =
+        listOf(symbolPicker, emojiPicker, kaomojiPicker).mapNotNull { picker ->
+            picker.groupSelection?.let { picker.key to it }
+        }.toMap()
+
     private val buttonsAdjustingOverlayView by lazy {
         ButtonsAdjustingWindow.onCreateView().apply {
             visibility = GONE
@@ -3024,9 +3030,22 @@ class InputView(
         windowManager.addEssentialWindow(kaomojiPicker)
         // show KeyboardWindow by default
         windowManager.attachWindow(KeyboardWindow)
-        windowManager.onWindowChanged = {
+        windowManager.onWindowChanged = { window ->
+            // Queued actions from a replaced view must not overwrite the retained panel.
+            if (service.inputView === this@InputView) {
+                service.keyboardLayoutState.currentPicker = (window as? PickerWindow)?.key
+            }
             if (isPhysicalCandidateBarMode) {
                 syncPhysicalCandidateBarLayout()
+            }
+        }
+        // Picker attachment uses the surrounding layout, so wait until construction
+        // and service binding finish. startInput also restores it across editor reconnects.
+        post {
+            if (service.inputView !== this@InputView) return@post
+            val picker = service.keyboardLayoutState.currentPicker ?: return@post
+            if ((windowManager.currentWindowOrNull() as? PickerWindow)?.key != picker) {
+                windowManager.attachWindow(picker)
             }
         }
 
@@ -3492,7 +3511,12 @@ class InputView(
         }
         broadcaster.onStartInput(info, capFlags, restarting)
         returnKeyDrawable.updateDrawableOnEditorInfo(info)
-        if (focusChangeResetKeyboard || !restarting || windowManager.currentWindowOrNull() is GestureEditingWindow) {
+        val picker = service.keyboardLayoutState.pickerOnStartInput(restarting, focusChangeResetKeyboard)
+        if (picker != null) {
+            if ((windowManager.currentWindowOrNull() as? PickerWindow)?.key != picker) {
+                windowManager.attachWindow(picker)
+            }
+        } else if (focusChangeResetKeyboard || !restarting || windowManager.currentWindowOrNull() is GestureEditingWindow) {
             windowManager.attachWindow(KeyboardWindow)
         }
     }

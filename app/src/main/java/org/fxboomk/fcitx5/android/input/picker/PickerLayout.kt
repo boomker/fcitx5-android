@@ -60,7 +60,10 @@ class PickerLayout(
             keyActionListener = keyActionListener,
             popupActionListener = popupActionListener
         ).let { panel ->
-            PickerPanelLifecycle(panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach, null)
+            PickerPanelLifecycle(
+                panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach,
+                panel::saveGroupSelection, panel::restoreGroupSelection, null
+            )
         }
         SymbolCatalogType.Emoji, SymbolCatalogType.Kaomoji -> EmojiPanelUi(
             ctx = context,
@@ -73,7 +76,10 @@ class PickerLayout(
             popupActionListener = popupActionListener,
             onSearchStateChanged = onSearchStateChanged
         ).let { panel ->
-            PickerPanelLifecycle(panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach, panel.searchHandler)
+            PickerPanelLifecycle(
+                panel.root, panel::attach, panel::refresh, panel::scrollToTop, panel::detach,
+                panel::saveGroupSelection, panel::restoreGroupSelection, panel.searchHandler
+            )
         }
     }
 
@@ -94,6 +100,8 @@ internal class PickerPanelLifecycle(
     private val onRefresh: () -> Unit,
     private val onScrollToTop: () -> Unit,
     private val onDetach: () -> Unit,
+    val saveGroupSelection: () -> PickerGroupSelection?,
+    val restoreGroupSelection: (PickerGroupSelection) -> Unit,
     val searchHandler: EmojiPanelUi.SearchHandler?
 ) {
     fun attach() = onAttach()

@@ -495,6 +495,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun replaceInputView(theme: Theme): InputView {
+        // Read cached panel data before construction detaches the old view and clears its scope.
+        // Merge so panels not opened in the outgoing view keep their earlier selections.
+        inputView?.savePickerGroupSelections()?.let(keyboardLayoutState.pickerGroupSelections::putAll)
         val newInputView = InputView(this, fcitx, theme)
         setInputView(newInputView)
         inputDeviceManager.setInputView(newInputView)
