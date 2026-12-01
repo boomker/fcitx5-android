@@ -111,7 +111,8 @@ abstract class BaseKeyboard(
 
     private val bounds = Rect()
     private lateinit var keyRows: List<ConstraintLayout>
-    private var horizontalGapScale = 1f
+    protected var horizontalGapScale = 1f
+        private set
     private var composing = false
     private var useFloatingGboardSideKeyStyle = false
 
@@ -173,7 +174,8 @@ abstract class BaseKeyboard(
     }
 
     // reloadLayout creates keys during initialization and reads this value.
-    private var currentTextScale = 1.0f
+    protected var currentTextScale = 1.0f
+        private set
 
     init {
         isMotionEventSplittingEnabled = true
@@ -566,7 +568,7 @@ abstract class BaseKeyboard(
         }
     }
 
-    fun setTextScale(scale: Float) {
+    open fun setTextScale(scale: Float) {
         val scaleChanged = currentTextScale != scale
         currentTextScale = scale
         keyRows.forEach { row ->

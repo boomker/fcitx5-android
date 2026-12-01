@@ -116,6 +116,9 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
 
     private fun resetState() {
         touchMovedOutside = false
+        // Set by cancellations and gesture listeners even when swipe is off; it must not
+        // outlive its gesture, or the view never clicks again.
+        gestureConsumed = false
         if (longPressEnabled) {
             longPressTriggered = false
             longPressJob?.cancel()
@@ -134,7 +137,6 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
             swipeYUnconsumed = 0f
             swipeTotalX = 0
             swipeTotalY = 0
-            gestureConsumed = false
         }
         // double tap state should be preserved on touch up
     }
