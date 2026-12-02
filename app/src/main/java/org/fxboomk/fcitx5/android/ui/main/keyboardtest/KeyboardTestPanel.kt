@@ -94,6 +94,7 @@ internal class KeyboardTestPanel(context: Context, close: () -> Unit) : LinearLa
             // Android 10 has no public per-view opt-out. Disable the host Activity's
             // capture session before attaching the editor, and keep it disabled for
             // that Activity's lifetime instead of re-enabling it when this panel closes.
+            @Suppress("DEPRECATION")
             context.getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         }
         if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

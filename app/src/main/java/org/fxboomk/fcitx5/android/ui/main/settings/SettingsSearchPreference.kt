@@ -5,6 +5,7 @@
 package org.fxboomk.fcitx5.android.ui.main.settings
 
 import android.content.Context
+import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -67,8 +68,15 @@ class SettingsSearchPreference(context: Context) : Preference(context) {
             val input = searchView.findViewById<View>(androidx.appcompat.R.id.search_src_text)
                 ?: return@post
             input.requestFocus()
+            // The implicit flag only affects IME show/hide behavior before Android 16.
+            val flags = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+                @Suppress("DEPRECATION")
+                InputMethodManager.SHOW_IMPLICIT
+            } else {
+                0
+            }
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-                ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                ?.showSoftInput(input, flags)
         }
     }
 

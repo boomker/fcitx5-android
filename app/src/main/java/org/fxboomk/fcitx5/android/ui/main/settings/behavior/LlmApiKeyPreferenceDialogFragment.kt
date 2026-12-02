@@ -257,29 +257,16 @@ class LlmApiKeyPreferenceDialogFragment : DialogFragment() {
         override fun get(index: Int): Char =
             if (isMasked(index, source.length)) MASK else source[index]
 
-        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
-            val buffer = CharArray(endIndex - startIndex)
-            getChars(startIndex, endIndex, buffer, 0)
-            return String(buffer)
-        }
+        override fun subSequence(startIndex: Int, endIndex: Int): String =
+            CharArray(endIndex - startIndex) { this[startIndex + it] }.concatToString()
 
         override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) {
-            if (source is GetChars) {
-                source.getChars(start, end, dest, destoff)
-            } else {
-                for (i in start until end) dest[destoff + i - start] = source[i]
-            }
-            val n = source.length
-            for (i in start until end) {
-                if (isMasked(i, n)) dest[destoff + i - start] = MASK
+            for (index in start until end) {
+                dest[destoff + index - start] = this[index]
             }
         }
 
-        override fun toString(): String {
-            val buffer = CharArray(source.length)
-            getChars(0, source.length, buffer, 0)
-            return String(buffer)
-        }
+        override fun toString(): String = subSequence(0, length)
 
         private fun isMasked(index: Int, length: Int): Boolean =
             length > VISIBLE_EDGE * 2 && index >= VISIBLE_EDGE && index < length - VISIBLE_EDGE
