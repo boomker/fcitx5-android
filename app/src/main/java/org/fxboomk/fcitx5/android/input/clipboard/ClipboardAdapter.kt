@@ -5,15 +5,16 @@
 package org.fxboomk.fcitx5.android.input.clipboard
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.util.LruCache
 import android.util.Patterns
-import android.view.ViewGroup
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.widget.PopupMenu
 import androidx.core.net.toUri
 import androidx.paging.PagingDataAdapter
@@ -28,7 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.clipboard.ClipboardKeywords
-import org.fxboomk.fcitx5.android.data.clipboard.ClipboardKeywordType
 import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.utils.DeviceUtil
@@ -37,7 +37,6 @@ import org.fxboomk.fcitx5.android.utils.resolveClipboardUriFileName
 import splitties.resources.styledColor
 import timber.log.Timber
 import kotlin.math.min
-import android.provider.DocumentsContract
 
 abstract class ClipboardAdapter(
     private val theme: Theme,
@@ -200,6 +199,7 @@ abstract class ClipboardAdapter(
     }
 
     private var popupMenu: PopupMenu? = null
+    private var extractedKeywordsPopup: ClipboardExtractPopup? = null
 
     class ViewHolder(val entryUi: ClipboardEntryUi) : RecyclerView.ViewHolder(entryUi.root) {
         var thumbnailJob: Job? = null
@@ -290,6 +290,7 @@ abstract class ClipboardAdapter(
         dialNumber: String?,
         splittableText: String?
     ) {
+        extractedKeywordsPopup?.dismiss()
         val popup = PopupMenu(anchor.context, anchor)
         val menu = popup.menu
         val iconTint = anchor.context.styledColor(android.R.attr.colorControlNormal)
@@ -297,9 +298,6 @@ abstract class ClipboardAdapter(
         val imageUri = entry.viewableImageUri()
         val fileUri = if (isUriEntry) runCatching { Uri.parse(entry.text) }.getOrNull() else null
 
-        menu.item(R.string.copy, R.drawable.ic_baseline_content_copy_24, iconTint) {
-            onCopy(entry)
-        }
         if (entry.pinned) {
             menu.item(R.string.remove_from_favorites, R.drawable.ic_outline_push_pin_24, iconTint) {
                 onUnpin(entry.id)
@@ -309,13 +307,9 @@ abstract class ClipboardAdapter(
                 onPin(entry.id)
             }
         }
-        if (!isUriEntry) {
-            menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
-                onEdit(entry.id)
-            }
-        } else if (imageUri == null && fileUri != null) {
-            menu.item(R.string.open_link, R.drawable.ic_baseline_language_24, iconTint) {
-                onOpenFile(fileUri)
+        if (splittableText != null) {
+            menu.item(R.string.split_words, R.drawable.ic_baseline_spellcheck_24, iconTint) {
+                onSplitText(splittableText)
             }
         }
         menu.item(R.string.share, R.drawable.ic_baseline_share_24, iconTint) {
@@ -326,28 +320,36 @@ abstract class ClipboardAdapter(
                 onUpload(entry)
             }
         }
-        if (splittableText != null) {
-            menu.item(R.string.split_words, R.drawable.ic_baseline_spellcheck_24, iconTint) {
-                onSplitText(splittableText)
+        val extractedKeywords = if (isUriEntry) emptyMap() else ClipboardKeywords.extract(entry.text)
+        if (extractedKeywords.isNotEmpty()) {
+            menu.item(R.string.clipboard_extract, R.drawable.ic_baseline_filter_list_24, iconTint) {
+                popup.dismiss()
+                extractedKeywordsPopup?.dismiss()
+                lateinit var extractPopup: ClipboardExtractPopup
+                extractPopup = ClipboardExtractPopup(
+                    anchor,
+                    entry,
+                    extractedKeywords,
+                    theme,
+                    maskSensitive,
+                    onPaste = ::onPaste,
+                    onCopy = ::onCopy,
+                    onDismiss = {
+                        if (extractedKeywordsPopup === extractPopup) extractedKeywordsPopup = null
+                    }
+                )
+                extractedKeywordsPopup = extractPopup
+                if (!extractPopup.show()) extractedKeywordsPopup = null
             }
         }
-        if (!isUriEntry) {
-            ClipboardKeywords.extract(entry.text).forEach { (type, values) ->
-                val title = when (type) {
-                    ClipboardKeywordType.Number -> R.string.clipboard_extract_number
-                    ClipboardKeywordType.Phone -> R.string.clipboard_extract_phone
-                    ClipboardKeywordType.Ip -> R.string.clipboard_extract_ip
-                    ClipboardKeywordType.Url -> R.string.clipboard_extract_url
-                    ClipboardKeywordType.Email -> R.string.clipboard_extract_email
-                }
-                val submenu = menu.addSubMenu(title)
-                values.forEach { value ->
-                    submenu.add(if (entry.sensitive && maskSensitive) ClipboardEntry.BULLET.repeat(min(42, value.length)) else value)
-                        .setOnMenuItemClickListener {
-                            onPaste(entry.copy(text = value))
-                            true
-                        }
-                }
+        if (searchQuery != null) {
+            menu.item(R.string.search, R.drawable.ic_baseline_search_24, iconTint) {
+                onSearch(searchQuery)
+            }
+        }
+        if (imageUri == null && fileUri != null) {
+            menu.item(R.string.open_link, R.drawable.ic_baseline_language_24, iconTint) {
+                onOpenFile(fileUri)
             }
         }
         imageUri?.let { uri ->
@@ -360,11 +362,6 @@ abstract class ClipboardAdapter(
                 onOpenLink(linkUri)
             }
         }
-        if (searchQuery != null) {
-            menu.item(R.string.search, R.drawable.ic_baseline_search_24, iconTint) {
-                onSearch(searchQuery)
-            }
-        }
         if (dialNumber != null) {
             menu.item(R.string.dial, R.drawable.ic_baseline_call_24, iconTint) {
                 onDial(dialNumber)
@@ -372,6 +369,14 @@ abstract class ClipboardAdapter(
         }
         menu.item(R.string.delete, R.drawable.ic_baseline_delete_24, iconTint) {
             onDelete(entry.id)
+        }
+        if (!isUriEntry) {
+            menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
+                onEdit(entry.id)
+            }
+        }
+        menu.item(R.string.copy, R.drawable.ic_baseline_content_copy_24, iconTint) {
+            onCopy(entry)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !DeviceUtil.isSamsungOneUI && !DeviceUtil.isFlyme) {
             popup.setForceShowIcon(true)
@@ -461,6 +466,8 @@ abstract class ClipboardAdapter(
         scope.cancel()
         popupMenu?.dismiss()
         popupMenu = null
+        extractedKeywordsPopup?.dismiss()
+        extractedKeywordsPopup = null
     }
 
     abstract fun onPaste(entry: ClipboardEntry)

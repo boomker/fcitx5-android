@@ -198,17 +198,31 @@ class ClipboardSearchOverlay(
                 if (result.entries.isEmpty()) {
                     ui.showMessage(ui.ctx.getString(R.string.clipboard_search_no_results))
                 } else {
-                    val status = if (result.usedAutomaticFallback) {
-                        R.string.clipboard_search_auto_all_results
-                    } else when (result.category) {
-                        ClipboardSearchCategory.All -> R.string.clipboard_search_all_results
-                        ClipboardSearchCategory.Keywords -> R.string.clipboard_search_keyword_results
-                        ClipboardSearchCategory.Favorites -> R.string.clipboard_search_favorite_results
-                        ClipboardSearchCategory.Local -> R.string.clipboard_search_local_results
-                        ClipboardSearchCategory.Remote -> R.string.clipboard_search_remote_results
-                        ClipboardSearchCategory.Media -> R.string.clipboard_search_media_results
+                    val count = result.entries.size
+                    val status = when {
+                        result.usedAutomaticFallback -> ui.ctx.getString(
+                            R.string.clipboard_search_auto_all_results,
+                            count
+                        )
+                        result.category == ClipboardSearchCategory.Keywords ->
+                            ui.ctx.resources.getQuantityString(
+                                R.plurals.clipboard_search_keyword_results,
+                                count,
+                                count
+                            )
+                        else -> {
+                            val statusRes = when (result.category) {
+                                ClipboardSearchCategory.All -> R.string.clipboard_search_all_results
+                                ClipboardSearchCategory.Favorites -> R.string.clipboard_search_favorite_results
+                                ClipboardSearchCategory.Local -> R.string.clipboard_search_local_results
+                                ClipboardSearchCategory.Remote -> R.string.clipboard_search_remote_results
+                                ClipboardSearchCategory.Media -> R.string.clipboard_search_media_results
+                                ClipboardSearchCategory.Keywords -> error("Handled above")
+                            }
+                            ui.ctx.getString(statusRes, count)
+                        }
                     }
-                    ui.showResults(ui.ctx.getString(status, result.entries.size))
+                    ui.showResults(status)
                 }
             }
         }

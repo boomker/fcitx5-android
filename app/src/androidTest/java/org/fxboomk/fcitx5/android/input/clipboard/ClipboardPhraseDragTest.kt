@@ -4,14 +4,18 @@
  */
 package org.fxboomk.fcitx5.android.input.clipboard
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.PopupMenu
+import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -106,6 +110,85 @@ class ClipboardPhraseDragTest {
             }
             assertTrue(session.adapter.dragStarts.isEmpty())
             assertTrue(session.adapter.pasted.isEmpty())
+        }
+    }
+
+    @Test
+    fun longPressExtractGroupsAndCopiesKeywords() = withSession { session ->
+        val values = linkedMapOf(
+            R.string.clipboard_keyword_url to "https://example.com/path?id=42",
+            R.string.clipboard_keyword_phone to "+86 138-1234-5678",
+            R.string.clipboard_keyword_number to "-12.50",
+            R.string.clipboard_keyword_email to "test42@example.org",
+            R.string.clipboard_keyword_ip to "192.0.2.8"
+        )
+        val entry = ClipboardEntry(id = 1, text = "Mixed text: " + values.values.joinToString("、"), pinned = true)
+        val expectedRows = values.entries.flatMap { (label, value) ->
+            listOf(session.activity.getString(label), value)
+        }
+        val expectedMenu = listOf(
+            R.string.remove_from_favorites,
+            R.string.split_words,
+            R.string.share,
+            R.string.clipboard_extract,
+            R.string.search,
+            R.string.delete,
+            R.string.edit,
+            R.string.copy
+        ).map { session.activity.getString(it) }
+        val extractLabel = session.activity.getString(R.string.clipboard_extract)
+        val automation = instrumentation.uiAutomation
+        val settings = requireNotNull(automation.serviceInfo)
+        val originalFlags = settings.flags
+        try {
+            settings.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo = settings
+            onMain {
+                session.favorites.submitEntries(listOf(entry))
+                session.layout()
+            }
+            instrumentation.waitForIdleSync()
+
+            for (action in listOf(R.string.cancel, R.string.copy)) {
+                onMain {
+                    assertTrue(session.holder(0).itemView.performLongClick())
+                    val menu = requireNotNull(session.adapter.currentMenu()).menu
+                    val items = (0 until menu.size()).map(menu::getItem)
+                    assertEquals(expectedMenu, items.map { it.title.toString() })
+                    val extract = items.single { it.title.toString() == extractLabel }
+                    assertTrue("Extract should have a menu icon", extract.icon != null)
+                }
+                val deadline = SystemClock.uptimeMillis() + 5_000
+                var clicked = false
+                do {
+                    val node = sequenceOf(automation.rootInActiveWindow)
+                        .plus(automation.windows.asSequence().map { it.root })
+                        .filterNotNull()
+                        .flatMap { it.findAccessibilityNodeInfosByText(extractLabel).asSequence() }
+                        .firstOrNull { it.isVisibleToUser && it.text?.toString() == extractLabel }
+                    clicked = generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
+                        ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                    if (!clicked) SystemClock.sleep(50)
+                } while (!clicked && SystemClock.uptimeMillis() < deadline)
+                assertTrue("Could not click Extract in the long-press menu", clicked)
+                instrumentation.waitForIdleSync()
+                onMain {
+                    val popup = requireNotNull(session.adapter.currentExtractPopup())
+                    assertTrue("The extracted keywords must appear in an attached popup", popup.isShowing)
+                    val views = popup.contentView.allViews.filterIsInstance<TextView>().toList()
+                    assertEquals(expectedRows, views.drop(1).dropLast(2).map { it.text.toString() })
+                    val label = session.activity.getString(action)
+                    assertTrue(views.single { it.text.toString() == label }.performClick())
+                    assertFalse(popup.isShowing)
+                    val expected = if (action == R.string.copy) {
+                        listOf(entry.copy(text = values.values.joinToString("\n")))
+                    } else emptyList()
+                    assertEquals(expected, session.adapter.copied)
+                }
+            }
+        } finally {
+            settings.flags = originalFlags
+            automation.serviceInfo = settings
         }
     }
 
@@ -267,6 +350,7 @@ class ClipboardPhraseDragTest {
         ThemePreset.MaterialLight, activity.dp(8).toFloat(), false
     ) {
         val pasted = mutableListOf<Int>()
+        val copied = mutableListOf<ClipboardEntry>()
         val dragStarts = mutableListOf<Int>()
         var startDrag: (ViewHolder) -> Unit = {}
 
@@ -276,7 +360,7 @@ class ClipboardPhraseDragTest {
             startDrag(holder)
         }
 
-        override fun onCopy(entry: ClipboardEntry) = Unit
+        override fun onCopy(entry: ClipboardEntry) { copied += entry }
         override fun onPin(id: Int) = Unit
         override fun onUnpin(id: Int) = Unit
         override fun onEdit(id: Int) = Unit
@@ -294,5 +378,11 @@ class ClipboardPhraseDragTest {
             isAccessible = true
             get(this@RecordingAdapter) as PopupMenu?
         }
+
+        fun currentExtractPopup(): ClipboardExtractPopup? =
+            ClipboardAdapter::class.java.getDeclaredField("extractedKeywordsPopup").run {
+                isAccessible = true
+                get(this@RecordingAdapter) as ClipboardExtractPopup?
+            }
     }
 }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="clipboard_category_keywords">키워드</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="other">키워드: %1$d개 결과</item>
+    </plurals>
+    <string name="clipboard_extract">추출</string>
+    <string name="clipboard_keyword_number">숫자</string>
+    <string name="clipboard_keyword_phone">전화번호</string>
+    <string name="clipboard_keyword_ip">IP</string>
+    <string name="clipboard_keyword_url">URL</string>
+    <string name="clipboard_keyword_email">Email</string>
+</resources>

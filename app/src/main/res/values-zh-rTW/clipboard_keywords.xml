@@ -1,0 +1,12 @@
+<resources>
+    <string name="clipboard_category_keywords">關鍵字</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="other">關鍵字：%1$d 筆結果</item>
+    </plurals>
+    <string name="clipboard_extract">提取</string>
+    <string name="clipboard_keyword_number">數字</string>
+    <string name="clipboard_keyword_phone">手機號碼</string>
+    <string name="clipboard_keyword_ip">IP</string>
+    <string name="clipboard_keyword_url">網址</string>
+    <string name="clipboard_keyword_email">Email</string>
+</resources>

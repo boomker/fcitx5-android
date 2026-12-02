@@ -1,0 +1,13 @@
+<resources>
+    <string name="clipboard_category_keywords">Stichwörter</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="one">Stichwörter: %1$d Treffer</item>
+        <item quantity="other">Stichwörter: %1$d Treffer</item>
+    </plurals>
+    <string name="clipboard_extract">Extrahieren</string>
+    <string name="clipboard_keyword_number">Zahlen</string>
+    <string name="clipboard_keyword_phone">Telefonnummern</string>
+    <string name="clipboard_keyword_ip">IP-Adressen</string>
+    <string name="clipboard_keyword_url">URLs</string>
+    <string name="clipboard_keyword_email">E-Mail</string>
+</resources>

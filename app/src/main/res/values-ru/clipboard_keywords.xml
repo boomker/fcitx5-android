@@ -1,0 +1,15 @@
+<resources>
+    <string name="clipboard_category_keywords">Ключевые слова</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="one">По ключевым словам: %1$d результат</item>
+        <item quantity="few">По ключевым словам: %1$d результата</item>
+        <item quantity="many">По ключевым словам: %1$d результатов</item>
+        <item quantity="other">По ключевым словам: %1$d результатов</item>
+    </plurals>
+    <string name="clipboard_extract">Извлечь</string>
+    <string name="clipboard_keyword_number">Числа</string>
+    <string name="clipboard_keyword_phone">Номера телефонов</string>
+    <string name="clipboard_keyword_ip">IP-адреса</string>
+    <string name="clipboard_keyword_url">Ссылки</string>
+    <string name="clipboard_keyword_email">Email</string>
+</resources>

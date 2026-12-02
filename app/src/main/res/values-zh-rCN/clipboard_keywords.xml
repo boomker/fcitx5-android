@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="clipboard_category_keywords">关键词</string>
-    <string name="clipboard_search_keyword_results">关键词：%1$d 条结果</string>
-    <string name="clipboard_extract_number">提取数字</string>
-    <string name="clipboard_extract_phone">提取手机号</string>
-    <string name="clipboard_extract_ip">提取 IP 地址</string>
-    <string name="clipboard_extract_url">提取网址</string>
-    <string name="clipboard_extract_email">提取邮箱</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="other">关键词：%1$d 条结果</item>
+    </plurals>
+    <string name="clipboard_extract">提取</string>
+    <string name="clipboard_keyword_number">数字</string>
+    <string name="clipboard_keyword_phone">手机号</string>
+    <string name="clipboard_keyword_ip">IP</string>
+    <string name="clipboard_keyword_url">网址</string>
+    <string name="clipboard_keyword_email">Email</string>
 </resources>

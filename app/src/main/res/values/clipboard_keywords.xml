@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="clipboard_category_keywords">Keywords</string>
-    <string name="clipboard_search_keyword_results">Keywords: %1$d results</string>
-    <string name="clipboard_extract_number">Extract numbers</string>
-    <string name="clipboard_extract_phone">Extract phone numbers</string>
-    <string name="clipboard_extract_ip">Extract IP addresses</string>
-    <string name="clipboard_extract_url">Extract URLs</string>
-    <string name="clipboard_extract_email">Extract email addresses</string>
+    <plurals name="clipboard_search_keyword_results">
+        <item quantity="one">Keywords: %1$d result</item>
+        <item quantity="other">Keywords: %1$d results</item>
+    </plurals>
+    <string name="clipboard_extract">Extract</string>
+    <string name="clipboard_keyword_number">Numbers</string>
+    <string name="clipboard_keyword_phone">Phone numbers</string>
+    <string name="clipboard_keyword_ip">IP addresses</string>
+    <string name="clipboard_keyword_url">URLs</string>
+    <string name="clipboard_keyword_email">Email</string>
 </resources>
