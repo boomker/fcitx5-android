@@ -6,6 +6,7 @@ package org.fxboomk.fcitx5.android.input.keyboard
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.text.Normalizer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -78,7 +79,7 @@ class Shuangpin26PreeditTest {
         val singles = candidates.filter { Character.codePointCount(it.text, 0, it.text.length) == 1 }
         assertTrue("Matched correction singles were still limited to the recovery pool", singles.size > 3)
         assertEquals("A qo single character had a reading outside its pending syllables",
-            setOf("(qi)", "(qie)", "(wo)"), singles.map { it.comment }.toSet())
+            setOf("(qi)", "(qie)", "(wo)"), singles.map { it.annotationWithoutTone() }.toSet())
         assertFalse("qo still offered unrelated q-prefix characters",
             singles.any { it.text in listOf("全", "去", "前", "钱", "却") })
         selectAndAssertCommit(best.nativeIndex.takeIf { it >= 0 } ?: candidates.indexOf(best), best.text)
@@ -104,13 +105,13 @@ class Shuangpin26PreeditTest {
             remaining.count { it.isBestAbbreviation })
         val singles = remaining.filter { Character.codePointCount(it.text, 0, it.text.length) == 1 }
         assertEquals("The consumed ni confirmation restored unrelated q-prefix readings",
-            setOf("(qi)", "(qie)", "(wo)"), singles.map { it.comment }.toSet())
+            setOf("(qi)", "(qie)", "(wo)"), singles.map { it.annotationWithoutTone() }.toSet())
         pickSyllable("qi")
         awaitCode("你qo")
         val confirmed = allCandidates()
         val matching = confirmed.filter { Character.codePointCount(it.text, 0, it.text.length) == 1 }
         assertTrue("Confirming qi lost its single-character candidates", matching.isNotEmpty())
-        assertTrue("Confirming qi retained a different reading", matching.all { it.comment == "(qi)" })
+        assertTrue("Confirming qi retained a different reading", matching.all { it.annotationWithoutTone() == "(qi)" })
         val single = matching.first()
         selectAndAssertCommit(single.nativeIndex.takeIf { it >= 0 } ?: confirmed.indexOf(single), "你${single.text}")
     }
@@ -159,8 +160,7 @@ class Shuangpin26PreeditTest {
         val fallback = candidates.withIndex().single { it.value.isFallback }
         assertEquals("The complete correction must occupy the second native slot", 1, fallback.index)
         assertEquals("非遗", fallback.value.text)
-        assertTrue("The correction lost its complete pronunciation", fallback.value.comment.contains("fei") &&
-            fallback.value.comment.contains("yi"))
+        assertEquals("Only single characters are annotated in this mode", "", fallback.value.comment)
         assertEquals("The same complete reading was listed twice", 1,
             candidates.count { it.text == fallback.value.text && it.comment == fallback.value.comment })
         assertTrue("Recovery changed the current unconfirmed syllable",
@@ -546,10 +546,16 @@ class Shuangpin26PreeditTest {
         assertTrue("Expected $description, observed ${inputPanelCached.tabs.toList()}", matched == true)
     }
 
+    private fun CandidateWord.annotationWithoutTone(): String {
+        val decomposed = Normalizer.normalize(comment, Normalizer.Form.NFD)
+        return Normalizer.normalize(TONE_MARKS.replace(decomposed, ""), Normalizer.Form.NFC)
+    }
+
     private fun RawConfig.deepCopy(): RawConfig =
         copy(subItems = subItems?.map { it.deepCopy() }?.toTypedArray())
 
     private companion object {
+        val TONE_MARKS = Regex("[\u0300\u0301\u0304\u030c]")
         const val XIAOHE = "shuangpin-xiaohe"
         const val TEST_CONTEXT_UID = -260021
         const val READY_TIMEOUT_MS = 30_000L
