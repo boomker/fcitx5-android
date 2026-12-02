@@ -42,6 +42,7 @@ import org.fxboomk.fcitx5.android.ui.main.settings.global.GlobalConfigFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodListFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.rime.RimeDataDirectoryFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.theme.ThemeAnimationFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.theme.ThemeAppearanceFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.theme.ThemeCandidateStyleFragment
@@ -102,6 +103,9 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data class PinyinTextConfig(val sectionTitle: String) : SettingsRoute()
+
+    @Serializable
+    data object RimeDataDirectory : SettingsRoute()
 
     /* ========== Android ========== */
 
@@ -296,6 +300,9 @@ sealed class SettingsRoute : Parcelable {
             fragment<ConfigSectionFragment, ConfigSection>()
             fragment<FuzzyConfigFragment, FuzzyConfig>()
             fragment<PinyinTextConfigFragment, PinyinTextConfig>()
+            fragment<RimeDataDirectoryFragment, RimeDataDirectory> {
+                label = ctx.getString(R.string.rime_data_directory_management)
+            }
 
             /* ========== Android ========== */
 

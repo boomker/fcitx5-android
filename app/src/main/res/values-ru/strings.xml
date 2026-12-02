@@ -1456,4 +1456,24 @@
     <string name="llm_thinking_effort_off">Нет</string>
     <string name="llm_thinking_effort_summary_line">Уровень рассуждений: %1$s</string>
 
+    <string name="rime_data_directory_hint">Новые каталоги создаются рядом с rime под указанными именами. Выберите каталог для Rime.</string>
+    <string name="rime_data_directory_invalid_name">Используйте 1–64 символа. Имя не должно начинаться с точки, содержать косые черты или управляющие символы, а также быть rime или rime-profiles.</string>
+    <string name="rime_data_directory_management">Управление каталогами данных Rime</string>
+    <string name="rime_data_directory_default">По умолчанию (существующие данные Rime)</string>
+    <string name="rime_data_directory_empty">Нет каталогов данных</string>
+    <string name="rime_data_directory_create">Новый каталог</string>
+    <string name="rime_data_directory_create_title">Новый каталог данных Rime</string>
+    <string name="rime_data_directory_rename_title">Переименовать каталог данных Rime</string>
+    <string name="rime_data_directory_name_hint">Имя каталога</string>
+    <string name="rime_data_directory_actions">Действия для %1$s</string>
+    <string name="rime_data_directory_delete_confirm">Удалить каталог данных «%1$s» и все его данные?</string>
+    <string name="rime_data_directory_switched">Каталог данных Rime переключён</string>
+    <string name="rime_data_directory_import_zip">Импортировать ZIP</string>
+    <string name="rime_data_directory_imported">Данные Rime импортированы</string>
+    <string name="rime_data_directory_deploy_title">Развернуть импортированные данные Rime?</string>
+    <string name="rime_data_directory_deploy_message">Переключиться на «%1$s» и развернуть данные сейчас?</string>
+    <string name="rime_data_directory_deploy_now">Развернуть сейчас</string>
+    <string name="rime_data_directory_deployed">Данные Rime развёрнуты</string>
+    <string name="rime_data_directory_operation_failed">Не удалось обновить каталог данных Rime.</string>
+    <string name="rime_data_directory_duplicate_name">Каталог с таким именем уже существует.</string>
 </resources>

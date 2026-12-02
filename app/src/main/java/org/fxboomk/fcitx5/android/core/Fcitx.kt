@@ -258,6 +258,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun activateAction(id: Int) =
         withFcitxContext { activateUserInterfaceAction(id) }
 
+    override suspend fun deployRime(): Boolean =
+        withFcitxContext { deployFcitxRime() }
+
     override suspend fun rimeSchemaActions(): Array<Action> =
         withFcitxContext { getFcitxRimeSchemaActions() ?: emptyArray() }
 
@@ -511,6 +514,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun activateUserInterfaceAction(id: Int)
+
+        @JvmStatic
+        external fun deployFcitxRime(): Boolean
 
         @JvmStatic
         external fun getFcitxRimeSchemaActions(): Array<Action>?

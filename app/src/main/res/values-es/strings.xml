@@ -1456,4 +1456,24 @@
     <string name="llm_thinking_effort_high">Alto</string>
     <string name="llm_thinking_effort_max">Máximo</string>
 
+    <string name="rime_data_directory_hint">Los directorios nuevos se crean junto a rime con el nombre que introduzcas. Selecciona un directorio para Rime.</string>
+    <string name="rime_data_directory_invalid_name">Usa entre 1 y 64 caracteres. El nombre no puede empezar por un punto, contener barras o caracteres de control, ni ser rime o rime-profiles.</string>
+    <string name="rime_data_directory_management">Gestionar directorios de datos de Rime</string>
+    <string name="rime_data_directory_default">Predeterminado (datos existentes de Rime)</string>
+    <string name="rime_data_directory_empty">No hay directorios de datos</string>
+    <string name="rime_data_directory_create">Nuevo directorio</string>
+    <string name="rime_data_directory_create_title">Nuevo directorio de datos de Rime</string>
+    <string name="rime_data_directory_rename_title">Renombrar directorio de datos de Rime</string>
+    <string name="rime_data_directory_name_hint">Nombre del directorio</string>
+    <string name="rime_data_directory_actions">Acciones para %1$s</string>
+    <string name="rime_data_directory_delete_confirm">¿Eliminar el directorio de datos «%1$s» y todos sus datos?</string>
+    <string name="rime_data_directory_switched">Directorio de datos de Rime cambiado</string>
+    <string name="rime_data_directory_import_zip">Importar ZIP</string>
+    <string name="rime_data_directory_imported">Datos de Rime importados</string>
+    <string name="rime_data_directory_deploy_title">¿Desplegar los datos de Rime importados?</string>
+    <string name="rime_data_directory_deploy_message">¿Usar «%1$s» ahora y desplegarlo?</string>
+    <string name="rime_data_directory_deploy_now">Desplegar ahora</string>
+    <string name="rime_data_directory_deployed">Datos de Rime desplegados</string>
+    <string name="rime_data_directory_operation_failed">No se pudo actualizar el directorio de datos de Rime.</string>
+    <string name="rime_data_directory_duplicate_name">Ya existe un directorio con este nombre.</string>
 </resources>

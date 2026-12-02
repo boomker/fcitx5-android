@@ -1452,4 +1452,24 @@
     <string name="shuangpin_group_letters_required">Mindestens einen Buchstaben eingeben.</string>
     <string name="shuangpin_group_letters_invalid">Nur Buchstaben a-z und Semikolon (;) verwenden.</string>
     <string name="shuangpin_group_letters_repeated">Jedes Zeichen darf nur einmal in einer Gruppe vorkommen.</string>
+    <string name="rime_data_directory_hint">Neue Verzeichnisse werden mit dem eingegebenen Namen neben rime erstellt. Wählen Sie ein Verzeichnis für Rime aus.</string>
+    <string name="rime_data_directory_invalid_name">Verwenden Sie 1–64 Zeichen. Namen dürfen nicht mit einem Punkt beginnen, Schrägstriche oder Steuerzeichen enthalten oder rime oder rime-profiles lauten.</string>
+    <string name="rime_data_directory_management">Rime-Datenverzeichnisse verwalten</string>
+    <string name="rime_data_directory_default">Standard (vorhandene Rime-Daten)</string>
+    <string name="rime_data_directory_empty">Keine Datenverzeichnisse</string>
+    <string name="rime_data_directory_create">Neues Verzeichnis</string>
+    <string name="rime_data_directory_create_title">Neues Rime-Datenverzeichnis</string>
+    <string name="rime_data_directory_rename_title">Rime-Datenverzeichnis umbenennen</string>
+    <string name="rime_data_directory_name_hint">Verzeichnisname</string>
+    <string name="rime_data_directory_actions">Aktionen für %1$s</string>
+    <string name="rime_data_directory_delete_confirm">Das Datenverzeichnis „%1$s“ und alle darin enthaltenen Daten löschen?</string>
+    <string name="rime_data_directory_switched">Rime-Datenverzeichnis gewechselt</string>
+    <string name="rime_data_directory_import_zip">ZIP importieren</string>
+    <string name="rime_data_directory_imported">Rime-Daten importiert</string>
+    <string name="rime_data_directory_deploy_title">Importierte Rime-Daten bereitstellen?</string>
+    <string name="rime_data_directory_deploy_message">„%1$s“ jetzt verwenden und bereitstellen?</string>
+    <string name="rime_data_directory_deploy_now">Jetzt bereitstellen</string>
+    <string name="rime_data_directory_deployed">Rime-Daten bereitgestellt</string>
+    <string name="rime_data_directory_operation_failed">Das Rime-Datenverzeichnis konnte nicht aktualisiert werden.</string>
+    <string name="rime_data_directory_duplicate_name">Ein Verzeichnis mit diesem Namen ist bereits vorhanden.</string>
 </resources>

@@ -4,10 +4,8 @@
  */
 package org.fxboomk.fcitx5.android.ui.main.settings
 
-import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentManager
 import androidx.preference.DialogPreference
@@ -28,9 +26,6 @@ import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.ui.common.preference.ResettableSwitchPreference
 import org.fxboomk.fcitx5.android.utils.AppUtil
 import org.fxboomk.fcitx5.android.utils.CollapsiblePreferenceCategory
-import org.fxboomk.fcitx5.android.utils.LongClickPreference
-import org.fxboomk.fcitx5.android.utils.buildDocumentsProviderIntent
-import org.fxboomk.fcitx5.android.utils.buildPrimaryStorageIntent
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor.ConfigBool
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor.ConfigCustom
@@ -44,7 +39,6 @@ import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor.ConfigString
 import org.fxboomk.fcitx5.android.utils.config.ConfigType
 import org.fxboomk.fcitx5.android.utils.navigateWithAnim
 import org.fxboomk.fcitx5.android.utils.parcelableArray
-import org.fxboomk.fcitx5.android.utils.toast
 import timber.log.Timber
 import java.util.LinkedHashMap
 
@@ -249,25 +243,27 @@ object PreferenceScreenFactory {
         }
 
         if (remaining.isNotEmpty()) {
-            val category = PreferenceCategory(context).apply {
-                layout.fallbackSectionTitle?.let { setTitle(it) }
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
+            val category = layout.fallbackSectionTitle?.let { title ->
+                PreferenceCategory(context).apply {
+                    setTitle(title)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                }.also(screen::addPreference)
             }
-            screen.addPreference(category)
+            val parent = category ?: screen
             for (descriptor in remaining.values) {
                 general(
                     context,
                     fragmentManager,
                     cfg.findByName(descriptor.name),
-                    category,
+                    parent,
                     descriptor,
                     store,
                     save,
                     layout
                 )
             }
-            if (category.preferenceCount == 0) {
+            if (category != null && category.preferenceCount == 0) {
                 screen.removePreference(category)
             }
         }
@@ -333,32 +329,10 @@ object PreferenceScreenFactory {
             }
         }
 
-        fun rimeUserDataDir(title: String): Preference = LongClickPreference(context).apply {
+        fun rimeUserDataDir(): Preference = Preference(context).apply {
+            title = context.getString(R.string.rime_data_directory_management)
             setOnPreferenceClickListener {
-                AlertDialog.Builder(context)
-                    .setTitle(title)
-                    .setMessage(R.string.open_rime_user_data_dir)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        try {
-                            context.startActivity(buildDocumentsProviderIntent())
-                        } catch (e: Exception) {
-                            context.toast(e)
-                        }
-                    }
-                    .show()
-                true
-            }
-
-            // make it a hidden option, because of compatibility issues
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                setOnPreferenceLongClickListener {
-                    try {
-                        context.startActivity(buildPrimaryStorageIntent("data/rime"))
-                    } catch (e: Exception) {
-                        context.toast(e)
-                    }
-                }
+                navigate(SettingsRoute.RimeDataDirectory)
             }
         }
 
@@ -395,6 +369,10 @@ object PreferenceScreenFactory {
         fun displayTitle(): String {
             val baseTitle = descriptor.description ?: descriptor.name
             return if (descriptor is ConfigExternal &&
+                descriptor.knownType == ConfigExternal.ETy.RimeUserDataDir
+            ) {
+                context.getString(R.string.rime_data_directory_management)
+            } else if (descriptor is ConfigExternal &&
                 descriptor.knownType == ConfigExternal.ETy.MultiSelect
             ) {
                 val uri = descriptor.uri
@@ -485,7 +463,7 @@ object PreferenceScreenFactory {
                         navigate(parsed)
                     }
                 }
-                ConfigExternal.ETy.RimeUserDataDir -> rimeUserDataDir(titleText)
+                ConfigExternal.ETy.RimeUserDataDir -> rimeUserDataDir()
                 else -> stubPreference()
             }
             is ConfigInt -> {

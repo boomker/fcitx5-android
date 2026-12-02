@@ -118,11 +118,8 @@ object UserConfigFiles {
 
     fun swipeSymbolMappingJson(): File? = configDir()?.let { File(it, "SwipeSymbolMapping.json") }
 
-    /**
-     * Rime 用户数据目录（fcitx 数据目录下的 rime 子目录，
-     * 与设置页"打开用户数据目录"指向的 data/rime 一致）。
-     */
-    fun rimeDataDir(): File? = externalFilesRoot()?.let { File(it, "data/rime") }
+    /** Active Rime profile directory; the default remains the legacy data/rime directory. */
+    fun rimeDataDir(): File? = fcitxDataDir()?.let(RimeProfileStore::activeDataDir)
 
     fun fontsetJson(): File? = fontsDir()?.let { File(it, "fontset.json") }
     

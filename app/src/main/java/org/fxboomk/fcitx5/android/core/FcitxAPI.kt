@@ -124,6 +124,9 @@ interface FcitxAPI {
 
     suspend fun activateAction(id: Int)
 
+    /** Deploy the active Rime profile without requiring a focused input context. */
+    suspend fun deployRime(): Boolean = false
+
     /** Registered Rime schemas, without switching the current input method. */
     suspend fun rimeSchemaActions(): Array<Action>
 

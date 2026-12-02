@@ -1456,4 +1456,24 @@
     <string name="shuangpin_group_letters_required">少なくとも1文字を入力してください。</string>
     <string name="shuangpin_group_letters_invalid">a-z の文字とセミコロン（;）のみ使用できます。</string>
     <string name="shuangpin_group_letters_repeated">同じグループ内で文字を重複させることはできません。</string>
+    <string name="rime_data_directory_hint">新しいディレクトリは入力した名前で rime と同じ階層に作成されます。Rime で使用するディレクトリを選択してください。</string>
+    <string name="rime_data_directory_invalid_name">名前は 1～64 文字で指定してください。先頭のドット、スラッシュ、制御文字は使用できません。rime と rime-profiles は予約されています。</string>
+    <string name="rime_data_directory_management">Rime データディレクトリの管理</string>
+    <string name="rime_data_directory_default">既定（既存の Rime データ）</string>
+    <string name="rime_data_directory_empty">データディレクトリがありません</string>
+    <string name="rime_data_directory_create">新しいディレクトリ</string>
+    <string name="rime_data_directory_create_title">新しい Rime データディレクトリ</string>
+    <string name="rime_data_directory_rename_title">Rime データディレクトリの名前変更</string>
+    <string name="rime_data_directory_name_hint">ディレクトリ名</string>
+    <string name="rime_data_directory_actions">「%1$s」の操作</string>
+    <string name="rime_data_directory_delete_confirm">データディレクトリ「%1$s」とそのすべてのデータを削除しますか？</string>
+    <string name="rime_data_directory_switched">Rime データディレクトリを切り替えました</string>
+    <string name="rime_data_directory_import_zip">ZIP をインポート</string>
+    <string name="rime_data_directory_imported">Rime データをインポートしました</string>
+    <string name="rime_data_directory_deploy_title">インポートした Rime データを配備しますか？</string>
+    <string name="rime_data_directory_deploy_message">今すぐ「%1$s」に切り替えて配備しますか？</string>
+    <string name="rime_data_directory_deploy_now">今すぐ配備</string>
+    <string name="rime_data_directory_deployed">Rime データを配備しました</string>
+    <string name="rime_data_directory_operation_failed">Rime データディレクトリを更新できませんでした。</string>
+    <string name="rime_data_directory_duplicate_name">同じ名前のディレクトリがすでに存在します。</string>
 </resources>

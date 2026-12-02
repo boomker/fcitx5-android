@@ -52,6 +52,8 @@ object FcitxDaemon {
             // old anonymous delegate when methods are added to FcitxAPI.
             override suspend fun rimeSchemaActions() = realFcitx.rimeSchemaActions()
 
+            override suspend fun deployRime() = realFcitx.deployRime()
+
             override suspend fun activateRimeSchemaAction(id: Int) =
                 realFcitx.activateRimeSchemaAction(id)
 

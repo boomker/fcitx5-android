@@ -1416,4 +1416,24 @@
     <string name="llm_thinking_effort_high">高</string>
     <string name="llm_thinking_effort_max">最高</string>
 
+    <string name="rime_data_directory_hint">新目錄會以填寫的名稱建立在 rime 目錄旁；選擇一個目錄供中州韻使用。</string>
+    <string name="rime_data_directory_invalid_name">請輸入 1–64 個字元的名稱，不能以點開頭、包含斜線或控制字元，也不能使用 rime 或 rime-profiles。</string>
+    <string name="rime_data_directory_management">資料目錄管理</string>
+    <string name="rime_data_directory_default">預設目錄（現有資料）</string>
+    <string name="rime_data_directory_empty">目前沒有資料目錄</string>
+    <string name="rime_data_directory_create">新增資料目錄</string>
+    <string name="rime_data_directory_create_title">新增中州韻資料目錄</string>
+    <string name="rime_data_directory_rename_title">重新命名中州韻資料目錄</string>
+    <string name="rime_data_directory_name_hint">目錄名稱</string>
+    <string name="rime_data_directory_actions">「%1$s」的操作</string>
+    <string name="rime_data_directory_delete_confirm">刪除資料目錄「%1$s」及其中的所有資料？</string>
+    <string name="rime_data_directory_switched">已切換中州韻資料目錄</string>
+    <string name="rime_data_directory_import_zip">匯入 ZIP</string>
+    <string name="rime_data_directory_imported">已匯入中州韻資料</string>
+    <string name="rime_data_directory_deploy_title">立即部署匯入的資料？</string>
+    <string name="rime_data_directory_deploy_message">立即使用「%1$s」並部署？</string>
+    <string name="rime_data_directory_deploy_now">立即部署</string>
+    <string name="rime_data_directory_deployed">中州韻資料已部署</string>
+    <string name="rime_data_directory_operation_failed">更新中州韻資料目錄失敗。</string>
+    <string name="rime_data_directory_duplicate_name">已存在同名目錄。</string>
 </resources>

@@ -464,6 +464,14 @@ public:
         action->activate(ic);
     }
 
+    bool deployRime() {
+        auto action = p_instance->userInterfaceManager().lookupAction("fcitx-rime-deploy");
+        if (!action) return false;
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        action->activate(ic);
+        return true;
+    }
+
     std::vector<fcitx::Action *> rimeSchemaMenuActions(fcitx::InputContext *ic) {
         if (!ic) return {};
         // availableInputMethods also checks the user's enabled/disabled addons.
@@ -1362,6 +1370,13 @@ JNIEXPORT void JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_activateUserInterfaceAction(JNIEnv *env, jclass clazz, jint id) {
     RETURN_IF_NOT_RUNNING
     Fcitx::Instance().activateAction(static_cast<int>(id));
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_deployFcitxRime(JNIEnv *env, jclass clazz) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().deployRime();
 }
 
 extern "C"
