@@ -34,6 +34,16 @@ class ClipboardCategoryButtonsTest {
 
             assertInitiallyUnselected(buttons.values)
             assertFalse(buttons.containsKey(ClipboardCategory.Favorites))
+            assertEquals(
+                listOf(
+                    ClipboardCategory.All,
+                    ClipboardCategory.Local,
+                    ClipboardCategory.Media,
+                    ClipboardCategory.Keywords,
+                    ClipboardCategory.Remote
+                ),
+                buttons.keys.toList()
+            )
 
             ui.setSelectedCategory(ClipboardCategory.Favorites)
             assertTrue(buttons.values.none { it.isSelected })

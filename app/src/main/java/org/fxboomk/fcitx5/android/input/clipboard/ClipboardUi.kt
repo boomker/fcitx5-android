@@ -61,9 +61,9 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
 
     private val categoryButtons = linkedMapOf(
         ClipboardCategory.All to createCategoryButton(R.string.clipboard_category_all),
-        ClipboardCategory.Keywords to createCategoryButton(R.string.clipboard_category_keywords),
         ClipboardCategory.Local to createCategoryButton(R.string.clipboard_category_local),
         ClipboardCategory.Media to createCategoryButton(R.string.clipboard_category_media),
+        ClipboardCategory.Keywords to createCategoryButton(R.string.clipboard_category_keywords),
         ClipboardCategory.Remote to createCategoryButton(R.string.clipboard_category_remote)
     )
 
