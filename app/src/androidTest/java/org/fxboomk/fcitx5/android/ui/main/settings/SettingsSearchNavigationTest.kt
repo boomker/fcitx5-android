@@ -257,43 +257,34 @@ class SettingsSearchNavigationTest {
                 assertTrue("the custom shuangpin mapping page was not opened", opened)
                 val mapping = onMain { mappingFragment(activity)!! }
 
-                val accent = onMain { activity.styledColor(android.R.attr.colorAccent) }
-
-                var highlighted: Bitmap? = null
-                val deadline = System.currentTimeMillis() + 15_000
-                while (System.currentTimeMillis() < deadline && highlighted == null) {
-                    val capture = captureRow(activity, mapping)
-                    if (capture != null && countAccentPixels(capture, accent) > 0) {
-                        highlighted = capture
-                        break
-                    }
-                    capture?.recycle()
-                    Thread.sleep(80)
-                }
-                assertNotNull(
-                    "the highlight was never painted on the target row",
-                    highlighted
-                )
-
                 val consumed = waitUntil(timeoutMs = 5_000) {
                     onMain { activity.viewModel.peekPendingPreferenceScrollKey() == null }
                 }
                 assertTrue("the scroll request was not consumed", consumed)
 
-                // The highlight must not cover the entry with a translucent scrim, only its
-                // outline is painted. Compare the content of the row while it is highlighted
-                // with the content of the very same row once the highlight is over.
-                Thread.sleep(2_000)
-                val normal = captureRow(activity, mapping)
-                assertNotNull("the target row could not be captured", normal)
-                val darkened = countDarkenedPixels(highlighted!!, normal!!)
-                highlighted.recycle()
-                normal.recycle()
-                assertEquals(
-                    "the highlight covers the entry with a scrim",
-                    0,
-                    darkened
-                )
+                val accent = onMain { activity.styledColor(android.R.attr.colorAccent) }
+                val highlighted = requireNotNull(waitForRowCapture(activity, mapping) {
+                    hasAccentOutline(it, accent)
+                }) { "the highlight was never painted on the target row" }
+                try {
+                    // Give the pulse time to finish before looking for the unhighlighted row.
+                    Thread.sleep(2_000)
+                    val normal = requireNotNull(waitForRowCapture(activity, mapping) {
+                        !hasAccentOutline(it, accent)
+                    }) { "the target row could not be captured after highlighting" }
+                    try {
+                        assertEquals("the two captures must cover the same row bounds", highlighted.bounds, normal.bounds)
+                        assertEquals(
+                            "the highlight covers the entry with a scrim",
+                            0,
+                            countDarkenedPixels(highlighted.bitmap, normal.bitmap)
+                        )
+                    } finally {
+                        normal.bitmap.recycle()
+                    }
+                } finally {
+                    highlighted.bitmap.recycle()
+                }
             }
         }
     }
@@ -466,80 +457,83 @@ class SettingsSearchNavigationTest {
         return results
     }
 
-    /**
-     * Capture the pixels of the target row. The highlight is drawn on the overlay of the row,
-     * so the window itself has to be captured.
-     */
+    private data class RowCapture(val bounds: Rect, val bitmap: Bitmap)
+
+    private fun waitForRowCapture(
+        activity: MainActivity,
+        mapping: CustomShuangpinMappingFragment,
+        matches: (Bitmap) -> Boolean
+    ): RowCapture? {
+        var result: RowCapture? = null
+        waitUntil(timeoutMs = 15_000) {
+            val capture = captureRow(activity, mapping) ?: return@waitUntil false
+            if (matches(capture.bitmap)) {
+                result = capture
+                true
+            } else {
+                capture.bitmap.recycle()
+                false
+            }
+        }
+        return result
+    }
+
     private fun captureRow(
         activity: MainActivity,
         mapping: CustomShuangpinMappingFragment
-    ): Bitmap? {
-        val location = IntArray(2)
-        val itemView = onMain {
+    ): RowCapture? {
+        val latch = CountDownLatch(1)
+        var status = PixelCopy.ERROR_UNKNOWN
+        val capture = onMain {
             val listView = mapping.listView
+            // A newly bound row can still be transparent while the previous row is on screen.
+            if (listView.isAnimating || listView.hasPendingAdapterUpdates() ||
+                listView.scrollState != RecyclerView.SCROLL_STATE_IDLE
+            ) return@onMain null
             val position = (listView.adapter as? PreferenceGroup.PreferencePositionCallback)
                 ?.getPreferenceAdapterPosition(
                     CustomShuangpinMappingFragment.KEY_INITIAL_PREFIX + "b"
-                ) ?: RecyclerView.NO_POSITION
-            if (position == RecyclerView.NO_POSITION) {
-                null
-            } else {
-                listView.findViewHolderForAdapterPosition(position)?.itemView?.also {
-                    it.getLocationInWindow(location)
-                }
+                ) ?: return@onMain null
+            if (position == RecyclerView.NO_POSITION) return@onMain null
+            val row = listView.findViewHolderForAdapterPosition(position)?.itemView ?: return@onMain null
+            if (!row.isShown || row.alpha != 1f || !row.isLaidOut) return@onMain null
+            val visible = Rect()
+            if (!row.getLocalVisibleRect(visible) || visible != Rect(0, 0, row.width, row.height)) {
+                return@onMain null
             }
-        } ?: return null
-        val width = onMain { itemView.width }
-        val height = onMain { itemView.height }
-        if (width <= 0 || height <= 0) return null
-        val bounds = onMain {
+            val location = IntArray(2).also(row::getLocationInWindow)
+            val rect = Rect(location[0], location[1], location[0] + row.width, location[1] + row.height)
             val decor = activity.window.decorView
-            Rect(0, 0, decor.width, decor.height)
-        }
-        val rect = Rect(location[0], location[1], location[0] + width, location[1] + height)
-        if (!rect.intersect(bounds) || rect.isEmpty) return null
-        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
-        val latch = CountDownLatch(1)
-        val status = intArrayOf(PixelCopy.ERROR_UNKNOWN)
-        PixelCopy.request(
-            activity.window,
-            rect,
-            bitmap,
-            {
-                status[0] = it
+            if (!Rect(0, 0, decor.width, decor.height).contains(rect)) return@onMain null
+
+            // Read the row geometry and request its window pixels in one main thread call.
+            val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+            PixelCopy.request(activity.window, Rect(rect), bitmap, {
+                status = it
                 latch.countDown()
-            },
-            mainHandler
-        )
-        latch.await(3, TimeUnit.SECONDS)
-        if (status[0] != PixelCopy.SUCCESS) {
-            bitmap.recycle()
+            }, mainHandler)
+            RowCapture(rect, bitmap)
+        } ?: return null
+        if (!latch.await(3, TimeUnit.SECONDS)) return null
+        if (status != PixelCopy.SUCCESS) {
+            capture.bitmap.recycle()
             return null
         }
-        return bitmap
+        return capture
     }
 
-    /**
-     * Count the pixels of the capture that use the accent color, that is the outline of the
-     * highlight.
-     */
-    private fun countAccentPixels(bitmap: Bitmap, accent: Int): Int {
-        val red = Color.red(accent)
-        val green = Color.green(accent)
-        val blue = Color.blue(accent)
-        var count = 0
-        for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
-                if (Color.red(pixel) == red &&
-                    Color.green(pixel) == green &&
-                    Color.blue(pixel) == blue
-                ) {
-                    count++
-                }
-            }
+    private fun hasAccentOutline(bitmap: Bitmap, accent: Int): Boolean {
+        // The outline spans the middle of the row near both edges. An accent-colored
+        // group title left over from the previous frame cannot satisfy this shape.
+        val edgeDepth = (8 * context.resources.displayMetrics.density).toInt()
+            .coerceIn(1, bitmap.height / 2)
+        val center = bitmap.width / 4 until bitmap.width * 3 / 4
+        val accentRgb = accent and 0xFFFFFF
+        fun hasHorizontalStroke(y: Int): Boolean = center.all { x ->
+            (bitmap.getPixel(x, y) and 0xFFFFFF) == accentRgb
         }
-        return count
+        return (0 until edgeDepth).any(::hasHorizontalStroke) &&
+            (bitmap.height - edgeDepth until bitmap.height).any(::hasHorizontalStroke)
     }
 
     /**
@@ -548,7 +542,6 @@ class SettingsSearchNavigationTest {
      * the entry would darken all of them.
      */
     private fun countDarkenedPixels(highlighted: Bitmap, normal: Bitmap): Int {
-        if (highlighted.width != normal.width || highlighted.height != normal.height) return 0
         val density = context.resources.displayMetrics.density
         // Keep away from the outline, it is painted on purpose.
         val marginX = (20 * density).toInt()
