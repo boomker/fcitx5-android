@@ -18,7 +18,7 @@ object RimeSchemaResolver {
 
     private val schemaEntryPattern = Regex("""^-\s*schema\s*:\s*(.+?)\s*$""")
     private val inlineSchemaEntryPattern = Regex("""^-\s*\{\s*schema\s*:\s*([^,}]+)(?:,[^}]*)?\}\s*$""")
-    private val schemaListPattern = Regex("""^(?:patch/)?schema_list\s*:\s*(?:#.*)?$""")
+    private val schemaListPattern = Regex("""^(?:patch/)?schema_list\s*:\s*(?:\[\s*\])?\s*(?:#.*)?$""")
     private val schemaNamePattern = Regex("""^\s*name\s*:\s*(.+?)\s*$""", RegexOption.MULTILINE)
 
     /**
@@ -60,6 +60,21 @@ object RimeSchemaResolver {
             .mapNotNull { file -> runCatching { parseSchemaIds(file.readText()) }.getOrNull() }
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
+    }
+
+    /** User-selected schemas only; deployed defaults do not imply an explicit selection. */
+    fun readEnabledIds(rimeDir: File? = UserConfigFiles.rimeDataDir()): List<String> {
+        if (rimeDir == null) return emptyList()
+        for (name in listOf("default.custom.yaml", "default.yaml")) {
+            val file = File(rimeDir, name)
+            if (!file.isFile) continue
+            val yaml = runCatching { file.readText() }.getOrElse { return emptyList() }
+            if (yaml.lineSequence().any { schemaListPattern.matches(stripYamlComment(it).trim()) }) {
+                // An explicit empty list must override other files instead of falling back.
+                return parseSchemaIds(yaml)
+            }
+        }
+        return emptyList()
     }
 
     /** Parse schema IDs under a schema_list node, preserving source order. */

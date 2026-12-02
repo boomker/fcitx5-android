@@ -59,7 +59,7 @@ class InputMethodAvailabilityTest {
     @Test
     fun installedRimeCanProvideSchemasBeforeItIsAddedToEnabledList() = runBlocking {
         val rime = InputMethodEntry("rime", "Rime", "", "", "", "zh", "rime", false)
-        val schema = Action(42, false, false, false, "", "", "朙月拼音", "", null)
+        val schema = Action(42, false, false, false, "fcitx-rime-schema-luna_pinyin", "", "朙月拼音", "", null)
         val fcitx = api { name ->
             when (name) {
                 "enabledIme" -> enabled
@@ -68,10 +68,69 @@ class InputMethodAvailabilityTest {
                 else -> error("Unexpected API call: $name")
             }
         }
-        val entries = InputMethodData.resolveInternal(fcitx, LangSwitchLongPressBehavior.BuiltInAndRime)
+        val entries = InputMethodData.resolveInternal(fcitx, LangSwitchLongPressBehavior.BuiltInAndRime) {
+            listOf("luna_pinyin")
+        }
         assertEquals(listOf("keyboard-us", "pinyin", "rime-schemas", "rime-schema:42"), entries.map { it.uniqueName })
         assertTrue(entries[2].isGroupHeader)
         assertEquals("Rime", entries[2].name)
+    }
+
+    @Test
+    fun installedRimeWithNoEnabledSchemasDoesNotExposePluginDefaults() = runBlocking {
+        val rime = InputMethodEntry("rime", "Rime", "", "", "", "zh", "rime", false)
+        val fcitx = api { name ->
+            when (name) {
+                "enabledIme", "availableIme" -> enabled + rime
+                else -> error("No schema menu should be queried without an explicit selection: $name")
+            }
+        }
+        for (mode in listOf(LangSwitchLongPressBehavior.BuiltInAndRime, LangSwitchLongPressBehavior.RimeOnly)) {
+            val entries = InputMethodData.resolveInternal(fcitx, mode) { emptyList() }
+            val expected = if (mode == LangSwitchLongPressBehavior.RimeOnly) emptyList()
+                else enabled.map { it.uniqueName }
+            assertEquals(expected, entries.map { it.uniqueName })
+        }
+    }
+
+    @Test
+    fun onlyExplicitlyEnabledSchemaIdsAreShownEvenWhenLabelsMatch() = runBlocking {
+        val rime = InputMethodEntry("rime", "Rime", "", "", "", "zh", "rime", false)
+        val actions = arrayOf(
+            Action(10, false, false, false, "fcitx-rime-schema-disabled", "", "同名方案", "", null),
+            Action(20, false, false, false, "fcitx-rime-schema-selected", "", "同名方案", "", null),
+            Action(30, false, false, false, "anonymous-action", "", "selected", "", null)
+        )
+        val fcitx = api { name ->
+            when (name) {
+                "enabledIme", "availableIme" -> enabled + rime
+                "rimeSchemaActions" -> actions
+                else -> error("Unexpected API call: $name")
+            }
+        }
+        for (mode in listOf(LangSwitchLongPressBehavior.BuiltInAndRime, LangSwitchLongPressBehavior.RimeOnly)) {
+            val entries = InputMethodData.resolveInternal(fcitx, mode) { listOf("selected") }
+            assertEquals(listOf(20), entries.mapNotNull { it.rimeSchemaActionId })
+            assertEquals(listOf("同名方案"), entries.filter { it.isGroupChild }.map { it.name })
+            assertTrue(entries.single { it.uniqueName == "rime-schemas" }.isGroupHeader)
+            assertTrue(entries.none { it.uniqueName == "rime" })
+        }
+    }
+
+    @Test
+    fun enabledButUnavailableSchemasDoNotCreateARimeHeading() = runBlocking {
+        val rime = InputMethodEntry("rime", "Rime", "", "", "", "zh", "rime", false)
+        val fcitx = api { name ->
+            when (name) {
+                "enabledIme", "availableIme" -> enabled + rime
+                "rimeSchemaActions" -> emptyArray<Action>()
+                else -> error("Unexpected API call: $name")
+            }
+        }
+        val entries = InputMethodData.resolveInternal(fcitx, LangSwitchLongPressBehavior.BuiltInAndRime) {
+            listOf("unavailable")
+        }
+        assertEquals(enabled.map { it.uniqueName }, entries.map { it.uniqueName })
     }
 
     private fun api(call: (String) -> Any): FcitxAPI = Proxy.newProxyInstance(

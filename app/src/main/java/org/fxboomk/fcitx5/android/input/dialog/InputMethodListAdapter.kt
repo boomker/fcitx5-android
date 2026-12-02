@@ -24,18 +24,26 @@ class InputMethodListAdapter(
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val ime = entries[position]
-        val isChild = ime.rimeSchemaActionId != null
-        val nextIsChild = entries.getOrNull(position + 1)?.rimeSchemaActionId != null
+        val isChild = ime.isGroupChild
+        val nextIsChild = entries.getOrNull(position + 1)?.isGroupChild == true
+        // An active Rime schema is the selected choice, not a second selection
+        // alongside its engine row.
+        val selected = !ime.isGroupHeader && if (ime.rimeSchemaActionId != null) {
+            position == activeSchemaIndex
+        } else {
+            position == enabledIndex && activeSchemaIndex < 0
+        }
         holder.ui.setHierarchy(
             isChild = isChild,
-            isParent = !isChild && nextIsChild
+            isParent = !isChild && nextIsChild,
+            isGroupHeader = ime.isGroupHeader
         )
-        holder.ui.setSchemaSelected(isChild && position == activeSchemaIndex)
+        holder.ui.setSchemaSelected(selected)
         holder.ui.root.apply {
-            holder.ui.setActivated(position == enabledIndex)
-            holder.ui.title.text = ime.name
+            holder.ui.setActivated(selected)
+            holder.ui.title.text = ime.nameRes?.let { context.getString(it) } ?: ime.name
             holder.ui.subtitle.text = ime.secondaryName
-            holder.ui.subtitle.visibility = if ((isChild || nextIsChild) && ime.secondaryName == null) View.GONE else View.VISIBLE
+            holder.ui.subtitle.visibility = if (ime.secondaryName == null) View.GONE else View.VISIBLE
             val lp = layoutParams as? ViewGroup.MarginLayoutParams
             lp?.let {
                 it.topMargin = if (ime.secondaryName == null) 0 else it.topMargin

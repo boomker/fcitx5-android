@@ -39,7 +39,9 @@ class LanguageInputMethodPickerTest {
                     availableIme().none { it.addon == "rime" })
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
                 val entries = InputMethodData.resolve(this, context, LangSwitchLongPressBehavior.BuiltInAndRime)
-                assertEquals(enabledIme().map { it.uniqueName }, entries.map { it.uniqueName })
+                val selectable = entries.filterNot { it.isGroupHeader }
+                assertEquals(enabledIme().map { it.uniqueName }.toSet(), selectable.map { it.uniqueName }.toSet())
+                assertEquals(enabledIme().size, selectable.size)
                 assertTrue(entries.isNotEmpty())
                 assertTrue(entries.none { it.ime || it.rimeSchemaActionId != null })
                 assertTrue(InputMethodData.resolve(this, context, LangSwitchLongPressBehavior.RimeOnly).isEmpty())

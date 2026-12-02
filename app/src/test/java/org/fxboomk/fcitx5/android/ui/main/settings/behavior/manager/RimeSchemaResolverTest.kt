@@ -85,6 +85,69 @@ class RimeSchemaResolverTest {
     }
 
     @Test
+    fun `readEnabledIds does not expose deployed defaults without user selection`() {
+        val root = Files.createTempDirectory("rime-schema-test").toFile()
+        try {
+            File(root, "build").mkdirs()
+            File(root, "build/default.yaml").writeText("schema_list:\n  - schema: bundled\n")
+            assertTrue(RimeSchemaResolver.readEnabledIds(root).isEmpty())
+            File(root, "default.custom.yaml").writeText("patch:\n  menu/page_size: 9\n")
+            assertTrue(RimeSchemaResolver.readEnabledIds(root).isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `readEnabledIds only returns explicit user schemas`() {
+        val root = Files.createTempDirectory("rime-schema-test").toFile()
+        try {
+            File(root, "build").mkdirs()
+            File(root, "build/default.yaml").writeText("schema_list:\n  - schema: bundled\n  - schema: custom\n")
+            File(root, "default.yaml").writeText("schema_list:\n  - schema: source\n")
+            File(root, "default.custom.yaml").writeText(
+                "patch:\n  schema_list:\n    - {schema: custom}\n    - schema: 'other' # enabled\n"
+            )
+            assertEquals(listOf("custom", "other"), RimeSchemaResolver.readEnabledIds(root))
+            File(root, "default.custom.yaml").writeText("patch/schema_list:\n  - schema: custom\n")
+            assertEquals(listOf("custom"), RimeSchemaResolver.readEnabledIds(root))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `readEnabledIds respects explicit empty selections without falling back`() {
+        val root = Files.createTempDirectory("rime-schema-test").toFile()
+        try {
+            File(root, "build").mkdirs()
+            File(root, "build/default.yaml").writeText("schema_list:\n  - schema: bundled\n")
+            File(root, "default.yaml").writeText("schema_list:\n  - schema: source\n")
+            for (yaml in listOf("patch:\n  schema_list: []\n", "schema_list:\n", "patch/schema_list: [ ] # none\n")) {
+                File(root, "default.custom.yaml").writeText(yaml)
+                assertTrue(RimeSchemaResolver.readEnabledIds(root).isEmpty())
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `readEnabledIds accepts source selection when custom file has no schema list`() {
+        val root = Files.createTempDirectory("rime-schema-test").toFile()
+        try {
+            File(root, "default.yaml").writeText("schema_list:\n  - schema: source\n")
+            assertEquals(listOf("source"), RimeSchemaResolver.readEnabledIds(root))
+            File(root, "default.custom.yaml").writeText("patch:\n  menu/page_size: 9\n")
+            assertEquals(listOf("source"), RimeSchemaResolver.readEnabledIds(root))
+            File(root, "default.yaml").writeText("schema_list: []\n")
+            assertTrue(RimeSchemaResolver.readEnabledIds(root).isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `readSelectedIds prefers user customization and supports patch key`() {
         val root = Files.createTempDirectory("rime-selected-test").toFile()
         try {

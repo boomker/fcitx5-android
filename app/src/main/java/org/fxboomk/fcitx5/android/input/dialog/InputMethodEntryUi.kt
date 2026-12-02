@@ -26,7 +26,9 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.widget.TextViewCompat
 import org.fxboomk.fcitx5.android.utils.alpha
 import splitties.dimensions.dp
@@ -74,7 +76,7 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
     private val titleTypeface = title.typeface
 
     /**
-     * Leading single-choice indicator for a Rime schema row. It is decorative from an
+     * Leading single-choice indicator for every selectable row. It is decorative from an
      * accessibility standpoint; the row itself stays the click target.
      */
     internal val schemaRadio = RadioButton(ctx).apply {
@@ -93,13 +95,14 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         buttonDrawable = SchemaRadioDrawable(
             ctx,
             uncheckedColor = ctx.styledColor(android.R.attr.colorControlNormal),
-            checkedColor = activatedBgColor
+            checkedColor = activatedBgColor,
+            activatedColor = activatedTextColor
         )
     }
 
     private val basePaddingStart = ctx.dp(8)
     private val basePaddingEnd = ctx.dp(8)
-    private val schemaRowIndent = ctx.dp(20)
+    private val schemaRowIndent = ctx.dp(12)
 
     override val root = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -107,7 +110,7 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         // Align the leading indicator by gravity, not by the baseline of the empty
         // RadioButton: baseline alignment can shift it above the row and clip its top.
         isBaselineAligned = false
-        minimumHeight = dp(40)
+        minimumHeight = dp(48)
         setPadding(basePaddingStart, dp(5), basePaddingEnd, dp(5))
         background = StateListDrawable().apply {
             addState(
@@ -124,13 +127,25 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         }
         isFocusable = true
         isClickable = true
+        ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (host.isClickable) {
+                    info.className = RadioButton::class.java.name
+                    info.isCheckable = true
+                    info.setChecked(
+                        if (schemaRadio.isChecked) AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
+                        else AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
+                    )
+                }
+            }
+        })
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
         addView(
             schemaRadio,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                // Keep a little air between the ring and the schema title without shifting
-                // the title rows that have no indicator.
+                // Keep a little air between the ring and the scheme title.
                 marginEnd = dp(4)
             }
         )
@@ -151,10 +166,11 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         )
     }
 
-    fun setHierarchy(isChild: Boolean, isParent: Boolean) {
-        schemaRadio.visibility = if (isChild) View.VISIBLE else View.GONE
-        val verticalPadding = if (isChild) 0 else ctx.dp(5)
-        // A schema row keeps the leading radio but shifts the whole row to the right.
+    fun setHierarchy(isChild: Boolean, isParent: Boolean, isGroupHeader: Boolean = false) {
+        schemaRadio.visibility = if (isGroupHeader) View.GONE else View.VISIBLE
+        root.minimumHeight = ctx.dp(if (isGroupHeader) 32 else 48)
+        val verticalPadding = if (isChild || isParent) 0 else ctx.dp(4)
+        // Indent grouped schemes slightly while retaining a full-size row click target.
         root.setPaddingRelative(
             basePaddingStart + if (isChild) schemaRowIndent else 0,
             verticalPadding,
@@ -173,11 +189,12 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         root.isActivated = activated
         title.isActivated = activated
         subtitle.isActivated = activated
+        schemaRadio.isActivated = activated
     }
 }
 
 /**
- * Ring-style indicator for a Rime schema row. It is drawn at 20dp with the 2dp stroke
+ * Ring-style single-choice indicator. It is drawn at 20dp with the 2dp stroke
  * inset from the bounds, so the outline is never clipped by the RadioButton viewport.
  * Colors are resolved from the current theme instead of the platform radio asset, whose
  * 32dp glyph only draws a 20dp ring and blurs when scaled.
@@ -185,7 +202,8 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
 private class SchemaRadioDrawable(
     private val ctx: Context,
     private val uncheckedColor: Int,
-    private val checkedColor: Int
+    private val checkedColor: Int,
+    private val activatedColor: Int
 ) : Drawable() {
     private val strokeWidth = ctx.dp(2).toFloat()
     private val edgeInset = ctx.dp(1).toFloat()
@@ -200,13 +218,16 @@ private class SchemaRadioDrawable(
     }
 
     private var checked = false
+    private var activated = false
 
     override fun isStateful() = true
 
     override fun onStateChange(state: IntArray): Boolean {
         val newChecked = state.contains(android.R.attr.state_checked)
-        if (newChecked == checked) return false
+        val newActivated = state.contains(android.R.attr.state_activated)
+        if (newChecked == checked && newActivated == activated) return false
         checked = newChecked
+        activated = newActivated
         invalidateSelf()
         return true
     }
@@ -217,7 +238,11 @@ private class SchemaRadioDrawable(
 
     override fun draw(canvas: Canvas) {
         val radius = min(bounds.width(), bounds.height()) / 2f - edgeInset
-        val color = if (checked) checkedColor else uncheckedColor
+        val color = when {
+            activated -> activatedColor
+            checked -> checkedColor
+            else -> uncheckedColor
+        }
         ringPaint.color = color
         canvas.drawCircle(
             bounds.exactCenterX(),

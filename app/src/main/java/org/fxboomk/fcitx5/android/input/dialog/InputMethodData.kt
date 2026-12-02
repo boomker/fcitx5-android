@@ -6,10 +6,16 @@ package org.fxboomk.fcitx5.android.input.dialog
 
 import android.content.Context
 import android.view.inputmethod.InputMethodSubtype
+import androidx.annotation.StringRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.Action
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
+import org.fxboomk.fcitx5.android.data.pinyin.ShuangpinLayoutKeys
 import org.fxboomk.fcitx5.android.input.keyboard.LangSwitchLongPressBehavior
+import org.fxboomk.fcitx5.android.ui.main.settings.behavior.manager.RimeSchemaResolver
 import org.fxboomk.fcitx5.android.utils.inputMethodManager
 
 data class InputMethodData(
@@ -20,7 +26,9 @@ data class InputMethodData(
     val imeId: String? = null,
     val subtype: InputMethodSubtype? = null,
     val rimeSchemaActionId: Int? = null,
-    val isGroupHeader: Boolean = false
+    val isGroupHeader: Boolean = false,
+    val isGroupChild: Boolean = rimeSchemaActionId != null,
+    @StringRes val nameRes: Int? = null
 ) {
     companion object {
         suspend fun resolve(
@@ -62,13 +70,20 @@ data class InputMethodData(
 
         internal suspend fun resolveInternal(
             fcitx: FcitxAPI,
-            behavior: LangSwitchLongPressBehavior
+            behavior: LangSwitchLongPressBehavior,
+            loadEnabledRimeSchemaIds: suspend () -> List<String> = {
+                withContext(Dispatchers.IO) { RimeSchemaResolver.readEnabledIds() }
+            }
         ): List<InputMethodData> {
             val enabled = fcitx.enabledIme()
             val rime = if (behavior.includesRimeSchemas) {
                 fcitx.availableIme().firstOrNull { it.addon == "rime" }
             } else null
-            val schemas = if (rime != null) fcitx.rimeSchemaActions() else emptyArray()
+            val enabledSchemaIds = if (rime != null) loadEnabledRimeSchemaIds() else emptyList()
+            val schemas = if (enabledSchemaIds.isNotEmpty()) {
+                val actionNames = enabledSchemaIds.map { "fcitx-rime-schema-$it" }.toSet()
+                fcitx.rimeSchemaActions().filter { it.name in actionNames }.toTypedArray()
+            } else emptyArray()
             return internalEntries(enabled, schemas, behavior, rime)
         }
 
@@ -90,9 +105,35 @@ data class InputMethodData(
             } else emptyList()
             val enabledRime = enabled.firstOrNull { it.addon == "rime" }
             if (behavior != LangSwitchLongPressBehavior.RimeOnly) {
+                val shuangpin = enabled.filter {
+                    it.uniqueName == ShuangpinLayoutKeys.BASE_LAYOUT_KEY ||
+                        ShuangpinLayoutKeys.isSchemeUniqueName(it.uniqueName)
+                }
                 enabled.forEach {
-                    add(InputMethodData(it.uniqueName, it.displayName, false))
-                    if (it == enabledRime) addAll(schemaEntries)
+                    when {
+                        it == shuangpin.firstOrNull() -> {
+                            // Keep the group at the first enabled Shuangpin's position,
+                            // preserving the order and identities of all its schemes.
+                            add(InputMethodData(
+                                uniqueName = "group:shuangpin",
+                                name = ShuangpinLayoutKeys.BASE_LAYOUT_KEY,
+                                ime = false,
+                                isGroupHeader = true,
+                                nameRes = R.string.text_keyboard_layout_manage_shuangpin
+                            ))
+                            addAll(shuangpin.map { scheme ->
+                                InputMethodData(scheme.uniqueName, scheme.displayName, false, isGroupChild = true)
+                            })
+                        }
+                        it in shuangpin -> Unit
+                        it == enabledRime && behavior.includesRimeSchemas -> {
+                            if (schemaEntries.isNotEmpty()) {
+                                add(InputMethodData("rime-schemas", it.displayName, false, isGroupHeader = true))
+                                addAll(schemaEntries)
+                            }
+                        }
+                        else -> add(InputMethodData(it.uniqueName, it.displayName, false))
+                    }
                 }
             }
             if (rime != null && schemaEntries.isNotEmpty() &&
