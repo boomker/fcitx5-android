@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -681,6 +682,9 @@ class EmojiPanelUi(
 
     fun refresh() {
         val selection = saveGroupSelection()
+        val previousGroups = groups
+        val previousSelectedGroupIndex = selectedGroupIndex
+        val previousMultiLine = catalog.multiLine
         catalog = SymbolCatalogs.get(catalogType)
         updateGridColumns(gridRecycler.width)
         val catalogGroups = catalog.groups.mapNotNull { group ->
@@ -696,9 +700,29 @@ class EmojiPanelUi(
         } else {
             SymbolGroup(ctx.getString(R.string.symbol_panel_recent), recent)
         }
-        groups = listOf(recentGroup) + catalogGroups
-        selectedGroupIndex = selection?.indexIn(groups, hasRecent = true) ?: 0
-        subgroupAdapter.notifyDataSetChanged()
+        val updatedGroups = listOf(recentGroup) + catalogGroups
+        val updatedSelectedGroupIndex = selection?.indexIn(updatedGroups, hasRecent = true) ?: 0
+        val updatedMultiLine = catalog.multiLine
+        groups = updatedGroups
+        selectedGroupIndex = updatedSelectedGroupIndex
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = previousGroups.size
+
+            override fun getNewListSize() = updatedGroups.size
+
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                if (oldItemPosition == 0 || newItemPosition == 0) {
+                    return oldItemPosition == 0 && newItemPosition == 0
+                }
+                return previousGroups[oldItemPosition].names == updatedGroups[newItemPosition].names
+            }
+
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                previousGroups[oldItemPosition] == updatedGroups[newItemPosition] &&
+                    (oldItemPosition == previousSelectedGroupIndex) ==
+                    (newItemPosition == updatedSelectedGroupIndex) &&
+                    previousMultiLine == updatedMultiLine
+        }).dispatchUpdatesTo(subgroupAdapter)
         updateItems()
     }
 
@@ -725,13 +749,15 @@ class EmojiPanelUi(
 
     private fun selectGroup(index: Int) {
         if (index !in groups.indices || index == selectedGroupIndex) return
+        val previousSelectedGroupIndex = selectedGroupIndex
         selectedGroupIndex = index
         if (searchState.text.isNotEmpty()) {
             searchState.clear()
             renderSearch()
         }
         updateItems()
-        subgroupAdapter.notifyDataSetChanged()
+        subgroupAdapter.notifyItemChanged(previousSelectedGroupIndex)
+        subgroupAdapter.notifyItemChanged(index)
         subgroupRecycler.smoothScrollToPosition(index)
         gridRecycler.scrollToPosition(0)
     }
@@ -832,15 +858,24 @@ class EmojiPanelUi(
             } else {
                 tabRipple()
             }
-            iconView.setOnClickListener { selectGroup(position) }
+            iconView.setOnClickListener {
+                this@SubgroupHolder.bindingAdapterPosition
+                    .takeIf { it != RecyclerView.NO_POSITION }
+                    ?.let(::selectGroup)
+            }
         }
     }
 
     private inner class ItemAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var items: List<EmojiGridItem> = emptyList()
             set(value) {
+                val oldSize = field.size
+                if (oldSize > 0) {
+                    field = emptyList()
+                    notifyItemRangeRemoved(0, oldSize)
+                }
                 field = value
-                notifyDataSetChanged()
+                if (value.isNotEmpty()) notifyItemRangeInserted(0, value.size)
             }
 
         override fun getItemCount() = items.size
