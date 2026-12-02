@@ -1862,6 +1862,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             originalBaseContext,
             newConfig
         )
+        // The window context can report changes before onCreate initializes the IME.
+        if (!::lastKnownConfig.isInitialized) return
         /**
          * skip keyboard|keyboardHidden changes, because we have [inputDeviceManager]
          * skip uiMode (system light/dark mode) changes, because we have [onThemeChangeListener]

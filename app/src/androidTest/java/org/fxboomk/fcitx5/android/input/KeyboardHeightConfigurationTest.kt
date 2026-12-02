@@ -78,6 +78,23 @@ class KeyboardHeightConfigurationTest {
     }
 
     @Test
+    fun configurationCallbacksBeforeWindowCreationRefreshResources() = onMain {
+        val service = FcitxInputMethodService()
+        // Supply the base context without registering another IME window with Android.
+        FcitxInputMethodService::class.java.getDeclaredField("originalBaseContext").apply {
+            isAccessible = true
+            set(service, context)
+        }
+        for (fontScale in listOf(1.25f, 1.5f)) {
+            val supplied = Configuration(context.resources.configuration).apply {
+                this.fontScale = fontScale
+            }
+            service.onConfigurationChanged(supplied)
+            assertEquals(fontScale, service.resources.configuration.fontScale, 0f)
+        }
+    }
+
+    @Test
     fun configurationCallbacksKeepAnIndependentSnapshot() = onMain {
         val service = requireNotNull(runningService())
         val supplied = Configuration(service.resources.configuration)
