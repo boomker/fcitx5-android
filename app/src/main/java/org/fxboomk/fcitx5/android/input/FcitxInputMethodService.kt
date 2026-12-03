@@ -189,7 +189,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     override fun attachBaseContext(newBase: Context) {
         originalBaseContext = newBase
         localizedBaseContext = org.fxboomk.fcitx5.android.utils.AppLanguage.wrap(newBase)
-        super.attachBaseContext(localizedBaseContext!!)
+        // Framework navigation buttons need an InputMethodService inflater context to
+        // dispatch Back. Keep that context here and localize through getResources().
+        super.attachBaseContext(newBase)
     }
 
     override fun getResources() = localizedBaseContext?.resources ?: super.getResources()
