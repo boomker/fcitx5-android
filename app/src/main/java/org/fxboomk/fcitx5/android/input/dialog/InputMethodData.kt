@@ -7,8 +7,6 @@ package org.fxboomk.fcitx5.android.input.dialog
 import android.content.Context
 import android.view.inputmethod.InputMethodSubtype
 import androidx.annotation.StringRes
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.Action
 import org.fxboomk.fcitx5.android.core.FcitxAPI
@@ -28,7 +26,8 @@ data class InputMethodData(
     val rimeSchemaActionId: Int? = null,
     val isGroupHeader: Boolean = false,
     val isGroupChild: Boolean = rimeSchemaActionId != null,
-    @StringRes val nameRes: Int? = null
+    @StringRes val nameRes: Int? = null,
+    val showRadioIndicator: Boolean = true
 ) {
     companion object {
         suspend fun resolve(
@@ -72,28 +71,40 @@ data class InputMethodData(
             fcitx: FcitxAPI,
             behavior: LangSwitchLongPressBehavior,
             loadEnabledRimeSchemaIds: suspend () -> List<String> = {
-                withContext(Dispatchers.IO) { RimeSchemaResolver.readEnabledIds() }
+                val raw = fcitx.getAddonSubConfig("rime", "schema-selector")
+                val config = raw.findByName("cfg") ?: raw
+                RimeSchemaResolver.parseSelectorItems(config.findByName("Items")?.value.orEmpty())
             }
         ): List<InputMethodData> {
             val enabled = fcitx.enabledIme()
+            val enabledRime = enabled.firstOrNull { it.addon == "rime" }
             val rime = if (behavior.includesRimeSchemas) {
                 fcitx.availableIme().firstOrNull { it.addon == "rime" }
             } else null
-            val enabledSchemaIds = if (rime != null) loadEnabledRimeSchemaIds() else emptyList()
-            val schemas = if (enabledSchemaIds.isNotEmpty()) {
+            val enabledSchemaIds = if (rime != null || enabledRime != null) {
+                loadEnabledRimeSchemaIds()
+            } else emptyList()
+            val schemas = if (rime != null && behavior.includesRimeSchemas && enabledSchemaIds.isNotEmpty()) {
                 val actionNames = enabledSchemaIds.map { "fcitx-rime-schema-$it" }.toSet()
                 fcitx.rimeSchemaActions().filter { it.name in actionNames }.toTypedArray()
             } else emptyArray()
-            return internalEntries(enabled, schemas, behavior, rime)
+            return internalEntries(
+                enabled,
+                schemas,
+                behavior,
+                rime,
+                hasEnabledRimeSchemas = enabledSchemaIds.isNotEmpty()
+            )
         }
 
         internal fun internalEntries(
             enabled: Array<InputMethodEntry>,
             schemas: Array<Action>,
             behavior: LangSwitchLongPressBehavior,
-            rime: InputMethodEntry? = enabled.firstOrNull { it.addon == "rime" }
+            rime: InputMethodEntry? = enabled.firstOrNull { it.addon == "rime" },
+            hasEnabledRimeSchemas: Boolean = true
         ): List<InputMethodData> = buildList {
-            val schemaEntries = if (behavior.includesRimeSchemas && rime != null) {
+            val schemaEntries = if (behavior.includesRimeSchemas && rime != null && hasEnabledRimeSchemas) {
                 schemas.map {
                     InputMethodData(
                         uniqueName = "rime-schema:${it.id}",
@@ -126,13 +137,19 @@ data class InputMethodData(
                             })
                         }
                         it in shuangpin -> Unit
+                        it == enabledRime && !hasEnabledRimeSchemas -> Unit
                         it == enabledRime && behavior.includesRimeSchemas -> {
                             if (schemaEntries.isNotEmpty()) {
                                 add(InputMethodData("rime-schemas", it.displayName, false, isGroupHeader = true))
                                 addAll(schemaEntries)
                             }
                         }
-                        else -> add(InputMethodData(it.uniqueName, it.displayName, false))
+                        else -> add(InputMethodData(
+                            uniqueName = it.uniqueName,
+                            name = it.displayName,
+                            ime = false,
+                            showRadioIndicator = it != enabledRime || behavior.includesRimeSchemas
+                        ))
                     }
                 }
             }

@@ -26,6 +26,7 @@ class InputMethodListAdapter(
         val ime = entries[position]
         val isChild = ime.isGroupChild
         val nextIsChild = entries.getOrNull(position + 1)?.isGroupChild == true
+        val isGroupTitle = !isChild && (nextIsChild || ime.isGroupHeader || !ime.showRadioIndicator)
         // An active Rime schema is the selected choice, not a second selection
         // alongside its engine row.
         val selected = !ime.isGroupHeader && if (ime.rimeSchemaActionId != null) {
@@ -35,8 +36,9 @@ class InputMethodListAdapter(
         }
         holder.ui.setHierarchy(
             isChild = isChild,
-            isParent = !isChild && nextIsChild,
-            isGroupHeader = ime.isGroupHeader
+            isParent = isGroupTitle,
+            isGroupHeader = ime.isGroupHeader,
+            showRadioIndicator = ime.showRadioIndicator
         )
         holder.ui.setSchemaSelected(selected)
         holder.ui.root.apply {

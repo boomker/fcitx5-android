@@ -14,5 +14,5 @@ enum class LangSwitchLongPressBehavior(override val stringRes: Int) : ManagedPre
     RimeOnly(R.string.lang_switch_long_press_rime_only);
 
     val includesRimeSchemas: Boolean
-        get() = this == BuiltInAndRime || this == RimeOnly
+        get() = this != BuiltInOnly
 }

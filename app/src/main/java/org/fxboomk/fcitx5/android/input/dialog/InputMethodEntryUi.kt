@@ -166,8 +166,13 @@ class InputMethodEntryUi(override val ctx: Context) : Ui {
         )
     }
 
-    fun setHierarchy(isChild: Boolean, isParent: Boolean, isGroupHeader: Boolean = false) {
-        schemaRadio.visibility = if (isGroupHeader) View.GONE else View.VISIBLE
+    fun setHierarchy(
+        isChild: Boolean,
+        isParent: Boolean,
+        isGroupHeader: Boolean = false,
+        showRadioIndicator: Boolean = true
+    ) {
+        schemaRadio.visibility = if (isGroupHeader || !showRadioIndicator) View.GONE else View.VISIBLE
         root.minimumHeight = ctx.dp(if (isGroupHeader) 32 else 48)
         val verticalPadding = if (isChild || isParent) 0 else ctx.dp(4)
         // Indent grouped schemes slightly while retaining a full-size row click target.

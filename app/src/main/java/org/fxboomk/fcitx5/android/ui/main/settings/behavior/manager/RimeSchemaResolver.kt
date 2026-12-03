@@ -77,6 +77,15 @@ object RimeSchemaResolver {
         return emptyList()
     }
 
+    /** Read checked schema IDs from the Rime selector's encoded Items rows. */
+    fun parseSelectorItems(items: String): List<String> = items.lineSequence()
+        .mapNotNull { line ->
+            val columns = line.split('\t', limit = 3)
+            if (columns.size == 3 && columns[0] == "1") columns[1].takeIf(String::isNotBlank) else null
+        }
+        .distinct()
+        .toList()
+
     /** Parse schema IDs under a schema_list node, preserving source order. */
     internal fun parseSchemaIds(yaml: String): List<String> {
         var schemaListIndent: Int? = null

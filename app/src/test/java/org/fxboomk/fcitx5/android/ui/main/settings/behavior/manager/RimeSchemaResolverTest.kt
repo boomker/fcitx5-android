@@ -174,4 +174,20 @@ class RimeSchemaResolverTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `parseSelectorItems returns only checked schema IDs`() {
+        val items = listOf(
+            "1\tluna_pinyin_simp\t朙月拼音・简化字",
+            "0\tluna_pinyin\t朙月拼音",
+            "1\tstroke\t五笔画",
+            "invalid row",
+            "1\tluna_pinyin_simp\tDuplicate"
+        ).joinToString("\n")
+
+        assertEquals(
+            listOf("luna_pinyin_simp", "stroke"),
+            RimeSchemaResolver.parseSelectorItems(items)
+        )
+    }
 }

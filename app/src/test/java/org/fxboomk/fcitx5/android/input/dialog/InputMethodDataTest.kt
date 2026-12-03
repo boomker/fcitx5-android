@@ -23,11 +23,15 @@ class InputMethodDataTest {
     private val schemas = arrayOf(schema(10, "朙月拼音"), schema(20, "小鹤双拼"))
 
     @Test
-    fun defaultKeepsEnabledEngineOrderWithoutExpandingRime() {
+    fun defaultExpandsEnabledRimeSchemasInEnginePosition() {
         val entries = entries(LangSwitchLongPressBehavior.Default)
-        assertEquals(enabled.map { it.uniqueName }, entries.map { it.uniqueName })
-        assertTrue(entries.all { it.rimeSchemaActionId == null })
-        assertFalse(LangSwitchLongPressBehavior.Default.includesRimeSchemas)
+        assertEquals(
+            listOf("keyboard-us", "rime-schemas", "rime-schema:10", "rime-schema:20", "pinyin"),
+            entries.map { it.uniqueName }
+        )
+        assertTrue(entries[1].isGroupHeader)
+        assertEquals(listOf("朙月拼音", "小鹤双拼"), entries.filter { it.isGroupChild }.map { it.name })
+        assertTrue(LangSwitchLongPressBehavior.Default.includesRimeSchemas)
     }
 
     @Test
@@ -35,7 +39,38 @@ class InputMethodDataTest {
         val entries = entries(LangSwitchLongPressBehavior.BuiltInOnly)
         assertEquals(listOf("keyboard-us", "rime", "pinyin"), entries.map { it.uniqueName })
         assertTrue(entries.all { !it.ime && it.rimeSchemaActionId == null })
+        assertFalse(entries.single { it.uniqueName == "rime" }.showRadioIndicator)
         assertFalse(LangSwitchLongPressBehavior.BuiltInOnly.includesRimeSchemas)
+    }
+
+    @Test
+    fun rimeEngineHidesItsRadioWhenSchemasAreNotExpanded() {
+        listOf(LangSwitchLongPressBehavior.BuiltInOnly).forEach { behavior ->
+            val entries = entries(behavior)
+            assertFalse(entries.single { it.uniqueName == "rime" }.showRadioIndicator)
+            assertTrue(entries.filterNot { it.uniqueName == "rime" }.all { it.showRadioIndicator })
+        }
+    }
+
+    @Test
+    fun rimeEngineIsOmittedWhenNoSchemaIsEnabled() {
+        for (behavior in listOf(
+            LangSwitchLongPressBehavior.Default,
+            LangSwitchLongPressBehavior.BuiltInOnly,
+            LangSwitchLongPressBehavior.BuiltInAndRime,
+            LangSwitchLongPressBehavior.RimeOnly
+        )) {
+            val entries = InputMethodData.internalEntries(
+                enabled,
+                schemas,
+                behavior,
+                hasEnabledRimeSchemas = false
+            )
+            val expected = if (behavior == LangSwitchLongPressBehavior.RimeOnly) {
+                emptyList()
+            } else listOf("keyboard-us", "pinyin")
+            assertEquals(expected, entries.map { it.uniqueName })
+        }
     }
 
     @Test

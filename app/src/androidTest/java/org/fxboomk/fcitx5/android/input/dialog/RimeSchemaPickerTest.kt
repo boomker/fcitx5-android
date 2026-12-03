@@ -84,6 +84,33 @@ class RimeSchemaPickerTest {
     }
 
     @Test
+    fun defaultModeShowsEnabledRimeSchemasAsAGroup() = instrumentation.runOnMainSync {
+        val entries = InputMethodData.internalEntries(
+            enabled,
+            schemas,
+            LangSwitchLongPressBehavior.Default,
+            hasEnabledRimeSchemas = true
+        )
+        val parent = FrameLayout(context)
+        var clicked: InputMethodData? = null
+        val activeSchemaIndex = entries.indexOfFirst { it.rimeSchemaActionId == 20 }
+        val adapter = InputMethodListAdapter(entries, 0, activeSchemaIndex) { clicked = it }
+        val holders = entries.indices.map { index ->
+            adapter.onCreateViewHolder(parent, 0).also { adapter.onBindViewHolder(it, index) }
+        }
+
+        val heading = holders[entries.indexOfFirst { it.uniqueName == "rime-schemas" }].ui
+        assertTrue(heading.title.typeface.isBold)
+        assertEquals(View.GONE, heading.schemaRadio.visibility)
+        assertFalse(heading.root.isClickable)
+        val firstSchema = holders.single { it.ui.title.text == "朙月拼音" }.ui
+        assertEquals(View.VISIBLE, firstSchema.schemaRadio.visibility)
+        assertTrue(firstSchema.root.paddingStart > heading.root.paddingStart)
+        assertTrue(firstSchema.root.performClick())
+        assertEquals(10, clicked?.rimeSchemaActionId)
+    }
+
+    @Test
     fun recyclingResetsHeadersIndentationAndClickTargets() = instrumentation.runOnMainSync {
         val schemaRows = InputMethodData.internalEntries(enabled, schemas, LangSwitchLongPressBehavior.RimeOnly)
         val rows = schemaRows + InputMethodData("keyboard-us", "English", false)
@@ -177,15 +204,32 @@ class RimeSchemaPickerTest {
     }
 
     @Test
-    fun engineFallbackHasOneRadioWhenNoRimeSchemaIsActive() = instrumentation.runOnMainSync {
-        val entries = InputMethodData.internalEntries(enabled, schemas, LangSwitchLongPressBehavior.BuiltInOnly)
-        val parent = FrameLayout(context)
-        val adapter = InputMethodListAdapter(entries, 1) {}
-        val holders = entries.indices.map { index ->
-            adapter.onCreateViewHolder(parent, 0).also { adapter.onBindViewHolder(it, index) }
+    fun rimeEngineWithoutSchemaExpansionHidesRadioButRemainsSelectable() = instrumentation.runOnMainSync {
+        listOf(LangSwitchLongPressBehavior.BuiltInOnly).forEach { behavior ->
+            val entries = InputMethodData.internalEntries(
+                enabled,
+                schemas,
+                behavior,
+                hasEnabledRimeSchemas = true
+            )
+            val parent = FrameLayout(context)
+            var clicked: InputMethodData? = null
+            val selectedIndex = entries.indexOfFirst { it.uniqueName == "rime" }
+            val adapter = InputMethodListAdapter(entries, selectedIndex) { clicked = it }
+            val holders = entries.indices.map { index ->
+                adapter.onCreateViewHolder(parent, 0).also { adapter.onBindViewHolder(it, index) }
+            }
+            val rimeHolder = holders[selectedIndex].ui
+            assertEquals(View.GONE, rimeHolder.schemaRadio.visibility)
+            assertTrue(rimeHolder.title.typeface.isBold)
+            assertTrue(rimeHolder.schemaRadio.isChecked)
+            assertTrue(rimeHolder.root.isActivated)
+            assertTrue(rimeHolder.root.isClickable)
+            assertTrue(rimeHolder.root.performClick())
+            assertEquals("rime", clicked?.uniqueName)
+            assertTrue(holders.filterIndexed { index, _ -> index != selectedIndex }
+                .all { it.ui.schemaRadio.visibility == View.VISIBLE })
         }
-        assertTrue(holders[1].ui.schemaRadio.isChecked)
-        assertEquals(1, holders.count { it.ui.schemaRadio.isChecked })
     }
 
     @Test
