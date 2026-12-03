@@ -33,6 +33,8 @@ import org.fxboomk.fcitx5.android.input.AutoScaleTextView
 import org.fxboomk.fcitx5.android.input.config.KeyIconIds
 import org.fxboomk.fcitx5.android.input.config.KeyIconThemeStore
 import org.fxboomk.fcitx5.android.input.font.FontProviders
+import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView.GestureType
+import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction.SymAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
@@ -201,21 +203,55 @@ class SymbolPanelUi(
                 FontProviders.getFontSize("key_main_font", textSize)
             )
             keyView.mainText.setFontTypeFace("key_main_font")
-            // 面板靠滚动翻页，不用滑动切页手势
-            keyView.swipeEnabled = false
-            keyView.onGestureListener = null
+            val popup = policy.popup(raw)
+            var showingPopup = false
+            keyView.swipeEnabled = popup != null
+            keyView.onGestureListener = if (popup == null) null else OnGestureListener { _, event ->
+                when (event.type) {
+                    GestureType.Down -> false
+                    GestureType.Move -> {
+                        if (!showingPopup) false else {
+                            val focus = PopupAction.ChangeFocusAction(keyView.id, event.x, event.y)
+                            popupActionListener.onPopupAction(focus)
+                            focus.outResult
+                        }
+                    }
+                    GestureType.Up -> {
+                        if (!showingPopup) false else {
+                            showingPopup = false
+                            if (!event.consumed) {
+                                val trigger = PopupAction.TriggerAction(keyView.id)
+                                popupActionListener.onPopupAction(trigger)
+                                trigger.outAction?.let { action ->
+                                    keyActionListener.onKeyAction(action, KeyActionListener.Source.Popup)
+                                    when (action) {
+                                        is KeyAction.CommitAction -> insertRecent(action.text)
+                                        is KeyAction.FcitxKeyAction -> insertRecent(action.act)
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                            popupActionListener.onPopupAction(PopupAction.DismissAction(keyView.id))
+                            keyView.parent?.requestDisallowInterceptTouchEvent(false)
+                            true
+                        }
+                    }
+                }
+            }
             keyView.setOnClickListener { commit(raw) }
             keyView.setOnLongClickListener {
-                val popup = policy.popup(raw)
                 if (popup == null) {
                     false
                 } else {
+                    showingPopup = true
+                    keyView.parent?.requestDisallowInterceptTouchEvent(true)
                     // 弹出键盘需要按键在屏幕上的实际位置
                     keyView.updateBounds()
                     popupActionListener.onPopupAction(
                         PopupAction.ShowKeyboardAction(keyView.id, popup, keyView.bounds)
                     )
-                    true
+                    // Keep move events flowing; the popup consumes the release instead of a click.
+                    false
                 }
             }
         }
@@ -403,13 +439,6 @@ class SymbolPanelUi(
         overScrollMode = View.OVER_SCROLL_NEVER
     }
 
-    /**
-     * 构造分组栏底部（或顶栏两端）的一个小功能键。
-     *
-     * 复用 [TextKeyView]，因此自动继承主题的按键背景、圆角、边框、按压高亮与字体设置。
-     */
-    private fun backToKeyboardKey() = pickerBackToKeyboardKey(ctx, theme, keyActionListener)
-
     // ⌫ 删除，长按连续删除 —— 与 Foxy 的 ly.k 对应
     private fun backspaceKey(): ImageKeyView {
         val appearance = KeyDef.Appearance.Image(
@@ -437,15 +466,13 @@ class SymbolPanelUi(
         }
     }
 
-    /** 左：分组栏（纵向）+ 底部两枚功能键（均分 84dp）；右：符号网格。 */
+    /** 左：分组栏（纵向）+ 底部退格键；右：符号网格。 */
     private fun buildSidebarLayout(): View {
         val utilityRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val gap = ctx.dp(1)
-        listOf(backToKeyboardKey(), backspaceKey()).forEachIndexed { index, key ->
+        listOf(backspaceKey()).forEach { key ->
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            if (index > 0) lp.marginStart = gap
             utilityRow.addView(key, lp)
         }
 
@@ -478,7 +505,7 @@ class SymbolPanelUi(
         }
     }
 
-    /** 上：顶栏 = ABC · 分组栏（横向，可拖动） · ⌫；下：符号网格。 */
+    /** 上：顶栏 = 分组栏（横向，可拖动） · ⌫；下：符号网格。 */
     private fun buildTopBarLayout(): View {
         val keyLp = {
             LinearLayout.LayoutParams(
@@ -487,7 +514,6 @@ class SymbolPanelUi(
         }
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(backToKeyboardKey(), keyLp())
             addView(
                 sidebarRecycler,
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
