@@ -23,6 +23,9 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.text.buildSpannedString
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.clipboard.ClipboardSearchCategory
 import org.fxboomk.fcitx5.android.data.theme.Theme
@@ -102,6 +105,30 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         isClickable = false
         setPaddingDp(16, 8, 16, 8)
         setTextColor(theme.altKeyTextColor)
+    }
+
+    private val statusAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        var status = ""
+
+        override fun getItemCount() = 1
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val statusView = textView {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                textSize = 14f
+                setPaddingDp(8, 8, 8, 8)
+                setTextColor(theme.altKeyTextColor)
+                layoutParams = StaggeredGridLayoutManager.LayoutParams(
+                    matchParent,
+                    dp(40)
+                ).apply { isFullSpan = true }
+            }
+            return object : RecyclerView.ViewHolder(statusView) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            (holder.itemView as TextView).text = status
+        }
     }
 
     private val queryText = textView {
@@ -248,27 +275,19 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
 
     fun showMessage(text: String) {
         messageView.text = text
-        messageView.gravity = Gravity.CENTER
-        messageView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
         messageView.isVisible = true
         recyclerView.isVisible = false
-        recyclerView.setPadding(ctx.dp(4), 0, ctx.dp(4), ctx.dp(4))
+    }
+
+    fun setResultsAdapter(adapter: RecyclerView.Adapter<*>) {
+        recyclerView.adapter = ConcatAdapter(statusAdapter, adapter)
     }
 
     fun showResults(status: String) {
-        messageView.text = status
-        messageView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        messageView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ctx.dp(40),
-            Gravity.TOP
-        )
-        messageView.isVisible = true
+        statusAdapter.status = status
+        statusAdapter.notifyItemChanged(0)
+        messageView.isVisible = false
         recyclerView.isVisible = true
-        recyclerView.setPadding(ctx.dp(4), ctx.dp(40), ctx.dp(4), ctx.dp(4))
     }
 
     fun renderInput(state: ClipboardSearchInputState) {

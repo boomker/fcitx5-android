@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ class ClipboardSearchRefreshTest {
 
     @Test
     fun rapidCategorySwitchesKeepPresentedResultsVisible() = withOverlay { overlay, ui ->
-        val adapter = ui.recyclerView.adapter as ClipboardSearchAdapter
+        val adapter = resultsAdapter(ui)
         val entries = listOf(ClipboardEntry(id = 1, text = "previous result"))
         // Reset the differ so seeding is synchronous even after open() submitted [].
         adapter.submitList(null)
@@ -90,7 +91,7 @@ class ClipboardSearchRefreshTest {
     fun editingQueryKeepsResultsUntilReplacementAndClearingRestoresInitialState() =
         withOverlay { overlay, ui ->
             overlay.commit("first")
-            val adapter = ui.recyclerView.adapter as ClipboardSearchAdapter
+            val adapter = resultsAdapter(ui)
             adapter.submitList(null)
             adapter.submitList(listOf(ClipboardEntry(id = 1, text = "first result")))
             assertEquals(1, adapter.itemCount)
@@ -112,8 +113,12 @@ class ClipboardSearchRefreshTest {
         overlay.close()
         assertTrue(request.isCancelled)
         assertEquals(null, searchJob(overlay))
-        assertEquals(0, ui.recyclerView.adapter!!.itemCount)
+        assertEquals(0, resultsAdapter(ui).itemCount)
     }
+
+    private fun resultsAdapter(ui: ClipboardSearchUi): ClipboardSearchAdapter =
+        (ui.recyclerView.adapter as ConcatAdapter).adapters
+            .filterIsInstance<ClipboardSearchAdapter>().single()
 
     private fun clickCategory(overlay: ClipboardSearchOverlay, textRes: Int) {
         val text = context.getString(textRes)

@@ -64,7 +64,7 @@ class ClipboardSearchOverlay(
         ui.recyclerView.layoutManager =
             StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
         ui.recyclerView.itemAnimator = null
-        ui.recyclerView.adapter = adapter
+        ui.setResultsAdapter(adapter)
         ui.backButton.setOnClickListener {
             requestDismiss(ClipboardSearchDismissReason.Explicit)
         }
