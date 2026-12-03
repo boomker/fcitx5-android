@@ -185,7 +185,12 @@ class CandidateItemUi(
                     resolvedBodyFontGeneration = generation
                 }
         }
-        if (text.typeface !== resolved) text.typeface = resolved
+        val bodyTypeface = if (isActive) {
+            Typeface.create(resolved, resolved.style or Typeface.BOLD)
+        } else {
+            resolved
+        }
+        if (text.typeface !== bodyTypeface) text.typeface = bodyTypeface
         textColumn.setTextSizePx(bodyTextSizePx(), annotationScale = fontScale)
     }
 
@@ -224,6 +229,7 @@ class CandidateItemUi(
         highlightPadding: Int,
         verticalPadding: Int,
     ) {
+        textColumn.trimBottomClearanceForHorizontalCandidate()
         horizontalHighlightPadding = highlightPadding
         root.setPadding(outerPadding, verticalPadding, outerPadding, verticalPadding)
         content.setPadding(highlightPadding, 0, highlightPadding, 0)
@@ -285,7 +291,10 @@ class CandidateItemUi(
     }
 
     fun setActive(active: Boolean) {
-        isActive = active
+        if (isActive != active) {
+            isActive = active
+            configureTypography(font)
+        }
         updateHighlightRadius()
         renderCandidate()
         text.background = null

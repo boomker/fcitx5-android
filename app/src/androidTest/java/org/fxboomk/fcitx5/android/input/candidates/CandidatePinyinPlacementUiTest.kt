@@ -420,6 +420,41 @@ class CandidatePinyinPlacementUiTest {
     }
 
     @Test
+    fun horizontalTopAnnotationTrimsHalfTheBottomClearanceOnly() = onMain {
+        val candidate = word("行", "(háng)", top = true)
+        val regular = CandidateItemUi(context, ThemePreset.MaterialLight).apply {
+            updateCandidate(candidate)
+        }
+        val horizontal = CandidateItemUi(context, ThemePreset.MaterialLight).apply {
+            updateCandidate(candidate)
+            configureHorizontalHighlightSpacing(outerPadding = 0, highlightPadding = 0, verticalPadding = 0)
+        }
+        val width = dp(160)
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+        val naturalHeightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        regular.root.measure(widthSpec, naturalHeightSpec)
+        horizontal.root.measure(widthSpec, naturalHeightSpec)
+
+        val reserve = ceil(horizontal.pinyinText.measuredHeight + context.resources.displayMetrics.density).toInt()
+        assertEquals(regular.root.measuredHeight - reserve / 2, horizontal.root.measuredHeight)
+        assertEquals(regular.text.measuredHeight, horizontal.text.measuredHeight)
+        assertEquals(regular.pinyinText.measuredHeight, horizontal.pinyinText.measuredHeight)
+        assertEquals(regular.text.textSize, horizontal.text.textSize, 0f)
+        assertEquals(regular.pinyinText.textSize, horizontal.pinyinText.textSize, 0f)
+
+        regular.root.layout(0, 0, width, regular.root.measuredHeight)
+        horizontal.root.layout(0, 0, width, horizontal.root.measuredHeight)
+        val regularBody = Rect().also { regular.root.offsetDescendantRectToMyCoords(regular.text, it) }
+        val horizontalBody = Rect().also { horizontal.root.offsetDescendantRectToMyCoords(horizontal.text, it) }
+        val regularPinyin = Rect().also { regular.root.offsetDescendantRectToMyCoords(regular.pinyinText, it) }
+        val horizontalPinyin = Rect().also { horizontal.root.offsetDescendantRectToMyCoords(horizontal.pinyinText, it) }
+        assertEquals(regularBody, horizontalBody)
+        assertEquals(regularPinyin, horizontalPinyin)
+        assertGlyphsInside(horizontal.root, horizontal.pinyinText)
+        assertGlyphsInside(horizontal.root, horizontal.text)
+    }
+
+    @Test
     fun topReadingRemainsReadableWhenTheCandidateIsHighlighted() = onMain {
         for (theme in listOf(ThemePreset.MaterialLight, ThemePreset.MaterialDark)) {
             val ui = CandidateItemUi(context, theme, Typeface.MONOSPACE)
@@ -434,6 +469,21 @@ class CandidatePinyinPlacementUiTest {
             assertEquals("háng", ui.pinyinText.text.toString())
             assertLinesAreSeparate(ui)
         }
+    }
+
+    @Test
+    fun highlightingBoldsOnlyTheCandidateBodyAndRestoresItsTypeface() = onMain {
+        val ui = CandidateItemUi(context, ThemePreset.MaterialLight, Typeface.MONOSPACE)
+        ui.updateCandidate(word("行", "(háng)", top = true))
+        val originalBodyStyle = ui.text.typeface.style
+        val pinyinTypeface = ui.pinyinText.typeface
+
+        ui.setActive(true)
+        assertEquals(Typeface.BOLD, ui.text.typeface.style)
+        assertEquals(pinyinTypeface, ui.pinyinText.typeface)
+
+        ui.setActive(false)
+        assertEquals(originalBodyStyle, ui.text.typeface.style)
     }
 
     @Test

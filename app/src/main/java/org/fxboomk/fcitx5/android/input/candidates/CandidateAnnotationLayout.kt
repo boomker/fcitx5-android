@@ -26,6 +26,7 @@ internal class CandidateAnnotationLayout(
     private var configuredTextSize = mainText.textSize
     private var annotationScale = 1f
     private var configuredFontGeneration = FontProviders.fontGeneration
+    private var trimHorizontalCandidateBottomClearance = false
     private val pinyinGap = context.resources.displayMetrics.density
 
     init {
@@ -42,6 +43,12 @@ internal class CandidateAnnotationLayout(
         this.annotationScale = annotationScale
         configuredFontGeneration = fontGeneration
         applyTextSizes()
+        requestLayout()
+    }
+
+    fun trimBottomClearanceForHorizontalCandidate() {
+        if (trimHorizontalCandidateBottomClearance) return
+        trimHorizontalCandidateBottomClearance = true
         requestLayout()
     }
 
@@ -76,16 +83,31 @@ internal class CandidateAnnotationLayout(
         val pinyinNaturalHeight = pinyinText.measuredHeight
         val desiredWidth = max(mainText.measuredWidth, pinyinText.measuredWidth) + paddingLeft + paddingRight
         val width = resolveSize(max(desiredWidth, minimumWidth), widthMeasureSpec)
-        // Keep the main line centered exactly like its peers. Symmetric space
-        // around it lets the pinyin sit above, without lowering or shrinking it.
-        val desiredHeight = mainNaturalHeight + 2 * ceil(pinyinNaturalHeight + pinyinGap).toInt() +
-            paddingTop + paddingBottom
+        val annotationReserve = ceil(pinyinNaturalHeight + pinyinGap).toInt()
+        val fullContentHeight = mainNaturalHeight + 2 * annotationReserve
+        val bottomClearanceReduction = if (trimHorizontalCandidateBottomClearance) {
+            annotationReserve / 2
+        } else {
+            0
+        }
+        val trimmedContentHeight = fullContentHeight - bottomClearanceReduction
+        val desiredHeight = trimmedContentHeight + paddingTop + paddingBottom
         val height = resolveSize(max(desiredHeight, minimumHeight), heightMeasureSpec)
         val childWidth = MeasureSpec.makeMeasureSpec(
             (width - paddingLeft - paddingRight).coerceAtLeast(0), MeasureSpec.AT_MOST,
         )
+        val availableContentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
+        // Keep the original text box when the only shortened area is the blank space below it.
+        val mainTextHeight = if (
+            trimHorizontalCandidateBottomClearance &&
+            availableContentHeight in trimmedContentHeight until fullContentHeight
+        ) {
+            fullContentHeight
+        } else {
+            availableContentHeight
+        }
         mainText.measure(childWidth, MeasureSpec.makeMeasureSpec(
-            (height - paddingTop - paddingBottom).coerceAtLeast(0), MeasureSpec.EXACTLY,
+            mainTextHeight, MeasureSpec.EXACTLY,
         ))
         val roomAbove = floor(mainBaseline() + mainText.paint.fontMetrics.top - pinyinGap)
             .toInt().coerceAtLeast(0)
