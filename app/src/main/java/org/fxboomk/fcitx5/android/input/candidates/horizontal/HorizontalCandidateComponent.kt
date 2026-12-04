@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
+import android.util.LruCache
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -360,6 +361,42 @@ class HorizontalCandidateComponent :
         }
     }
 
+    private data class MeasurementEnvironment(
+        val height: Int,
+        val inline: Boolean,
+        val fontGeneration: Long,
+        val densityDpi: Int,
+        val fontScale: Float,
+    )
+
+    private data class CandidateWidthKey(val candidate: CandidateWord, val minWidth: Int)
+
+    // Candidate arrays are immutable snapshots, shared by all holders in the row.
+    private data class RowWidthKey(
+        val candidates: Array<CandidateWord>,
+        val nativeCount: Int,
+        val availableWidth: Int,
+        val dividerWidth: Int,
+        val minWidth: Int,
+    )
+
+    private var measurementEnvironment: MeasurementEnvironment? = null
+    private val candidateWidthCache = LruCache<CandidateWidthKey, Int>(256)
+    private var rowWidthKey: RowWidthKey? = null
+    private var rowWidthLimits = intArrayOf()
+
+    private fun refreshMeasurementEnvironment() {
+        val configuration = context.resources.configuration
+        val environment = MeasurementEnvironment(
+            view.height, inlineMode, FontProviders.fontGeneration,
+            configuration.densityDpi, configuration.fontScale,
+        )
+        if (measurementEnvironment == environment) return
+        measurementEnvironment = environment
+        candidateWidthCache.evictAll()
+        rowWidthKey = null
+    }
+
     val expandedCandidateOffset = _expandedCandidateOffset.asSharedFlow()
 
     private fun refreshExpanded() {
@@ -600,14 +637,28 @@ class HorizontalCandidateComponent :
         )
     }
 
+    private var candidateViewportSupported = false
+
     override fun onImeUpdate(ime: InputMethodEntry) {
+        val supported = ime.addon == "pinyin"
+        if (candidateViewportSupported != supported) {
+            candidateViewportSupported = supported
+            completedViewportSource = null
+            viewportProbeJob?.cancel()
+            if (!supported) viewportPolicyActive = false
+        }
         syncDynamicBarHeight()
+        if (supported) requestCandidateViewportProbe()
     }
 
     private fun measuredCandidateTextWidth(candidate: String, layoutMinWidth: Int): Int {
+        refreshMeasurementEnvironment()
+        val word = CandidateWord("", candidate, "", false)
+        val key = CandidateWidthKey(word, layoutMinWidth)
+        candidateWidthCache.get(key)?.let { return it }
         measurementCandidateUi.apply {
             root.minimumWidth = max(context.dp(40), layoutMinWidth)
-            updateForMeasurement(CandidateWord("", candidate, "", false),
+            updateForMeasurement(word,
                 if (inlineMode) INLINE_CANDIDATE_FONT_SCALE else 1f)
             applyConfiguredTypeface()
             root.measure(
@@ -615,13 +666,16 @@ class HorizontalCandidateComponent :
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             )
         }
-        return measurementCandidateUi.root.measuredWidth
+        return measurementCandidateUi.root.measuredWidth.also { candidateWidthCache.put(key, it) }
     }
 
     private fun measuredCandidateWidth(candidate: CandidateWord, layoutMinWidth: Int): Int {
         if (candidate.topPinyinAnnotation == null && (candidate.displayComment ?: candidate.comment).isBlank()) {
             return measuredCandidateTextWidth(candidate.text, layoutMinWidth)
         }
+        refreshMeasurementEnvironment()
+        val key = CandidateWidthKey(candidate, layoutMinWidth)
+        candidateWidthCache.get(key)?.let { return it }
         measurementCandidateUi.apply {
             root.minimumWidth = max(context.dp(40), layoutMinWidth)
             updateForMeasurement(candidate, if (inlineMode) INLINE_CANDIDATE_FONT_SCALE else 1f)
@@ -631,7 +685,7 @@ class HorizontalCandidateComponent :
                 MeasureSpec.makeMeasureSpec(view.height, if (view.height > 0) MeasureSpec.EXACTLY else MeasureSpec.UNSPECIFIED),
             )
         }
-        return measurementCandidateUi.root.measuredWidth
+        return measurementCandidateUi.root.measuredWidth.also { candidateWidthCache.put(key, it) }
     }
 
     private fun singleRowCount(candidates: Array<CandidateWord>): Int {
@@ -733,6 +787,13 @@ class HorizontalCandidateComponent :
         if (force) completedViewportSource = null
         if (viewportApplying) return
         if (!ownsInitialViewport()) {
+            viewportProbeJob?.cancel()
+            return
+        }
+        // Match AndroidInputContext::candidateViewportAddon before queuing a probe.
+        // Other engines already provide their complete page in the candidate event.
+        if (!candidateViewportSupported) {
+            viewportPolicyActive = false
             viewportProbeJob?.cancel()
             return
         }
@@ -913,21 +974,35 @@ class HorizontalCandidateComponent :
         else -> false
     }
 
+    private fun candidateRowWidthLimit(position: Int): Int {
+        refreshMeasurementEnvironment()
+        val candidates = adapter.candidates
+        val availableWidth = view.width - view.paddingLeft - view.paddingRight
+        val dividerWidth = dividerDrawable.intrinsicWidth
+        val key = RowWidthKey(candidates, displayedNativeCount, availableWidth, dividerWidth, layoutMinWidth)
+        if (rowWidthKey != key) {
+            val nativeRow = candidates.take(displayedNativeCount).toTypedArray()
+            rowWidthLimits = if (nativeRow.any { it.isBestAbbreviation }) {
+                protectedCandidateRowWidthLimits(nativeRow, availableWidth, dividerWidth) {
+                    measuredCandidateWidth(it, layoutMinWidth)
+                }
+            } else {
+                val fallbackLimit = fallbackCandidateRowWidthLimit(candidates, availableWidth, dividerWidth) {
+                    measuredCandidateWidth(it, layoutMinWidth)
+                }
+                IntArray(candidates.size) { if (it <= 1) fallbackLimit else Int.MAX_VALUE }
+            }
+            rowWidthKey = key
+        }
+        return rowWidthLimits.getOrElse(position) { Int.MAX_VALUE }
+    }
+
     val adapter: HorizontalCandidateViewAdapter by lazy {
         object : HorizontalCandidateViewAdapter(theme) {
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
                 super.onBindViewHolder(holder, position)
                 val availableWidth = view.width - view.paddingLeft - view.paddingRight
-                val protectedNativeRow = candidates.take(displayedNativeCount).toTypedArray()
-                val recoveryWidthLimit = if (protectedNativeRow.any { it.isBestAbbreviation }) {
-                    protectedCandidateRowWidthLimits(
-                        protectedNativeRow, availableWidth, dividerDrawable.intrinsicWidth,
-                    ) { measuredCandidateWidth(it, layoutMinWidth) }.getOrElse(position) { Int.MAX_VALUE }
-                } else if (position <= 1) {
-                    fallbackCandidateRowWidthLimit(
-                        candidates, availableWidth, dividerDrawable.intrinsicWidth,
-                    ) { measuredCandidateWidth(it, layoutMinWidth) }
-                } else Int.MAX_VALUE
+                val recoveryWidthLimit = candidateRowWidthLimit(position)
                 holder.itemView.updateLayoutParams<FlexboxLayoutManager.LayoutParams> {
                     maxWidth = if (holder.candidate.isFallback) {
                         minOf(recoveryWidthLimit, (availableWidth - dividerDrawable.intrinsicWidth).coerceAtLeast(1))

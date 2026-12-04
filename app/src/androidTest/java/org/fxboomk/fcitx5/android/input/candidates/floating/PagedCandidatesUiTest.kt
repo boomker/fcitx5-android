@@ -5,16 +5,19 @@
 package org.fxboomk.fcitx5.android.input.candidates.floating
 
 import android.util.TypedValue
+import android.util.Log
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.allViews
+import androidx.core.widget.doAfterTextChanged
 import androidx.test.platform.app.InstrumentationRegistry
 import org.fxboomk.fcitx5.android.core.CandidateWord
 import org.fxboomk.fcitx5.android.core.FcitxEvent.PagedCandidateEvent.Data
 import org.fxboomk.fcitx5.android.core.FcitxEvent.PagedCandidateEvent.LayoutHint
 import org.fxboomk.fcitx5.android.data.theme.ThemePreset
+import org.fxboomk.fcitx5.android.input.font.FontProviders
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -184,6 +187,67 @@ class PagedCandidatesUiTest {
         fixture.ui.update(unhintedPage, FloatingCandidatesOrientation.Automatic, 1)
         layout(fixture.ui)
         assertVerticalOrder(fixture.ui, 3, reversed = true)
+    }
+
+    @Test
+    fun automaticLayoutReusesMeasurementsAndRefreshesChangedContentAndFonts() = onMain {
+        val fixture = Fixture()
+        val data = page()
+        fixture.ui.update(data, FloatingCandidatesOrientation.Automatic, WIDTH)
+        val measurement = (PagedCandidatesUi::class.java.getDeclaredField("measurementCandidateUi\$delegate")
+            .apply { isAccessible = true }.get(fixture.ui) as Lazy<*>).value as LabeledCandidateItemUi
+        var textChanges = 0
+        measurement.root.allViews.filterIsInstance<TextView>().forEach { text ->
+            text.doAfterTextChanged { textChanges++ }
+        }
+        repeat(6) { index ->
+            fixture.ui.update(data.copy(candidates = data.candidates.copyOf()),
+                FloatingCandidatesOrientation.Automatic, if (index % 2 == 0) 1 else WIDTH,
+                activeIndexOverride = index % data.candidates.size)
+        }
+        assertEquals("Resize and active selection reuse measured page width", 0, textChanges)
+        layout(fixture.ui)
+        assertHorizontalOrder(fixture.ui, 3)
+
+        val changed = data.copy(candidates = data.candidates.map {
+            it.copy(comment = "new annotation", isPinyinAnnotationOnTop = true)
+        }.toTypedArray())
+        fixture.ui.update(changed, FloatingCandidatesOrientation.Automatic, 1)
+        assertTrue("Changed annotations must be measured", textChanges > 0)
+        val afterContentChange = textChanges
+        fixture.ui.update(changed.copy(hasNext = true), FloatingCandidatesOrientation.Automatic, 1)
+        assertTrue("Pagination changes must be measured", textChanges > afterContentChange)
+
+        val originalProvider = FontProviders.provider
+        try {
+            FontProviders.provider = originalProvider
+            val beforeFontChange = textChanges
+            fixture.ui.update(changed.copy(hasNext = true), FloatingCandidatesOrientation.Automatic, 1)
+            assertTrue("A new font generation must be measured", textChanges > beforeFontChange)
+            layout(fixture.ui)
+            assertVerticalOrder(fixture.ui, 3, reversed = false)
+        } finally {
+            FontProviders.provider = originalProvider
+        }
+    }
+
+    /** Includes the automatic orientation decision made before the existing render guard. */
+    @Test
+    fun repeatedAutomaticLayoutMeasurementWorkload() = onMain {
+        val fixture = Fixture()
+        val data = page().copy(hasNext = true)
+        repeat(20) { fixture.ui.update(data, FloatingCandidatesOrientation.Automatic, WIDTH) }
+        repeat(5) { round ->
+            val samples = LongArray(80) {
+                val started = System.nanoTime()
+                fixture.ui.update(data, FloatingCandidatesOrientation.Automatic, WIDTH)
+                System.nanoTime() - started
+            }.sorted()
+            Log.i("CandidatePerf", "CANDIDATE_FLOAT_PERF round=$round items=${data.candidates.size} " +
+                "medianNs=${samples[samples.size / 2]} p95Ns=${samples[samples.size * 95 / 100]}")
+        }
+        layout(fixture.ui)
+        assertEquals(data.candidates.size + 1, fixture.ui.root.childCount)
     }
 
     private class Fixture {

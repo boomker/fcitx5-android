@@ -108,6 +108,7 @@ class CandidatesView(
     private var viewportRevision = -1L
     private var viewportApplying = false
     private var viewportPolicyActive = false
+    private var candidateViewportSupported = false
 
     private fun ownsFloatingViewport(): Boolean = handleEvents &&
         (candidatesPrefs.mode.getValue() == FloatingCandidatesMode.Always || service.inputView?.handleEvents != true)
@@ -123,6 +124,11 @@ class CandidatesView(
 
     private fun requestFloatingViewport() {
         if (!ownsFloatingViewport() || viewportApplying || viewportJob?.isActive == true) return
+        // The native viewport policy is provided only by the Pinyin addon.
+        if (!candidateViewportSupported) {
+            viewportPolicyActive = false
+            return
+        }
         val version = ++viewportRequestVersion
         viewportJob = service.lifecycleScope.launch {
             var retry = false
@@ -289,7 +295,8 @@ class CandidatesView(
     )
 
     override fun onStartHandleFcitxEvent() {
-        val inputPanelData = fcitx.runImmediately { inputPanelCached }
+        val (inputPanelData, ime) = fcitx.runImmediately { inputPanelCached to inputMethodEntryCached }
+        candidateViewportSupported = ime.addon == "pinyin"
         handleFcitxEvent(FcitxEvent.InputPanelEvent(inputPanelData))
     }
 
@@ -299,6 +306,16 @@ class CandidatesView(
             return
         }
         when (it) {
+            is FcitxEvent.IMChangeEvent -> {
+                candidateViewportSupported = it.data.addon == "pinyin"
+                if (!candidateViewportSupported) {
+                    viewportPolicyActive = false
+                    viewportRevision = -1L
+                    viewportJob?.cancel()
+                } else {
+                    requestFloatingViewport()
+                }
+            }
             is FcitxEvent.InputPanelEvent -> {
                 inputPanel = it.data
                 updateUi()

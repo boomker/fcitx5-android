@@ -47,6 +47,12 @@ class PagedCandidatesUi(
     private var activeIndex = -1
     private var fontGeneration = -1L
 
+    private var measuredPage: FcitxEvent.PagedCandidateEvent.Data? = null
+    private var measuredPageFontGeneration = -1L
+    private var measuredPageDensityDpi = 0
+    private var measuredPageFontScale = 0f
+    private var measuredPageWidth = 0
+
     private var isVertical = false
     private var windowAboveCursor = false
 
@@ -214,6 +220,14 @@ class PagedCandidatesUi(
             return false
         }
 
+        val configuration = ctx.resources.configuration
+        val generation = FontProviders.fontGeneration
+        if (measuredPage == data && measuredPageFontGeneration == generation &&
+            measuredPageDensityDpi == configuration.densityDpi && measuredPageFontScale == configuration.fontScale
+        ) {
+            return measuredPageWidth > maxRowWidthPx
+        }
+
         val totalWidth = data.candidates.sumOf { candidate ->
             measurementCandidateUi.update(candidate, active = false)
             measurementCandidateUi.root.measure(
@@ -231,6 +245,12 @@ class PagedCandidatesUi(
         } else {
             0
         }
+
+        measuredPage = data
+        measuredPageFontGeneration = generation
+        measuredPageDensityDpi = configuration.densityDpi
+        measuredPageFontScale = configuration.fontScale
+        measuredPageWidth = totalWidth
 
         // Keep automatic mode visually regular: only use horizontal when the
         // whole row fits without wrapping, otherwise fall back to one-item-per-line.

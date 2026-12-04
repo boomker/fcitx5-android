@@ -85,6 +85,208 @@ class CandidateExpansionUiTest {
     private val context = instrumentation.targetContext
 
     @Test
+    fun candidateMeasurementsTrackAnnotationsMinimumWidthInlineModeAndFontChanges() {
+        val originalProvider = FontProviders.provider
+        val fonts = object : FontProviderApi by originalProvider {
+            override fun clearCache() = Unit
+            override val fontSizeMap = originalProvider.fontSizeMap.toMutableMap().apply {
+                put("cand_font_size", 20f)
+            }
+        }
+        try {
+            onMain { FontProviders.provider = fonts }
+            withEditor { session ->
+                session.type("ni")
+                val component = InputView::class.java.getDeclaredField("horizontalCandidate").apply {
+                    isAccessible = true
+                }.get(session.inputView) as HorizontalCandidateComponent
+                val measure = HorizontalCandidateComponent::class.java.getDeclaredMethod(
+                    "measuredCandidateWidth", CandidateWord::class.java, Int::class.javaPrimitiveType,
+                ).apply { isAccessible = true }
+                onMain {
+                    fun width(word: CandidateWord, minimum: Int = 0): Int =
+                        measure.invoke(component, word, minimum) as Int
+                    val word = CandidateWord("", "候选宽度缓存验证", "")
+                    val plain = width(word)
+                    repeat(8) { assertEquals(plain, width(word.copy())) }
+                    assertTrue(width(word, plain + 100) >= plain + 100)
+                    assertEquals(plain, width(word))
+
+                    val annotated = word.copy(comment = "hou xuan kuan du huan cun yan zheng")
+                    assertTrue("Right annotations contribute to width", width(annotated) > plain)
+                    val top = annotated.copy(isPinyinAnnotationOnTop = true)
+                    val topWidth = width(top)
+                    assertEquals(topWidth, width(top.copy()))
+                    assertEquals(plain, width(annotated.copy(displayComment = "")))
+
+                    component.setInlineMode(true)
+                    assertTrue("Inline text uses its smaller configured scale", width(word) < plain)
+                    component.setInlineMode(false)
+                    assertEquals(plain, width(word))
+
+                    FontProviders.provider = object : FontProviderApi by originalProvider {
+                        override fun clearCache() = Unit
+                        override val fontSizeMap = originalProvider.fontSizeMap.toMutableMap().apply {
+                            put("cand_font_size", 60f)
+                        }
+                    }
+                    assertTrue("A font change invalidates measured widths", width(word) > plain)
+                    FontProviders.provider = fonts
+                    assertEquals(plain, width(word))
+                }
+            }
+        } finally {
+            onMain { FontProviders.provider = originalProvider }
+        }
+    }
+
+    @Test
+    fun rimeSkipsViewportProbesAndKeepsHorizontalAndFloatingSelection() = withEditor { session ->
+        val rime = session.connection.runImmediately { availableIme().firstOrNull { it.addon == "rime" } }
+        org.junit.Assume.assumeNotNull(rime)
+        val mode = AppPrefs.getInstance().candidates.mode
+        val preferences = mode.sharedPreferences
+        val originalPresent = preferences.contains(mode.key)
+        val originalRawValue = preferences.getString(mode.key, null)
+        fun component(): HorizontalCandidateComponent =
+            InputView::class.java.getDeclaredField("horizontalCandidate").apply { isAccessible = true }
+                .get(requireNotNull(runningService()?.inputView)) as HorizontalCandidateComponent
+        fun currentRow(): RecyclerView = requireNotNull(runningService()?.inputView).allViews
+            .filterIsInstance<RecyclerView>().first { it.adapter is HorizontalCandidateViewAdapter }
+        fun assertSkipped(target: Any, request: String, version: String) {
+            val type = target.javaClass
+            val supported = type.getDeclaredField("candidateViewportSupported").apply { isAccessible = true }
+            assertFalse(supported.getBoolean(target))
+            val counter = type.getDeclaredField(version).apply { isAccessible = true }
+            val probe = if (target is HorizontalCandidateComponent) {
+                type.getDeclaredMethod(request, Boolean::class.javaPrimitiveType)
+            } else {
+                type.getDeclaredMethod(request)
+            }.apply { isAccessible = true }
+            val before = counter.getLong(target)
+            repeat(8) {
+                if (target is HorizontalCandidateComponent) probe.invoke(target, true) else probe.invoke(target)
+            }
+            assertEquals("Rime must not enqueue viewport probes", before, counter.getLong(target))
+            Log.i("CandidatePerf", "CANDIDATE_VIEWPORT_RIME ${type.simpleName} before=$before after=${counter.getLong(target)}")
+        }
+        try {
+            session.connection.runImmediately {
+                val enabled = enabledIme().map { it.uniqueName }
+                setEnabledIme((enabled + requireNotNull(rime).uniqueName).distinct().toTypedArray())
+                activateIme(rime.uniqueName)
+            }
+            await("Rime activation") { session.connection.runImmediately { inputMethodEntryCached.addon } == "rime" }
+            for (floatingMode in listOf(false, true)) {
+                onMain { mode.setValue(if (floatingMode) FloatingCandidatesMode.Always else FloatingCandidatesMode.InputDevice) }
+                instrumentation.waitForIdleSync()
+                session.connection.runImmediately { reset() }
+                instrumentation.waitForIdleSync()
+                onMain { session.editor.setText(""); session.editor.setSelection(0) }
+                instrumentation.waitForIdleSync()
+                session.connection.runImmediately { reset() }
+                instrumentation.waitForIdleSync()
+                await("cleared Rime editor/native preedit") {
+                    session.editor.text.isEmpty() && session.connection.runImmediately {
+                        inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
+                    }
+                }
+                session.connection.runImmediately {
+                    "ni".forEach {
+                        sendKey(it.toString(), states = KeyStates.Virtual.states)
+                        Log.i("CandidatePerf", "RIME_KEY key=$it ime=${inputMethodEntryCached.uniqueName} " +
+                            "preedit=${inputPanelCached.preedit} candidates=${getCandidates(0, 3).map { it.text }}")
+                    }
+                }
+                await("Rime candidates in ${if (floatingMode) "floating" else "horizontal"} mode", diagnostics = {
+                    val native = session.connection.runImmediately {
+                        "ime=${inputMethodEntryCached.uniqueName}, preedit=${inputPanelCached.preedit}, " +
+                            "client=${clientPreeditCached}, candidates=${getCandidates(0, 3).map { it.text }}, " +
+                            "actions=${statusArea().map { it.toString() }}"
+                    }
+                    val row = currentRow()
+                    val floating = session.floatingView()
+                    "$native; row shown=${row.isShown}, size=${row.width}x${row.height}, children=${row.childCount}; " +
+                        "floating shown=${floating.isShown}, handles=${floating.handleEvents}, " +
+                        "page=${session.floatingPage(floating).candidates.map { it.text }}; editor=${session.editor.text}; " +
+                        "input shown=${runningService()?.isInputViewShown}, view=${runningService()?.inputView?.isShown}"
+                }) {
+                    if (floatingMode) {
+                        val floating = session.floatingView()
+                        floating.handleEvents && floating.isShown && session.floatingPage(floating).candidates.isNotEmpty()
+                    } else {
+                        val row = currentRow()
+                        row.isShown && row.childCount > 0 && row.getChildViewHolder(row.getChildAt(0)) is CandidateViewHolder
+                    }
+                }
+                instrumentation.waitForIdleSync()
+                lateinit var choice: View
+                lateinit var expected: String
+                onMain {
+                    if (floatingMode) {
+                        val floating = session.floatingView()
+                        assertSkipped(floating, "requestFloatingViewport", "viewportRequestVersion")
+                        expected = session.floatingPage(floating).candidates.first().text
+                        choice = session.floatingUi(floating).root.getChildAt(0)
+                    } else {
+                        assertSkipped(component(), "requestCandidateViewportProbe", "viewportProbeVersion")
+                        val row = currentRow()
+                        val holder = row.getChildViewHolder(row.getChildAt(0)) as CandidateViewHolder
+                        expected = holder.candidate.text
+                        choice = holder.itemView
+                    }
+                }
+                session.expectCommit(expected, choice)
+            }
+            session.connection.runImmediately { activateIme("pinyin") }
+            await("Pinyin viewport support after switching back") {
+                val field = HorizontalCandidateComponent::class.java.getDeclaredField("candidateViewportSupported")
+                    .apply { isAccessible = true }
+                session.connection.runImmediately { inputMethodEntryCached.addon } == "pinyin" && field.getBoolean(component())
+            }
+        } finally {
+            onMain {
+                preferences.edit().apply {
+                    if (originalPresent) putString(mode.key, originalRawValue) else remove(mode.key)
+                }.apply()
+            }
+        }
+    }
+
+    /** The same reflection-only workload can also run against the unmodified APK. */
+    @Test
+    fun repeatedCandidateWidthMeasurementWorkload() = withEditor { session ->
+        session.type("ni")
+        val component = InputView::class.java.getDeclaredField("horizontalCandidate").apply {
+            isAccessible = true
+        }.get(session.inputView) as HorizontalCandidateComponent
+        val measure = HorizontalCandidateComponent::class.java.getDeclaredMethod(
+            "measuredCandidateWidth", CandidateWord::class.java, Int::class.javaPrimitiveType,
+        ).apply { isAccessible = true }
+        val words = arrayOf(
+            CandidateWord("", "你", ""), CandidateWord("", "输入法候选", ""),
+            CandidateWord("", "你好", "ni hao"), CandidateWord("", "候选", "hou xuan"),
+            CandidateWord("", "你好", "ni hao", isPinyinAnnotationOnTop = true),
+            CandidateWord("", "候选", "hou xuan", isPinyinAnnotationOnTop = true),
+        )
+        onMain {
+            val expected = words.map { measure.invoke(component, it, 0) as Int }
+            repeat(20) { words.forEach { measure.invoke(component, it, 0) } }
+            repeat(5) { round ->
+                val samples = LongArray(80) {
+                    val started = System.nanoTime()
+                    words.forEach { measure.invoke(component, it, 0) }
+                    System.nanoTime() - started
+                }.sorted()
+                assertEquals(expected, words.map { measure.invoke(component, it, 0) as Int })
+                Log.i("CandidatePerf", "CANDIDATE_WIDTH_PERF round=$round items=${words.size} " +
+                    "medianNs=${samples[samples.size / 2]} p95Ns=${samples[samples.size * 95 / 100]} " +
+                    "widths=$expected")
+            }
+        }
+    }
+
+    @Test
     fun candidateHeightUpdatesReuseUnchangedFontMetricsDuringTyping() {
         val prefs = AppPrefs.getInstance()
         val dynamicHeight = prefs.keyboard.toolbarDynamicHeight
@@ -277,7 +479,9 @@ class CandidateExpansionUiTest {
                     await("empty actual candidate bar", diagnostics = { session.rowDiagnostics() }) {
                         adapter.candidates.isEmpty() && session.connection.runImmediately {
                             inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
-                        } && bar.view.isShown && bar.view.height > 0 && !bar.view.isLayoutRequested
+                        } && bar.view.isShown && bar.view.height > 0 && !bar.view.isLayoutRequested &&
+                            idleUi.root.isShown && idleUi.currentState == IdleUi.State.Toolbar &&
+                            !idleUi.root.isLayoutRequested
                     }
                 }
                 session.connection.runImmediately { reset() }
@@ -582,7 +786,7 @@ class CandidateExpansionUiTest {
             assertEquals(alternative.candidate.textWithComment(), alternative.ui.text.text.toString())
         }
         session.capture("emoji-expansion-natural-ui.png")
-        session.expectCommit("❎", alternative.itemView)
+        session.expectCommit("❎", session.expandedHolder(expanded, "❎").itemView)
     }
 
     @Test
