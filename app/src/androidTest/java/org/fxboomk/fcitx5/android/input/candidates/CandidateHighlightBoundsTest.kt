@@ -32,24 +32,38 @@ class CandidateHighlightBoundsTest {
         val adapter = HorizontalCandidateViewAdapter(theme)
         val holder = adapter.onCreateViewHolder(FrameLayout(context), 0)
         val word = CandidateWord("", "候选词", "", false)
-        var expectedHeight = 0
+        val inactiveTypeface = holder.ui.text.typeface
+        var expectedActiveHeight = 0
+        var expectedPressedHeight = 0
         for (height in listOf(64, 112, 40)) {
             adapter.updateCandidates(arrayOf(word), 1, 0)
             adapter.onBindViewHolder(holder, 0)
             layout(holder.ui, height)
             val active = paintedHighlight(holder.ui)
+            assertTrue("Selected candidates must use bold body text", holder.ui.text.typeface.isBold)
             assertFalse("A body-sized highlight must not mark the whole candidate as opaque",
                 holder.ui.root.isOpaque)
-            assertEqualGaps(holder.ui, active)
-            if (height == 64) expectedHeight = active.height()
+            val activeGaps = assertEqualGaps(holder.ui, active)
+            if (height == 64) expectedActiveHeight = active.height()
             if (height == 112) assertEquals("Highlight height must depend on the word, not the toolbar",
-                expectedHeight, active.height())
+                expectedActiveHeight, active.height())
 
             holder.ui.setActive(false)
+            assertEquals("Clearing selection must restore the configured typeface",
+                inactiveTypeface, holder.ui.text.typeface)
             holder.ui.root.isPressed = true
+            layout(holder.ui, height)
             val pressed = paintedHighlight(holder.ui)
-            assertEquals("Pressed and selected highlights must use the same geometry", active, pressed)
-            assertEqualGaps(holder.ui, pressed)
+            val pressedGaps = assertEqualGaps(holder.ui, pressed)
+            // Selected text is bold; compare padding around each actual glyph box,
+            // rather than requiring different typefaces to paint identical bounds.
+            activeGaps.zip(pressedGaps).forEach { (activeGap, pressedGap) ->
+                assertEquals("Pressed and selected highlights must use the same glyph padding",
+                    activeGap, pressedGap, 2f)
+            }
+            if (height == 64) expectedPressedHeight = pressed.height()
+            if (height == 112) assertEquals("Pressed highlight height must not grow with the toolbar",
+                expectedPressedHeight, pressed.height())
             holder.ui.root.isPressed = false
             assertTrue("An unselected candidate must not retain its background",
                 paintedHighlight(holder.ui).isEmpty)
@@ -154,7 +168,7 @@ class CandidateHighlightBoundsTest {
         return bounds
     }
 
-    private fun assertEqualGaps(ui: CandidateItemUi, highlight: Rect) {
+    private fun assertEqualGaps(ui: CandidateItemUi, highlight: Rect): List<Float> {
         assertFalse("The candidate must have a painted highlight", highlight.isEmpty)
         val ink = glyphBounds(ui, ui.text)
         val gaps = listOf(ink.left - highlight.left, highlight.right - ink.right,
@@ -164,6 +178,7 @@ class CandidateHighlightBoundsTest {
             gaps.max() - gaps.min() <= 2f)
         assertTrue("The highlight must leave the candidate's outer spacing clear",
             highlight.left > ui.root.paddingLeft)
+        return gaps
     }
 
     private fun paintedHighlight(ui: CandidateItemUi): Rect {

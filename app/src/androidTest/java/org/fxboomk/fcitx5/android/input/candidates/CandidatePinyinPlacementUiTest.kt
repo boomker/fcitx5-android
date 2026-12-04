@@ -695,7 +695,7 @@ class CandidatePinyinPlacementUiTest {
     }
 
     @Test
-    fun horizontalMixedRowsRetainOneBodySizeAndBaselineAtEveryFontScale() = onMain {
+    fun horizontalMixedRowsKeepBodySizeAndExpectedBaselinesAtEveryFontScale() = onMain {
         for (fontScale in listOf(1f, 2f)) {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val candidates = mixedCandidates()
@@ -711,16 +711,37 @@ class CandidatePinyinPlacementUiTest {
             }
             val configuredSize = holders.first().ui.text.textSize
             val rowHeight = holders.maxOf { naturalHeight(it.itemView, widthDp = 130) }.coerceAtLeast(dp(40))
-            layoutPixels(row, width = dp(130 * holders.size), height = rowHeight)
+            val annotated = holders.filter { it.candidate.topPinyinAnnotation != null }
+            val plain = holders.filter { it.candidate.topPinyinAnnotation == null }
+            val annotationReserve = annotated.maxOf {
+                ceil(it.ui.pinyinText.measuredHeight + context.resources.displayMetrics.density).toInt()
+            }
+            for (height in listOf(rowHeight, rowHeight + 2 * annotationReserve)) {
+                layoutPixels(row, width = dp(130 * holders.size), height = height)
 
-            assertBodiesMatch(row, holders.map { it.ui.text }, configuredSize)
-            holders.forEach { holder ->
-                assertGlyphsInside(row, holder.ui.text)
-                assertGlyphsInside(holder.ui.root, holder.ui.text)
-                if (holder.candidate.topPinyinAnnotation != null) {
-                    assertPinyinAboveMain(row, holder.ui.pinyinText, holder.ui.text)
-                    assertGlyphsInside(row, holder.ui.pinyinText)
-                    assertGlyphsInside(holder.ui.root, holder.ui.pinyinText)
+                assertBodiesMatch(row, annotated.map { it.ui.text }, configuredSize)
+                assertBodiesMatch(row, plain.map { it.ui.text }, configuredSize)
+                if (height == rowHeight) {
+                    // Only bottom clearance is removed: annotated bodies keep their
+                    // taller text box while plain bodies remain centered in the row.
+                    val annotatedBody = annotated.first().ui.text
+                    val plainBody = plain.first().ui.text
+                    val expectedShift = (annotatedBody.height - plainBody.height) / 2f
+                    assertTrue("Trimming bottom clearance must not raise the annotated body", expectedShift >= 0f)
+                    assertEquals("The baseline shift must only reflect the retained body box",
+                        expectedShift,
+                        (baselineWithin(row, annotatedBody) - baselineWithin(row, plainBody)).toFloat(), 1f)
+                } else {
+                    assertBodiesMatch(row, holders.map { it.ui.text }, configuredSize)
+                }
+                holders.forEach { holder ->
+                    assertGlyphsInside(row, holder.ui.text)
+                    assertGlyphsInside(holder.ui.root, holder.ui.text)
+                    if (holder.candidate.topPinyinAnnotation != null) {
+                        assertPinyinAboveMain(row, holder.ui.pinyinText, holder.ui.text)
+                        assertGlyphsInside(row, holder.ui.pinyinText)
+                        assertGlyphsInside(holder.ui.root, holder.ui.pinyinText)
+                    }
                 }
             }
         }
