@@ -8,7 +8,6 @@ import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
-import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -39,6 +38,7 @@ import org.fxboomk.fcitx5.android.input.config.UserConfigFiles
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import java.io.File
 import java.io.IOException
+import timber.log.Timber
 
 class RimeDataDirectoryFragment : Fragment() {
 
@@ -430,7 +430,7 @@ class RimeDataDirectoryFragment : Fragment() {
 
     private fun showError(error: Throwable, refresh: Boolean = true) {
         if (!isAdded) return
-        Log.e(TAG, "Rime data directory operation failed", error)
+        Timber.tag(TAG).e(error, "Rime data directory operation failed")
         Toast.makeText(
             requireContext(),
             getString(R.string.rime_data_directory_operation_failed),
