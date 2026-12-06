@@ -708,7 +708,6 @@
     <string name="notification_permission_title">알림 권한 없음</string>
     <string name="num_items_deleted">%1$d개 항목 삭제됨</string>
     <string name="open_input_method_settings">입력기 설정 열기</string>
-    <string name="open_rime_user_data_dir">앱 데이터 디렉터리를 엽니다. RIME 사용자 데이터 디렉터리는 "data/rime"에 있습니다.</string>
     <string name="path_conflict">경로 "%1$s"는 이미 %2$s에서 사용 중입니다</string>
     <string name="please_wait">잠시만 기다려 주세요…</string>
     <string name="plugin_needs_reload">플러그인 변경이 감지되었습니다. 눌러서 다시 로드하세요</string>

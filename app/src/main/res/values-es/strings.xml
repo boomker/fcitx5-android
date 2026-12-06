@@ -716,7 +716,6 @@
     <string name="notification_permission_title">Sin permiso de notificaciones</string>
     <string name="num_items_deleted">%1$d elemento(s) eliminado(s)</string>
     <string name="open_input_method_settings">Abrir ajustes del metodo de entrada</string>
-    <string name="open_rime_user_data_dir">Se abrira el directorio de datos de la aplicacion. El directorio de datos de usuario de RIME se encuentra en "data/rime".</string>
     <string name="path_conflict">La ruta "%1$s" ya pertenece a %2$s</string>
     <string name="pinyin_dict">Diccionarios Pinyin</string>
     <string name="please_wait">Espere por favor…</string>

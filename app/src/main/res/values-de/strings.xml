@@ -746,7 +746,6 @@
     <string name="no_plugins">Keine Plugins verfügbar</string>
     <string name="notification_permission_message">Es gibt keine Berechtigung für Benachrichtigungen; bei zeitaufwändigen Vorgängen können wir Sie nach Abschluss nicht benachrichtigen.</string>
     <string name="open_input_method_settings">Eingabemethodeneinstellungen öffnen</string>
-    <string name="open_rime_user_data_dir">Das App-Datenverzeichnis wird geöffnet. Das RIME-Benutzerdatenverzeichnis befindet sich unter "data/rime".</string>
     <string name="path_conflict">Pfad "%1$s" wird bereits von %2$s verwendet</string>
     <string name="please_wait">Bitte warten…</string>
     <string name="plugin_needs_reload">Plugin-Änderungen erkannt, zum Neuladen tippen</string>

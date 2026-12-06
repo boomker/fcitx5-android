@@ -826,7 +826,6 @@
     <string name="move_cursor_to_start">カーソルを先頭に移動</string>
     <string name="move_cursor_up">カーソルを上に移動</string>
     <string name="open_input_method_settings">输入法設定を開く</string>
-    <string name="open_rime_user_data_dir">アプリのデータディレクトリを開きます。RIME ユーザーデータディレクトリは「data/rime」にあります。</string>
     <string name="please_wait">しばらくお待ちください…</string>
     <string name="text_keyboard_layout_compose_override_not_configured">変換中はデフォルトのキー動作を使用</string>
     <string name="text_keyboard_layout_compose_override_configured">変換中のキー動作が設定されています</string>
