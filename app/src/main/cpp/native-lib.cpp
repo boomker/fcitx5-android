@@ -797,6 +797,7 @@ JNIEXPORT void JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
         JNIEnv *env, jclass clazz,
         jstring locale,
+        jstring flagRegion,
         jstring appData,
         jstring appLib,
         jstring extData,
@@ -813,6 +814,7 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
     FCITX_INFO() << "Starting...";
 
     auto locale_ = CString(env, locale);
+    auto flagRegion_ = CString(env, flagRegion);
     auto appData_ = CString(env, appData);
     auto appLib_ = CString(env, appLib);
     auto extData_ = CString(env, extData);
@@ -848,6 +850,7 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
     setenv("LANGUAGE", locale_, 1);
     // for fcitx i18nstring loading translations in .conf files
     setenv("FCITX_LOCALE", locale_, 1);
+    setenv("FCITX_FLAG_REGION", flagRegion_, 1);
     setenv("HOME", extData_, 1);
     // system StandardPath::Type::Data
     setenv("XDG_DATA_DIRS", usr_share.c_str(), 1);
@@ -1048,6 +1051,13 @@ JNIEXPORT void JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_exitFcitx(JNIEnv *env, jclass clazz) {
     RETURN_IF_NOT_RUNNING
     Fcitx::Instance().exit();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_setRecentFlagRegion(
+        JNIEnv *env, jclass clazz, jstring region) {
+    setenv("FCITX_RECENT_FLAG_REGION", CString(env, region), 1);
 }
 
 extern "C"

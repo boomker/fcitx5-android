@@ -80,6 +80,7 @@ import org.fxboomk.fcitx5.android.core.SubtypeManager
 import org.fxboomk.fcitx5.android.core.TextFormatFlag
 import org.fxboomk.fcitx5.android.daemon.FcitxConnection
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.data.CountryFlagHistory
 import org.fxboomk.fcitx5.android.data.InputFeedbacks
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.calculator.CalculatorExpression
@@ -1581,6 +1582,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             ChineseEnglishSpacing.PaddedCommit(text, cursor)
         }
         commitText(commit.text, commit.cursor)
+        CountryFlagHistory.shared.remember(text)
     }
 
     /**

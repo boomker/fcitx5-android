@@ -34,6 +34,7 @@ import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginCatalog
 import org.fxboomk.fcitx5.android.ui.main.LogActivity
 import org.fxboomk.fcitx5.android.utils.AppUtil
 import org.fxboomk.fcitx5.android.utils.AppLanguage
+import org.fxboomk.fcitx5.android.utils.FlagEmoji
 import org.fxboomk.fcitx5.android.utils.Locales
 import org.fxboomk.fcitx5.android.utils.setupForest
 import org.fxboomk.fcitx5.android.utils.startActivity
@@ -50,6 +51,8 @@ class FcitxApplication : Application() {
 
     @Volatile
     private var fcitxLocale: String? = null
+
+    private var fcitxFlagRegion: String? = null
 
     val appLocaleContext: Context
         get() = localizedApplicationContext ?: applicationContext
@@ -73,8 +76,13 @@ class FcitxApplication : Application() {
         Locales.onLocaleChange(AppLanguage.configurationFor(this, configuration))
         val newLocale = Locales.fcitxLocale
         val previousLocale = fcitxLocale
+        val newFlagRegion = FlagEmoji.regionForLanguageTag(AppLanguage.currentLocaleTag(this))
+        val previousFlagRegion = fcitxFlagRegion
         fcitxLocale = newLocale
-        if (previousLocale != null && previousLocale != newLocale) {
+        fcitxFlagRegion = newFlagRegion
+        if (previousLocale != null &&
+            (previousLocale != newLocale || previousFlagRegion != newFlagRegion)
+        ) {
             coroutineScope.launch(Dispatchers.IO) {
                 val ready = FcitxDaemon.isRunning()
                 if (ready) FcitxDaemon.restartFcitx()

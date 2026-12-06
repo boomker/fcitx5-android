@@ -5,6 +5,7 @@
 package org.fxboomk.fcitx5.android.core
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import android.os.Message
@@ -19,6 +20,7 @@ import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.common.PluginMessage
 import org.fxboomk.fcitx5.android.core.data.DataManager
+import org.fxboomk.fcitx5.android.data.CountryFlagHistory
 import org.fxboomk.fcitx5.android.data.clipboard.ClipboardManager
 import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
@@ -26,6 +28,8 @@ import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.data.pinyin.ShuangpinSchemeMigration
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayout
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayouts
+import org.fxboomk.fcitx5.android.utils.AppLanguage
+import org.fxboomk.fcitx5.android.utils.FlagEmoji
 import org.fxboomk.fcitx5.android.utils.ImmutableGraph
 import org.fxboomk.fcitx5.android.utils.Locales
 import org.fxboomk.fcitx5.android.utils.appContext
@@ -382,12 +386,16 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         @JvmStatic
         external fun startupFcitx(
             locale: String,
+            flagRegion: String,
             appData: String,
             appLib: String,
             extData: String,
             extCache: String,
             extDomains: Array<String>
         )
+
+        @JvmStatic
+        external fun setRecentFlagRegion(region: String)
 
         @JvmStatic
         external fun getFcitxTranslation(domain: String, str: String): String
@@ -650,8 +658,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             """.trimIndent()
             )
             with(FcitxApplication.getInstance().directBootAwareContext) {
+                setRecentFlagRegion(CountryFlagHistory.shared.recentRegion)
                 startupFcitx(
                     locale,
+                    FlagEmoji.regionForLanguageTag(AppLanguage.currentLocaleTag(this)),
                     dataDir,
                     nativeLibDir.toString(),
                     (getExternalFilesDir(null) ?: filesDir).absolutePath,
@@ -698,6 +708,14 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                     }
                 }
             )
+        }
+    }
+
+    private val onCountryFlagSelected = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == CountryFlagHistory.PREFERENCE_KEY) {
+            lifecycle.launchWhenReady {
+                withFcitxContext { setRecentFlagRegion(CountryFlagHistory.shared.recentRegion) }
+            }
         }
     }
 
@@ -785,6 +803,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         registerFcitxEventHandler(::handleFcitxEvent)
         lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_START)
         ClipboardManager.addOnUpdateListener(onClipboardUpdate)
+        CountryFlagHistory.shared.preferences.registerOnSharedPreferenceChangeListener(onCountryFlagSelected)
         DataManager.addOnNextSyncedCallback {
             FcitxPluginServices.connectAll()
         }
@@ -800,6 +819,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_STOP)
         Timber.i("Fcitx stop()")
         ClipboardManager.removeOnUpdateListener(onClipboardUpdate)
+        CountryFlagHistory.shared.preferences.unregisterOnSharedPreferenceChangeListener(onCountryFlagSelected)
         FcitxPluginServices.disconnectAll()
         dispatcher.stop().let {
             if (it.isNotEmpty())

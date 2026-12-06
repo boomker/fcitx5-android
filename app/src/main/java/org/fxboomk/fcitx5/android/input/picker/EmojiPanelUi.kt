@@ -38,6 +38,7 @@ import org.fxboomk.fcitx5.android.core.InputMethodEntry
 import org.fxboomk.fcitx5.android.core.KeyState
 import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.KeyStates
+import org.fxboomk.fcitx5.android.data.CountryFlagHistory
 import org.fxboomk.fcitx5.android.data.RecentlyUsed
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.input.AutoScaleTextView
@@ -59,6 +60,8 @@ import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.shouldComposeForKeyboardOverride
 import org.fxboomk.fcitx5.android.input.popup.PopupAction
 import org.fxboomk.fcitx5.android.input.popup.PopupActionListener
+import org.fxboomk.fcitx5.android.utils.AppLanguage
+import org.fxboomk.fcitx5.android.utils.FlagEmoji
 import splitties.dimensions.dp
 import timber.log.Timber
 import kotlin.math.min
@@ -115,10 +118,12 @@ internal fun searchEmojiCatalog(
     groups: List<SymbolGroup>,
     query: String,
     keywords: Map<String, List<String>>,
-    annotations: Map<String, List<String>> = emptyMap()
+    annotations: Map<String, List<String>> = emptyMap(),
+    flagRegion: String? = null,
+    recentFlagRegion: String? = null
 ): List<String> {
     fun matches(text: String) = text.contains(query, ignoreCase = true)
-    return buildSet {
+    val results = buildSet {
         for (group in groups) {
             val matchesGroup = group.names.any(::matches)
             for (symbol in group.symbols) {
@@ -131,7 +136,22 @@ internal fun searchEmojiCatalog(
             }
         }
     }.toList()
+    if (flagRegion == null || !isGenericFlagQuery(query)) return results
+    // Respect imported catalogs and glyph filtering when adding preferred flags.
+    val available = groups.flatMap { it.symbols }.toSet()
+    val preferred = listOfNotNull(
+        FlagEmoji.countryFlag(recentFlagRegion.orEmpty()),
+        FlagEmoji.NEUTRAL,
+        FlagEmoji.countryFlag(flagRegion)
+    )
+        .filter { it in available }
+    return (preferred + results).distinct()
 }
+
+private fun isGenericFlagQuery(query: String): Boolean = query.lowercase() in setOf(
+    "旗", "旗子", "旗帜", "旗幟", "flag", "flags", "flagge", "flaggen",
+    "bandera", "banderas", "フラッグ", "깃발", "флаг", "флаги"
+)
 
 internal fun emojiSubgroupIcon(
     catalogType: SymbolCatalogType,
@@ -781,7 +801,13 @@ class EmojiPanelUi(
             }
         } else {
             // The first group is history, which can contain entries from another catalog.
-            searchEmojiCatalog(groups.drop(1), query, catalog.keywords, emojiSearchTerms)
+            searchEmojiCatalog(
+                groups.drop(1), query, catalog.keywords, emojiSearchTerms,
+                flagRegion = if (catalogType == SymbolCatalogType.Emoji) {
+                    FlagEmoji.regionForLanguageTag(AppLanguage.currentLocaleTag(ctx))
+                } else null,
+                recentFlagRegion = CountryFlagHistory.shared.recentRegion
+            )
                 .map { EmojiGridItem.Symbol(it) }
         }
         gridRecycler.scrollToPosition(0)
@@ -804,6 +830,9 @@ class EmojiPanelUi(
     private fun commit(raw: String) {
         val text = policy.transform(raw)
         keyActionListener.onKeyAction(KeyAction.CommitAction(text), KeyActionListener.Source.Keyboard)
+        if (catalogType == SymbolCatalogType.Emoji) {
+            CountryFlagHistory.shared.remember(text)
+        }
         recentlyUsed.insert(text)
         refresh()
     }
