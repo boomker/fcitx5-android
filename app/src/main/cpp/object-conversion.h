@@ -199,7 +199,8 @@ jobject candidateEntityToObject(JNIEnv *env, const CandidateEntity &c) {
                               c.symbolCount,
                               c.isAbbreviation,
                               c.isBestAbbreviation,
-                              c.isPinyinAnnotationOnTop
+                              c.isPinyinAnnotationOnTop,
+                              c.isPreferredFallback
     );
     return obj;
 }

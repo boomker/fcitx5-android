@@ -126,7 +126,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun compactInputIsExcludedAndRecoveryStillUsesItsSecondSlot() = withIsolatedLearning { scene ->
+    fun compactInputIsExcludedAndRecoveryKeepsItsNativeIdentity() = withIsolatedLearning { scene ->
         scene.api {
             setCompact(true)
             for (chr in "wum") {
@@ -148,11 +148,197 @@ class ShuangpinAbbreviationRankingTest {
         }
         val candidates = scene.candidates("fqyi")
         val recovery = candidates.withIndex().single { it.value.isFallback }
-        assertEquals("Recovery no longer occupies the second native slot", 1, recovery.index)
+        assertEquals("Recovery lost its score-ranked native identity", recovery.index, recovery.value.nativeIndex)
+        assertFalse("The primary recovery was marked deferred", recovery.value.isDeferredFallback)
         assertEquals("非遗", recovery.value.text)
         assertFalse("A recovered two-syllable word was marked as four initials", recovery.value.isAbbreviation)
         assertTrue("The bridge marked multiple best abbreviations", candidates.count { it.isBestAbbreviation } <= 1)
         scene.choose("非遗")
+    }
+
+    @Test
+    fun correctionUsesSecondSlotOnlyWhenFourCandidatesFitTheRealRow() = withIsolatedLearning { scene ->
+        val cases = (1..4).map { slots ->
+            Triple(slots, 300, HorizontalCandidateMode.AutoFillWidth)
+        } + Triple(6, 90, HorizontalCandidateMode.NeverFillWidth)
+        for ((limit, width, style) in cases) {
+            withEditor(scene, rowWidthDp = width, fontSizeSp = 16f,
+                candidateStyle = style, maxSpanCount = limit) { ui ->
+                scene.api {
+                    setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                        getOrCreate("Fuzzy").getOrCreate("Correction").value = "QWERTY"
+                        getOrCreate("PartialSpLength").value = "0"
+                        getOrCreate("PinyinAnnotation").value = "Do not show"
+                    })
+                }
+                ui.type("fm")
+                val native = scene.api { allCandidates() }
+                val primary = native.single { it.isFallback }
+                val eligible = native.filterNot { it.isDeferredFallback }
+                assertTrue("The real fm fixture requires four eligible candidates", eligible.size >= 4)
+                assertFalse("An abbreviation guarantee would obscure native correction ordering",
+                    eligible.any { it.isBestAbbreviation })
+                val wide = limit == 4
+                ui.awaitRow("fully visible correction row: limit=$limit width=$width style=$style") {
+                    val visible = ui.visibleHolders()
+                    val adapter = ui.row.adapter as HorizontalCandidateViewAdapter
+                    visible.isNotEmpty() && visible.size == adapter.itemCount &&
+                        if (limit <= 4) visible.size == limit else visible.size in 1..3
+                }
+                onMain {
+                    val visible = ui.visibleHolders()
+                    val actual = visible.map { it.candidate.nativeIndex }
+                    assertEquals("The row duplicated a selectable native identity", actual.size, actual.distinct().size)
+                    assertTrue("A fully visible item lost its selection identity",
+                        visible.all { it.idx == it.candidate.nativeIndex && it.idx >= 0 })
+                    if (wide) {
+                        assertEquals("Four visible candidates must reserve the primary correction second",
+                            primary.nativeIndex, actual[1])
+                    } else {
+                        assertEquals("A row with fewer than four visible items must retain native score order",
+                            eligible.take(actual.size).map { it.nativeIndex }, actual)
+                    }
+                    val metrics = "correction capacity=$limit width=${ui.row.width}; " +
+                        "visible=${visible.map { it.idx to it.text }}; native=${eligible.take(6).map { it.nativeIndex to it.text }}"
+                    Log.i("ShuangpinAbbreviationTest", metrics)
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                        putString("stream", "\n$metrics\n")
+                    })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aLongerAbbreviationHeadDoesNotTriggerLengthCorrectionPriority() {
+        val scheme = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("shuangpin/swan.json").bufferedReader().use { reader ->
+                Json.decodeFromString<CustomShuangpinScheme>(reader.readText())
+            }
+        withIsolatedLearning(customScheme = scheme) { scene ->
+            for (limit in listOf(1, 2, 4, 6)) {
+                withEditor(scene, rowWidthDp = 300, fontSizeSp = 20f,
+                    candidateStyle = HorizontalCandidateMode.AutoFillWidth, maxSpanCount = limit) { ui ->
+                    ui.type("wm")
+                    val native = scene.api { allCandidates() }
+                    assertFalse("Two initials may legitimately represent two characters", native.any { it.isPreferredFallback })
+                    val correction = native.single { it.isFallback }
+                    assertEquals("前", correction.text)
+                    val ordinaryHead = native.first { !it.isFallback && it.symbolSourceId < 0 && !it.isDeferredFallback }
+                    assertEquals("我们", ordinaryHead.text)
+                    val row = ui.awaitStableRow("ordinary wm ranking with limit=$limit") {
+                        it.candidates.size <= limit && it.candidates.none { candidate -> candidate.isPreferredFallback } &&
+                            (limit < 4 || (it.candidates.size >= 4 && it.candidates[1].isFallback))
+                    }
+                    if (limit >= 4) {
+                        assertEquals("A valid longer abbreviation must remain first", ordinaryHead.nativeIndex, row.indices.first())
+                        assertEquals(correction.nativeIndex, row.indices[1])
+                    } else {
+                        assertEquals("A narrow row must retain native score order without length priority",
+                            native.filterNot { it.isDeferredFallback }.take(row.indices.size).map { it.nativeIndex }, row.indices)
+                    }
+                    assertEquals("The visible row duplicated a native identity", row.indices.size, row.indices.distinct().size)
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                        putString("stream", "\nwm no length priority limit=$limit; row=${row.candidates.map { it.text }}\n")
+                    })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun completeCorrectionLeadsOnlyForATooShortHeadAndRespectsManualDeferral() = withIsolatedLearning { scene ->
+        scene.api {
+            setImConfig(scene.inputMethodName, getImConfig(scene.inputMethodName)["cfg"].deepCopy().apply {
+                getOrCreate("PartialSpLength").value = "0"
+                getOrCreate("Fuzzy").getOrCreate("Correction").value = "QWERTY"
+            })
+            activateIme("keyboard-us")
+            activateIme(scene.inputMethodName)
+            reset()
+        }
+        for (limit in listOf(1, 2, 4, 6)) {
+            withEditor(scene, rowWidthDp = 300, fontSizeSp = 20f,
+                candidateStyle = HorizontalCandidateMode.AutoFillWidth, maxSpanCount = limit) { ui ->
+                if (limit == 4) {
+                    ui.type("fqyirf")
+                    val complete = scene.api { allCandidates() }
+                    assertFalse("A three-character head already matches six raw keys", complete.any { it.isPreferredFallback })
+                    val ordinary = complete.first { !it.isFallback && !it.isDeferredFallback && it.symbolSourceId < 0 }
+                    assertEquals("非遗人", ordinary.text)
+                    ui.awaitStableRow("complete head keeps ordinary capacity-dependent ranking") {
+                        it.candidates.none { candidate -> candidate.isPreferredFallback } &&
+                            if (it.candidates.size >= 4) {
+                                it.indices.first() == ordinary.nativeIndex && it.candidates[1].isFallback
+                            } else {
+                                it.indices == complete.filterNot { candidate -> candidate.isDeferredFallback }
+                                    .take(it.candidates.size).map { candidate -> candidate.nativeIndex }
+                            }
+                    }
+                }
+                ui.type("vsgofm")
+                val native = scene.api { allCandidates() }
+                val correction = native.single { it.isPreferredFallback }
+                assertEquals("The full correction must match all three raw key pairs", "中国点", correction.text)
+                assertEquals(0, correction.nativeIndex)
+                assertTrue(correction.isFallback)
+                val ordinaryHead = native.first {
+                    it.nativeIndex != correction.nativeIndex && it.symbolSourceId < 0 && !it.isDeferredFallback
+                }
+                assertEquals("Six raw keys must not retain a two-character ordinary head", "中国", ordinaryHead.text)
+                val raw = scene.api { inputPanelCached.preedit.toString().ifEmpty { clientPreeditCached.toString() } }
+                assertEquals("The length comparison must use raw keys, not expanded pinyin", "vsgofm", raw.replace(" ", ""))
+                val row = ui.awaitStableRow("complete correction first with limit=$limit") {
+                    it.candidates.firstOrNull()?.isPreferredFallback == true && it.candidates.size <= limit
+                }
+                assertEquals(correction.nativeIndex, row.indices.first())
+                if (limit == 6) {
+                    assertTrue("Length priority must also lead when at least four candidates actually fit", row.candidates.size >= 4)
+                }
+                assertEquals("The visible row duplicated a native identity", row.indices.size, row.indices.distinct().size)
+                InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                    putString("stream", "\nlength priority vsgofm limit=$limit; ordinaryHead=${ordinaryHead.text}; row=${row.candidates.map { it.text }}\n")
+                })
+                if (limit == 6) {
+                    val flow = scene.api { eventFlow }
+                    coroutineScope {
+                        val commit = async(start = CoroutineStart.UNDISPATCHED) {
+                            withTimeout(EVENT_TIMEOUT_MS) {
+                                flow.filterIsInstance<FcitxEvent.CommitStringEvent>().first().data.text
+                            }
+                        }
+                        onMain {
+                            assertEquals(row, ui.boundRowSnapshot(row.revision))
+                            val holder = ui.visibleHolders().first()
+                            assertEquals(correction.nativeIndex, holder.idx)
+                            assertTrue(holder.itemView.performClick())
+                        }
+                        assertEquals(correction.text, commit.await())
+                    }
+                    awaitUi("the preferred correction committed to the real editor", { ui.editorDiagnostics() }) {
+                        ui.editor.text.toString() == correction.text &&
+                            BaseInputConnection.getComposingSpanStart(ui.editor.text) == -1 &&
+                            BaseInputConnection.getComposingSpanEnd(ui.editor.text) == -1
+                    }
+                    ui.type("vsgofm")
+                    val current = scene.api { allCandidates().single { it.isPreferredFallback } }
+                    scene.api {
+                        val resetAction = getCandidateActions(current.nativeIndex).single { it.id == 0 }
+                        triggerCandidateAction(current.nativeIndex, resetAction.id, true)
+                    }
+                    ui.type("vsgofm")
+                    val deferred = scene.api { allCandidates().single {
+                        it.text == current.text && it.comment == current.comment
+                    } }
+                    assertTrue("Manual deferral must keep the correction off the initial row", deferred.isDeferredFallback)
+                    assertFalse("Length priority must not override manual deferral", deferred.isPreferredFallback)
+                    assertFalse(deferred.isFallback)
+                    ui.awaitStableRow("manual deferral remains effective after retyping") {
+                        it.candidates.none { candidate -> candidate.isPreferredFallback || candidate.isDeferredFallback }
+                    }
+                }
+            }
+        }
     }
 
     @Test
@@ -657,12 +843,18 @@ class ShuangpinAbbreviationRankingTest {
 
         suspend fun type(code: String) {
             scene.api { focus(); reset() }
-            onMain { editor.setText(""); editor.setSelection(0) }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            onMain {
+                inputView.service.finishComposing()
+                editor.setText("")
+                editor.setSelection(0)
+            }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scene.api { focus(); reset() }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             awaitUi("cleared editor/native composing text", { editorDiagnostics() }) {
-                editor.text.isEmpty() && scene.clientPreeditNow().isEmpty()
+                editor.text.isEmpty() && scene.clientPreeditNow().isEmpty() &&
+                    serviceComposingText().isEmpty() && serviceComposingRange().let { it[0] == it[1] }
             }
             scene.awaitRealEditorInputMethod()
             scene.typeRealEditorCode(code)
@@ -682,12 +874,22 @@ class ShuangpinAbbreviationRankingTest {
                 BaseInputConnection.getComposingSpanEnd(editor.text) == editor.text.length
         }
 
+        private fun serviceComposingText(): String =
+            FcitxInputMethodService::class.java.getDeclaredField("composingText").apply { isAccessible = true }
+                .get(inputView.service).toString()
+
+        private fun serviceComposingRange(): IntArray =
+            FcitxInputMethodService::class.java.getDeclaredField("composing").apply { isAccessible = true }
+                .get(inputView.service) as IntArray
+
         fun editorDiagnostics(): String =
             "editor='${editor.text}'; selection=${editor.selectionStart}..${editor.selectionEnd}; " +
                 "composing=${BaseInputConnection.getComposingSpanStart(editor.text)}.." +
                 "${BaseInputConnection.getComposingSpanEnd(editor.text)}; " +
                 "clientPreedit='${scene.clientPreeditNow()}'; focused=${editor.hasFocus()}; " +
-                "fieldId=${editor.id}; serviceFieldId=${runningService()?.currentInputEditorInfo?.fieldId}"
+                "fieldId=${editor.id}; serviceFieldId=${runningService()?.currentInputEditorInfo?.fieldId}; " +
+                "serviceComposingText='${serviceComposingText()}'; serviceComposing=${serviceComposingRange().contentToString()}; " +
+                "inputConnection=${inputView.service.currentInputConnection}; inputStarted=${inputView.service.currentInputStarted}"
 
         fun visibleHolders(): List<CandidateViewHolder> {
             val rect = Rect()

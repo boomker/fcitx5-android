@@ -27,6 +27,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportGeneration,
                              std::uint64_t(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
                              bool(const fcitx::CandidateWord *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsPreferredFallback,
+                             bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshCandidatePreedit,
                              void(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, setCandidateViewport,
@@ -85,6 +87,7 @@ bool isReturnKey(const Key &key) {
 class AndroidInputContext : public InputContextV2 {
     std::int64_t candidateRevision_ = 0;
     bool pinyinAnnotationPlacementApiMissing_ = false;
+    bool pinyinPreferredFallbackApiMissing_ = false;
     std::weak_ptr<CandidateList> revisionCandidateList_;
     std::uint64_t viewportGeneration_ = 0;
     std::weak_ptr<CandidateList> viewportCandidateList_;
@@ -415,14 +418,13 @@ public:
             }
             snapshot.candidates.push_back(std::move(candidate));
         }
-        // Folded/deferred symbol groups can expand the ordinary prefix. Keep
-        // the protected abbreviation fetchable without discarding its native ID.
+        // The measured row may pull a default correction or the best abbreviation
+        // from beyond the prefix. Keep their score-ranked native identities.
         for (int i = end; i < snapshot.total; ++i) {
-            if (!words[i]->isBestAbbreviation()) continue;
+            if (!words[i]->isBestAbbreviation() && !words[i]->isFallback()) continue;
             auto candidate = candidateEntity(*words[i]);
             candidate.nativeIndex = i;
             snapshot.candidates.push_back(std::move(candidate));
-            break;
         }
         return snapshot;
     }
@@ -677,6 +679,22 @@ private:
                 pinyinAnnotationPlacementApiMissing_ = true;
                 FCITX_WARN() << "Pinyin addon does not provide candidatePinyinAnnotationOnTop; "
                                 "keeping pinyin annotations on the right.";
+            }
+        }
+        if (auto *addon = pinyinPreferredFallbackApiMissing_
+                              ? nullptr
+                              : candidateViewportAddon()) {
+            try {
+                entity.isPreferredFallback =
+                    addon->call<IPinyinEngine::candidateIsPreferredFallback>(&candidate);
+            } catch (const std::runtime_error &error) {
+                if (std::string_view(error.what()) !=
+                    IPinyinEngine::candidateIsPreferredFallback::Name::data()) {
+                    throw;
+                }
+                pinyinPreferredFallbackApiMissing_ = true;
+                FCITX_WARN() << "Pinyin addon does not provide candidateIsPreferredFallback; "
+                                "keeping normal correction placement.";
             }
         }
         return entity;

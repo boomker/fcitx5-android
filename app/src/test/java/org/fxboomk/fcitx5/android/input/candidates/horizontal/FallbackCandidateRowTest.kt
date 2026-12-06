@@ -37,8 +37,8 @@ class FallbackCandidateRowTest {
         for (slots in listOf(1, 3, 7, 20)) {
             val eligible = nativeCandidatesAfterConsumedFallbacks(source, 0, emptySet())
             val row = placeFallbackCandidateInRow(eligible, slots * 50, 0, slots) { 50 }
-            assertEquals(1, row.count { it.nativeIndex in setOf(4, 10, 11) })
-            assertEquals(4, row[minOf(1, row.lastIndex)].nativeIndex)
+            assertEquals(if (slots >= 4) 1 else 0, row.count { it.nativeIndex in setOf(4, 10, 11) })
+            if (slots >= 4) assertEquals(4, row[1].nativeIndex)
             assertFalse(row.any { it.isDeferredFallback })
             val next = nativeCandidateContinuation(0, row, emptySet())
             val expanded = nativeCandidatesAfterConsumedFallbacks(
@@ -131,6 +131,31 @@ class FallbackCandidateRowTest {
     }
 
     @Test
+    fun `previous full JNI constructor leaves preferred recovery disabled`() {
+        val legacyTypes = arrayOf(
+            String::class.java, String::class.java, String::class.java,
+            java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE,
+            java.lang.Integer.TYPE, String::class.java, java.lang.Integer.TYPE,
+            String::class.java, java.lang.Integer.TYPE, java.lang.Integer.TYPE,
+            java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE,
+        )
+        val values = arrayOf<Any?>(
+            "", "非遗", "", true, true, false, 7, null, -1, null, -1, 0, false, false, true,
+        )
+        val legacy = CandidateWord::class.java.getConstructor(*legacyTypes).newInstance(*values)
+        assertFalse(legacy.isPreferredFallback)
+        assertTrue(legacy.isFallback)
+        assertTrue(legacy.isPinyinAnnotationOnTop)
+        assertEquals(7, legacy.nativeIndex)
+
+        val preferred = CandidateWord::class.java
+            .getConstructor(*legacyTypes, java.lang.Boolean.TYPE)
+            .newInstance(*values, true)
+        assertTrue(preferred.isPreferredFallback)
+        assertEquals(legacy, preferred.copy(isPreferredFallback = false))
+    }
+
+    @Test
     fun `deferred correction is absent from narrow and wide initial rows`() {
         val source = deferredCandidates()
         for (slots in 1..10) {
@@ -214,7 +239,7 @@ class FallbackCandidateRowTest {
     @Test
     fun `default deferred and adaptive transitions discard initial row exclusion history`() {
         val default = candidates()
-        val hinted = placeFallbackCandidateInRow(default, 150, 0, 5) { 50 }
+        val hinted = placeFallbackCandidateInRow(default, 200, 0, 5) { 50 }
         val hintedContinuation = nativeCandidateContinuation(0, hinted, emptySet())
         assertEquals(setOf(4), hintedContinuation.excludedIndices)
         val deferred = deferredCandidates()
@@ -275,7 +300,7 @@ class FallbackCandidateRowTest {
     @Test
     fun `revoking hint on same code cannot hide a candidate using previous exclusions`() {
         val initial = candidates()
-        val initialRow = placeFallbackCandidateInRow(initial, 150, 0, 5) { 50 }
+        val initialRow = placeFallbackCandidateInRow(initial, 200, 0, 5) { 50 }
         val previousExclusions = initialRow.filter { it.isFallback }.map { it.nativeIndex }.toSet()
         assertEquals(setOf(4), previousExclusions)
         val learned = initial.map { it.copy(isFallback = false) }.toTypedArray()
@@ -295,32 +320,32 @@ class FallbackCandidateRowTest {
 
     @Test
     fun `reserves the second visible slot with original selection index`() {
-        val row = placeFallbackCandidateInRow(candidates(), 150, 0, 5) { 50 }
-        assertEquals(listOf(0, 4, 1), row.map { it.nativeIndex })
+        val row = placeFallbackCandidateInRow(candidates(), 200, 0, 5) { 50 }
+        assertEquals(listOf(0, 4, 1, 2), row.map { it.nativeIndex })
         assertTrue(row[1].isFallback)
     }
 
     @Test
     fun `counts dividers before placing fallback`() {
-        val row = placeFallbackCandidateInRow(candidates(), 153, 1, 5) { 50 }
-        assertEquals(listOf(0, 4, 1), row.map { it.nativeIndex })
-        val narrower = placeFallbackCandidateInRow(candidates(), 152, 1, 5) { 50 }
-        assertEquals(listOf(0, 4), narrower.map { it.nativeIndex })
+        val row = placeFallbackCandidateInRow(candidates(), 204, 1, 5) { 50 }
+        assertEquals(listOf(0, 4, 1, 2), row.map { it.nativeIndex })
+        val narrower = placeFallbackCandidateInRow(candidates(), 203, 1, 5) { 50 }
+        assertEquals(listOf(0, 1, 2), narrower.map { it.nativeIndex })
     }
 
     @Test
     fun `measures the correction comment as part of the reserved width`() {
         val candidates = candidates().also { it[4] = it[4].copy(comment = "(fen)") }
-        val row = placeFallbackCandidateInRow(candidates, 150, 0, 5) {
+        val row = placeFallbackCandidateInRow(candidates, 200, 0, 5) {
             if (it.comment.isNotEmpty()) 70 else 50
         }
-        assertEquals(listOf(0, 4), row.map { it.nativeIndex })
+        assertEquals(listOf(0, 1, 2, 3), row.map { it.nativeIndex })
     }
 
     @Test
     fun `respects candidate count limit even when more items fit`() {
         val row = placeFallbackCandidateInRow(candidates(), 1000, 0, 3) { 50 }
-        assertEquals(listOf(0, 4, 1), row.map { it.nativeIndex })
+        assertEquals(listOf(0, 1, 2), row.map { it.nativeIndex })
     }
 
     @Test
@@ -332,9 +357,9 @@ class FallbackCandidateRowTest {
 
     @Test
     fun `expanded and next row start at first unseen ordinary candidate`() {
-        val row = placeFallbackCandidateInRow(candidates(), 150, 0, 5) { 50 }
+        val row = placeFallbackCandidateInRow(candidates(), 200, 0, 5) { 50 }
         val next = nextNativeCandidateOffset(0, row, setOf(4))
-        assertEquals(2, next)
+        assertEquals(3, next)
         val remaining = candidates().drop(next).filter { it.nativeIndex != 4 }
         assertEquals((0 until 8).toList(), (row.toList() + remaining).map { it.nativeIndex }.sorted())
         assertEquals(8, (row.toList() + remaining).map { it.nativeIndex }.distinct().size)
@@ -347,42 +372,116 @@ class FallbackCandidateRowTest {
     }
 
     @Test
-    fun `oversized recovery content keeps one bounded slot`() {
-        assertTrue(placeFallbackCandidateInRow(candidates(), 0, 0, 5) { 50 }.isEmpty())
-        assertEquals(listOf(4), placeFallbackCandidateInRow(candidates(), 1, 0, 5) { 50 }.map { it.nativeIndex })
-        assertEquals(listOf(4), placeFallbackCandidateInRow(candidates(), 100, 0, 1) { 50 }.map { it.nativeIndex })
-        assertEquals(listOf(0, 4), placeFallbackCandidateInRow(candidates(), 49, 0, 5) { 50 }.map { it.nativeIndex })
-        assertEquals(listOf(0, 4), placeFallbackCandidateInRow(candidates(), 50, 0, 5) { 50 }.map { it.nativeIndex })
-    }
-
-    @Test
-    fun `narrow and large font rows keep both native head and recovery in bounded slots`() {
-        val source = candidates().also { it[4] = it[4].copy(text = "非遗", comment = "(fei yi)") }
-        for (availableWidth in listOf(52, 100, 201)) {
-            for (divider in listOf(0, 1, 3)) {
-                val limit = fallbackCandidateRowWidthLimit(source, availableWidth, divider) {
-                    if (it.isFallback) 320 else 240
-                }
-                val row = placeFallbackCandidateInRow(source, availableWidth, divider, 5) {
-                    if (it.isFallback) 320 else 240
-                }
-                assertEquals(listOf(0, 4), row.map { it.nativeIndex })
-                assertTrue(limit * 2 + divider * 2 <= availableWidth)
-                assertTrue(row[1].isFallback)
-                assertEquals("(fei yi)", row[1].comment)
-            }
+    fun fewerThanFourSlotsRetainNativeScoreOrder() {
+        for (slots in 1..3) {
+            val source = candidates()
+            assertEquals(source.take(slots),
+                placeFallbackCandidateInRow(source, 1000, 0, slots) { 50 }.toList())
         }
     }
 
     @Test
-    fun `ordinary and adaptive rows have no recovery width cap`() {
-        assertEquals(Int.MAX_VALUE, fallbackCandidateRowWidthLimit(candidates(-1), 50, 1) { 200 })
-        assertEquals(Int.MAX_VALUE, fallbackCandidateRowWidthLimit(candidates(), 200, 1) { 50 })
+    fun highScoringCorrectionCanLeadNarrowRowsButIsSecondWhenFourFit() {
+        val source = candidates(0)
+        for (slots in 1..3) {
+            assertEquals(source.take(slots),
+                placeFallbackCandidateInRow(source, 1000, 0, slots) { 50 }.toList())
+        }
+        assertEquals(listOf(1, 0, 2, 3),
+            placeFallbackCandidateInRow(source, 200, 0, 5) { 50 }.map { it.nativeIndex })
+        assertEquals(listOf(0, 1, 2),
+            placeFallbackCandidateInRow(source, 199, 0, 5) { 50 }.map { it.nativeIndex })
+    }
+
+    @Test
+    fun `length matched correction keeps first position at every row capacity`() {
+        val source = candidates(0).also { it[0] = it[0].copy(isPreferredFallback = true) }
+        for (slots in listOf(1, 2, 3, 4, 6)) {
+            val row = placeFallbackCandidateInRow(source, slots * 51, 1, slots) { 50 }
+            assertEquals((0 until slots).toList(), row.map { it.nativeIndex })
+            assertTrue(row.first().isPreferredFallback)
+            assertTrue(row.first().isFallback)
+        }
+    }
+
+    @Test
+    fun `preferred correction moves to first without changing selection identity`() {
+        val source = candidates().also { it[4] = it[4].copy(isPreferredFallback = true) }
+        val expected = listOf(4, 0, 1, 2, 3, 5, 6, 7)
+        for (slots in listOf(1, 2, 3, 4, 6)) {
+            val row = placeFallbackCandidateInRow(source, slots * 50, 0, slots) { 50 }
+            assertEquals(expected.take(slots), row.map { it.nativeIndex })
+            assertEquals(source[4], row.first())
+            assertEquals(0, displayedNativeCandidateIndex(4, row, 0))
+            val next = nativeCandidateContinuation(0, row, emptySet())
+            val later = nativeCandidatesAfterConsumedFallbacks(
+                source.drop(next.nextOffset).toTypedArray(), next.nextOffset, next.excludedIndices, false,
+            )
+            val visited = (row.toList() + later).map { it.nativeIndex }
+            assertEquals(source.indices.toList(), visited.sorted())
+            assertEquals(source.size, visited.distinct().size)
+        }
+        assertEquals(source.indices.toList(), source.map { it.nativeIndex })
+    }
+
+    @Test
+    fun `removing preferred status restores the normal second slot policy`() {
+        val preferred = candidates(0).also { it[0] = it[0].copy(isPreferredFallback = true) }
+        assertEquals(listOf(0, 1, 2, 3),
+            placeFallbackCandidateInRow(preferred, 200, 0, 4) { 50 }.map { it.nativeIndex })
+        val normal = preferred.map { it.copy(isPreferredFallback = false) }.toTypedArray()
+        assertEquals(listOf(1, 0, 2, 3),
+            placeFallbackCandidateInRow(normal, 200, 0, 4) { 50 }.map { it.nativeIndex })
+    }
+
+    @Test
+    fun `manual deferral wins over a preferred recovery marker`() {
+        val source = candidates().also {
+            it[4] = it[4].copy(isFallback = false, isDeferredFallback = true, isPreferredFallback = true)
+        }
+        val eligible = nativeCandidatesAfterConsumedFallbacks(source, 0, emptySet())
+        for (slots in listOf(1, 2, 3, 4, 6)) {
+            val row = placeFallbackCandidateInRow(eligible, slots * 50, 0, slots) { 50 }.take(slots)
+            assertFalse(row.any { it.isPreferredFallback || it.isDeferredFallback })
+            assertEquals(listOf(0, 1, 2, 3, 5, 6).take(slots), row.map { it.nativeIndex })
+        }
+        val later = nativeCandidatesAfterConsumedFallbacks(source, 0, emptySet(), false)
+        assertEquals(source.toList(), later.toList())
+    }
+
+    @Test
+    fun `preferred recovery width includes its comment and dividers`() {
+        val source = candidates().also {
+            it[4] = it[4].copy(comment = "(fei yi)", isPreferredFallback = true)
+        }
+        val measure: (CandidateWord) -> Int = { if (it.comment.isNotEmpty()) 70 else 50 }
+        assertEquals(listOf(4, 0),
+            placeFallbackCandidateInRow(source, 172, 1, 6, measure).map { it.nativeIndex })
+        assertEquals(listOf(4, 0, 1),
+            placeFallbackCandidateInRow(source, 173, 1, 6, measure).map { it.nativeIndex })
+        assertTrue(placeFallbackCandidateInRow(source, 0, 0, 6, measure).isEmpty())
+        assertTrue(placeFallbackCandidateInRow(source, 1000, 0, 0, measure).isEmpty())
+    }
+
+    @Test
+    fun oversizedRecoveryNoLongerDisplacesRankedCandidates() {
+        assertTrue(placeFallbackCandidateInRow(candidates(), 0, 0, 5) { 50 }.isEmpty())
+        for (width in listOf(1, 49, 50, 100, 201)) {
+            val actual = placeFallbackCandidateInRow(candidates(), width, 0, 5) { 240 }
+            assertEquals(listOf(0), actual.map { it.nativeIndex })
+        }
+    }
+
+    @Test
+    fun fewerThanFourTotalCandidatesKeepNativeRankWithAmpleWidth() {
+        val source = candidates(0).take(3).toTypedArray()
+        assertEquals(source.toList(),
+            placeFallbackCandidateInRow(source, 1000, 0, 5) { 50 }.toList())
     }
 
     @Test
     fun `engine cursor maps to recovery position without changing navigation origin`() {
-        val row = placeFallbackCandidateInRow(candidates(), 150, 0, 5) { 50 }
+        val row = placeFallbackCandidateInRow(candidates(), 200, 0, 5) { 50 }
         val nativeCursor = 4
         val displayedCursor = displayedNativeCandidateIndex(nativeCursor, row, 0)
         assertEquals(1, displayedCursor)

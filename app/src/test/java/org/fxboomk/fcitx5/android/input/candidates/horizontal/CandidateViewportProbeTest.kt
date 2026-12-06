@@ -124,7 +124,7 @@ class CandidateViewportProbeTest {
     }
 
     @Test
-    fun foldedSymbolsCannotDisplaceTheCorrectionOrBestAbbreviation() {
+    fun foldedSymbolsRespectNativeCorrectionOrderAndBestAbbreviationInNarrowRows() {
         val input = snapshot(
             word(0, "补全"), word(1, "符号", 0, 1),
             word(2, "非遗").copy(isFallback = true), word(3, "其他"),
@@ -137,9 +137,27 @@ class CandidateViewportProbeTest {
                 150, 0, 3,
             ) { 50 }
         }, measureCandidateWidth = { 50 })
-        assertArrayEquals(intArrayOf(0, 2, 5), result.firstPageIndices)
-        assertEquals(-1, result.firstSymbolIndex)
+        assertArrayEquals(intArrayOf(0, 1, 5), result.firstPageIndices)
+        assertEquals(1, result.firstSymbolIndex)
         assertEquals(1, result.candidates.count { it.isAbbreviation })
+    }
+
+    @Test
+    fun wideViewportReservesCorrectionSecondWithoutLosingNativeIdentities() {
+        val input = snapshot(
+            word(0, "非遗").copy(isFallback = true), word(1, "补全"),
+            word(2, "其他"), word(3, "简拼二").copy(isAbbreviation = true),
+            word(4, "简拼一").copy(isAbbreviation = true, isBestAbbreviation = true),
+        )
+        val wide = abbreviationProbe(input, width = 200, slots = 5)
+        assertArrayEquals(intArrayOf(1, 0, 2, 4), wide.firstPageIndices)
+        val narrow = abbreviationProbe(input, width = 150, slots = 5)
+        assertArrayEquals(intArrayOf(0, 1, 4), narrow.firstPageIndices)
+        val continuation = nativeCandidateContinuation(0, narrow.candidates, emptySet())
+        val rest = nativeCandidatesAfterConsumedFallbacks(input.candidates.drop(continuation.nextOffset).toTypedArray(),
+            continuation.nextOffset, continuation.excludedIndices, isInitialRow = false)
+        assertEquals(input.candidates.indices.toList(),
+            (narrow.candidates.toList() + rest).map { it.nativeIndex }.sorted())
     }
 
     @Test

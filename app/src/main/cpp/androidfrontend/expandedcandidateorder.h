@@ -11,7 +11,8 @@
 namespace fcitx {
 
 // Return original engine indices, leaving the visible prefix untouched. A
-// symbol follows its source when that source is in the expanded window.
+// symbol follows its source when that source is in the expanded window. Items
+// already consumed by a sparse first row are omitted before paging is applied.
 inline std::vector<int>
 expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
                        std::span<const int> excludedIndices = {}) {
@@ -25,6 +26,7 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
     std::vector<int> sourceIndices(total, -1);
     std::vector<std::vector<int>> attached(total), visibleGroups(total);
     for (int index = start; index < total; ++index) {
+        if (excluded[index]) continue;
         const int source = sources[index];
         // Sources precede their children and are ordinary candidates. Invalid
         // associations retain their engine order instead of losing an item.
@@ -41,6 +43,7 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
     order.reserve(total - start);
     std::vector<bool> emitted(total, false);
     for (int index = start; index < total; ++index) {
+        if (excluded[index]) continue;
         const int source = sourceIndices[index];
         if (source >= start && !excluded[source]) continue;
         if (source >= 0) {

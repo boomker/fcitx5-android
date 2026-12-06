@@ -124,34 +124,117 @@ class AbbreviationCandidateRowTest {
 
     @Test
     fun `correction keeps second slot and best abbreviation occupies final slot`() {
-        val actual = row(words(fallback = 4))
-        assertEquals(listOf(0, 4, 6), actual.map { it.nativeIndex })
+        val actual = row(words(fallback = 4), width = 200)
+        assertEquals(listOf(0, 4, 1, 6), actual.map { it.nativeIndex })
         assertTrue(actual[1].isFallback)
         assertTrue(actual.last().isBestAbbreviation)
     }
 
     @Test
-    fun `two slots preserve abbreviation and correction even if head must wait`() {
+    fun `two slots preserve native head and best abbreviation without reserving correction`() {
         val source = words(fallback = 4)
         for (width in listOf(50, 100, 200)) {
-            assertEquals(listOf(6, 4), row(source, width, slots = 2).map { it.nativeIndex })
+            assertEquals(listOf(0, 6), row(source, width, slots = 2).map { it.nativeIndex })
         }
     }
 
     @Test
-    fun `one slot gives correction priority and leaves abbreviation for expansion`() {
+    fun `one slot retains abbreviation priority over a lower scoring correction`() {
         val source = words(fallback = 4)
         val actual = row(source, width = 100, slots = 1)
-        assertEquals(listOf(4), actual.map { it.nativeIndex })
+        assertEquals(listOf(6), actual.map { it.nativeIndex })
         val next = nativeCandidateContinuation(0, actual, emptySet())
         val later = nativeCandidatesAfterConsumedFallbacks(source, next.nextOffset, next.excludedIndices, false)
-        assertTrue(later.any { it.isBestAbbreviation })
+        assertTrue(later.any { it.isFallback })
     }
 
     @Test
-    fun `a naturally visible best keeps its position alongside second slot correction`() {
-        assertEquals(listOf(0, 4, 1), row(words(best = 0, fallback = 4)).map { it.nativeIndex })
-        assertEquals(listOf(0, 4, 1), row(words(best = 1, fallback = 4)).map { it.nativeIndex })
+    fun `a naturally visible best keeps score order when fewer than four fit`() {
+        assertEquals(listOf(0, 1, 2), row(words(best = 0, fallback = 4)).map { it.nativeIndex })
+        assertEquals(listOf(0, 1, 2), row(words(best = 1, fallback = 4)).map { it.nativeIndex })
+    }
+
+    @Test
+    fun `high scoring correction leads narrow rows alongside a protected abbreviation`() {
+        val source = words(fallback = 0)
+        for (slots in 1..3) {
+            val actual = row(source, slots = slots)
+            assertEquals(0, actual.first().nativeIndex)
+            if (slots > 1) assertTrue(actual.any { it.isBestAbbreviation })
+        }
+        assertEquals(listOf(1, 0, 2, 6), row(source, width = 200).map { it.nativeIndex })
+    }
+
+    @Test
+    fun `preferred recovery leads every capacity while retaining abbreviation protection`() {
+        for (defaultPlacement in listOf(false, true)) {
+            val source = words(fallback = if (defaultPlacement) 0 else -1).also {
+                it[0] = it[0].copy(isPreferredFallback = true)
+            }
+            for (slots in listOf(1, 2, 3, 4, 6)) {
+                val actual = row(source, width = slots * 50, slots = slots)
+                assertEquals(slots, actual.size)
+                assertEquals(0, actual.first().nativeIndex)
+                assertTrue(actual.first().isPreferredFallback)
+                assertEquals(actual.size, actual.map { it.nativeIndex }.distinct().size)
+                if (slots > 1) assertTrue(actual.last().isBestAbbreviation)
+            }
+        }
+    }
+
+    @Test
+    fun `deep preferred recovery stays selectable first without losing later native indices`() {
+        val source = words(fallback = 4).also { it[4] = it[4].copy(isPreferredFallback = true) }
+        for (slots in listOf(1, 2, 3, 4, 6)) {
+            val actual = row(source, width = slots * 50, slots = slots)
+            assertEquals(source[4], actual.first())
+            assertEquals(0, displayedNativeCandidateIndex(4, actual, 0))
+            if (slots > 1) assertTrue(actual.any { it.isBestAbbreviation })
+            val next = nativeCandidateContinuation(0, actual, emptySet())
+            val later = nativeCandidatesAfterConsumedFallbacks(
+                source.drop(next.nextOffset).toTypedArray(), next.nextOffset, next.excludedIndices, false,
+            )
+            val visited = (actual.toList() + later).map { it.nativeIndex }
+            assertEquals(source.indices.toList(), visited.sorted())
+            assertEquals(source.size, visited.distinct().size)
+        }
+    }
+
+    @Test
+    fun `preferred recovery does not change default correction second slot behavior`() {
+        val source = words(fallback = 4)
+        assertEquals(listOf(0, 4, 1, 6), row(source, width = 200, slots = 4).map { it.nativeIndex })
+        val preferred = source.copyOf().also { it[4] = it[4].copy(isPreferredFallback = true) }
+        assertEquals(listOf(4, 0, 1, 6), row(preferred, width = 200, slots = 4).map { it.nativeIndex })
+        assertEquals(listOf(0, 4, 1, 6), row(source, width = 200, slots = 4).map { it.nativeIndex })
+    }
+
+    @Test
+    fun `manual deferral suppresses preferred recovery even beside a best abbreviation`() {
+        val source = words(fallback = -1).also {
+            it[0] = it[0].copy(isDeferredFallback = true, isPreferredFallback = true)
+        }
+        for (slots in listOf(1, 2, 3, 4, 6)) {
+            val actual = row(source, width = slots * 50, slots = slots)
+            assertFalse(actual.any { it.isPreferredFallback || it.isDeferredFallback })
+            assertTrue(actual.any { it.isBestAbbreviation })
+        }
+        assertEquals(source.toList(),
+            nativeCandidatesAfterConsumedFallbacks(source, 0, emptySet(), false).toList())
+    }
+
+    @Test
+    fun `large preferred recovery and abbreviation both retain protected width caps`() {
+        val source = words(fallback = 0).also { it[0] = it[0].copy(isPreferredFallback = true) }
+        for (width in listOf(20, 52, 100, 201)) {
+            for (divider in listOf(0, 1, 3)) {
+                val actual = row(source, width, slots = 6, divider = divider) { 320 }
+                assertEquals(listOf(0, 6), actual.map { it.nativeIndex })
+                assertTrue(actual.first().isPreferredFallback)
+                val limits = protectedCandidateRowWidthLimits(actual, width, divider) { 320 }
+                assertTrue(limits.sumOf { minOf(it, 320).toLong() + divider } <= width)
+            }
+        }
     }
 
     @Test
@@ -160,7 +243,7 @@ class AbbreviationCandidateRowTest {
         for (width in listOf(20, 52, 100, 201)) {
             for (divider in listOf(0, 1, 3)) {
                 val actual = row(source, width, divider = divider) { 320 }
-                assertEquals(listOf(0, 4, 6), actual.map { it.nativeIndex })
+                assertEquals(listOf(0, 6), actual.map { it.nativeIndex })
                 val limits = protectedCandidateRowWidthLimits(actual, width, divider) { 320 }
                 assertTrue(limits.sumOf { minOf(it, 320).toLong() + divider } <= width)
             }
@@ -174,8 +257,8 @@ class AbbreviationCandidateRowTest {
         val limits = protectedCandidateRowWidthLimits(actual, 100, 0) {
             if (it.nativeIndex == 0) 20 else 320
         }
-        assertEquals(listOf(0, 4, 6), actual.map { it.nativeIndex })
-        assertEquals(listOf(20, 40, 40), actual.mapIndexed { index, candidate ->
+        assertEquals(listOf(0, 6), actual.map { it.nativeIndex })
+        assertEquals(listOf(20, 80), actual.mapIndexed { index, candidate ->
             minOf(if (candidate.nativeIndex == 0) 20 else 320, limits[index])
         })
     }

@@ -44,7 +44,27 @@ int main() {
                 "A second X choice cannot be moved behind tea");
     const std::vector<int> excluded = {6};
     require(expandedCandidateOrder(screenshot, 4, excluded) ==
-            std::vector<int>({4, 5, 6, 7, 10, 8, 9, 11, 12}));
+            std::vector<int>({4, 5, 7, 10, 8, 9, 11, 12}));
+    // A deep score-ranked correction already shown in slot two must not
+    // appear again in the expanded projection. Its hole remains pageable.
+    std::vector<int> deepCorrection(270, -1);
+    const auto correctionTail = expandedCandidateOrder(deepCorrection, 3,
+                                                       std::vector<int>{25});
+    std::vector<int> visited{0, 25, 1, 2};
+    visited.insert(visited.end(), correctionTail.begin(), correctionTail.end());
+    std::ranges::sort(visited);
+    std::vector<int> complete(270);
+    std::iota(complete.begin(), complete.end(), 0);
+    require(visited == complete);
+    require(expandedCandidateOrder(screenshot, 4, std::vector<int>{6, 8}) ==
+            std::vector<int>({4, 5, 7, 10, 9, 11, 12}));
+    // Excluding a source and one visible symbol leaves its other symbols
+    // available, with no excluded child reintroduced by group emission.
+    require(expandedCandidateOrder(mixed, 2, std::vector<int>{2, 3}) ==
+            std::vector<int>({4, 5, 6, 7}));
+    require(expandedCandidateOrder(screenshot, 4,
+                                   std::vector<int>{-1, 6, 6, 100}) ==
+            expandedCandidateOrder(screenshot, 4, excluded));
     require(expandedCandidateOrder({}, 0).empty());
     require(expandedCandidateOrder(screenshot, 100).empty());
     require(expandedCandidateOrder(screenshot, -1) ==
@@ -66,6 +86,21 @@ int main() {
         paged.insert(paged.end(), order.begin() + offset, order.begin() + end);
     }
     require(paged == order);
+    const auto sparseOrder = expandedCandidateOrder(longRun, 2,
+                                                    std::vector<int>{2, 5, 20, 70});
+    paged.clear();
+    for (size_t offset = 0; offset < sparseOrder.size(); offset += 7) {
+        const auto end = std::min(offset + 7, sparseOrder.size());
+        paged.insert(paged.end(), sparseOrder.begin() + offset,
+                     sparseOrder.begin() + end);
+    }
+    require(paged == sparseOrder);
+    std::ranges::sort(paged);
+    std::vector<int> sparseExpected;
+    for (int index = 2; index < static_cast<int>(longRun.size()); ++index)
+        if (index != 2 && index != 5 && index != 20 && index != 70)
+            sparseExpected.push_back(index);
+    require(paged == sparseExpected);
 
     for (size_t total = 0; total < 80; ++total) {
         std::vector<int> sources(total, -1);
@@ -78,6 +113,16 @@ int main() {
             std::vector<int> expected(total - std::min<size_t>(start, total));
             std::iota(expected.begin(), expected.end(), std::min<size_t>(start, total));
             require(actual == expected);
+            std::vector<int> sparseExclusions;
+            for (size_t index = 0; index < total; ++index)
+                if (index % 5 == 2 || index % 7 == 3)
+                    sparseExclusions.push_back(static_cast<int>(index));
+            auto sparse = expandedCandidateOrder(sources, start, sparseExclusions);
+            std::ranges::sort(sparse);
+            std::erase_if(expected, [&](int index) {
+                return std::ranges::find(sparseExclusions, index) != sparseExclusions.end();
+            });
+            require(sparse == expected);
         }
     }
     return 0;

@@ -186,7 +186,7 @@ class CandidateItemUi(
                 }
         }
         val bodyTypeface = if (isActive) {
-            Typeface.create(resolved, resolved.style or Typeface.BOLD)
+            Typeface.create(resolved, if (resolved.isItalic) Typeface.BOLD_ITALIC else Typeface.BOLD)
         } else {
             resolved
         }

@@ -117,7 +117,7 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
-    fun invalidPairOffersOneFirstPageCorrectionWithoutChangingItsCode() = withIme(isolateCorrection = true) {
+    fun invalidPairOffersOneDefaultCorrectionWithoutChangingItsCode() = withIme(isolateCorrection = true) {
         setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
         })
@@ -129,7 +129,9 @@ class Shuangpin26PreeditTest {
         val fallbacks = candidates.withIndex().filter { it.value.isFallback }
         assertEquals("An invalid pair must have exactly one marked correction", 1, fallbacks.size)
         val fallback = fallbacks.single()
-        assertEquals("The default correction must occupy the second native slot", 1, fallback.index)
+        assertFalse("The default primary correction was marked deferred", fallback.value.isDeferredFallback)
+        assertEquals("The primary correction's word and reading were duplicated", 1,
+            candidates.count { it.text == fallback.value.text && it.comment == fallback.value.comment })
         assertEquals("The correction must be one character", 1,
             Character.codePointCount(fallback.value.text, 0, fallback.value.text.length))
         awaitCode("fm")
@@ -147,7 +149,7 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
-    fun invalidPairInAWordOffersTheSecondCandidateWithoutConfirmation() = withIme(isolateCorrection = true) {
+    fun invalidPairInAWordOffersACompleteCandidateWithoutConfirmation() = withIme(isolateCorrection = true) {
         setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("PinyinAnnotation").value = "Always show"
         })
@@ -158,7 +160,7 @@ class Shuangpin26PreeditTest {
         }
         val candidates = getCandidates(0, CANDIDATE_LIMIT)
         val fallback = candidates.withIndex().single { it.value.isFallback }
-        assertEquals("The complete correction must occupy the second native slot", 1, fallback.index)
+        assertFalse("The complete primary correction was marked deferred", fallback.value.isDeferredFallback)
         assertEquals("非遗", fallback.value.text)
         assertEquals("Only single characters are annotated in this mode", "", fallback.value.comment)
         assertEquals("The same complete reading was listed twice", 1,
@@ -177,7 +179,7 @@ class Shuangpin26PreeditTest {
         awaitCode("fqfq")
         val candidates = getCandidates(0, CANDIDATE_LIMIT)
         val main = candidates.withIndex().single { it.value.isFallback }
-        assertEquals(1, main.index)
+        assertFalse("The complete primary correction was marked deferred", main.value.isDeferredFallback)
         assertEquals("The recovery must consume both syllables", 2,
             Character.codePointCount(main.value.text, 0, main.value.text.length))
         val group = candidates.filter { it.isFallback || it.isDeferredFallback }

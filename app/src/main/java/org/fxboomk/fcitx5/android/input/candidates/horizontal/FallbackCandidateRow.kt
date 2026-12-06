@@ -6,24 +6,7 @@ package org.fxboomk.fcitx5.android.input.candidates.horizontal
 
 import org.fxboomk.fcitx5.android.core.CandidateWord
 
-/** Cap the first two slots together when large text would otherwise hide the recovery hint. */
-internal fun fallbackCandidateRowWidthLimit(
-    candidates: Array<CandidateWord>,
-    availableWidth: Int,
-    dividerWidth: Int,
-    measureCandidateWidth: (CandidateWord) -> Int,
-): Int {
-    val fallback = candidates.firstOrNull { it.isFallback } ?: return Int.MAX_VALUE
-    val first = candidates.firstOrNull { it !== fallback } ?: return Int.MAX_VALUE
-    val divider = dividerWidth.coerceAtLeast(0)
-    val pairWidth = measureCandidateWidth(first).coerceAtLeast(0).toLong() +
-        measureCandidateWidth(fallback).coerceAtLeast(0) + divider.toLong() * 2
-    return if (pairWidth > availableWidth) {
-        ((availableWidth - divider * 2) / 2).coerceAtLeast(1)
-    } else Int.MAX_VALUE
-}
-
-/** Reserve the second visible slot only while the engine requests the default recovery hint. */
+/** Keep preferred recovery first; reserve other default hints only when at least four candidates fit. */
 internal fun placeFallbackCandidateInRow(
     candidates: Array<CandidateWord>,
     availableWidth: Int,
@@ -31,28 +14,32 @@ internal fun placeFallbackCandidateInRow(
     maxCandidateCount: Int,
     measureCandidateWidth: (CandidateWord) -> Int,
 ): Array<CandidateWord> {
-    val fallback = candidates.firstOrNull { it.isFallback } ?: return candidates
+    val preferred = candidates.firstOrNull { it.isPreferredFallback && !it.isDeferredFallback }
+    val fallback = candidates.firstOrNull {
+        it.isFallback && !it.isPreferredFallback && !it.isDeferredFallback
+    }
+    if (preferred == null && fallback == null) return candidates
     val divider = dividerWidth.coerceAtLeast(0)
     if (availableWidth <= 0 || maxCandidateCount <= 0) return emptyArray()
-    if (maxCandidateCount == 1 || availableWidth <= divider * 2 + 1) return arrayOf(fallback)
-    val pairWidthLimit = fallbackCandidateRowWidthLimit(
-        candidates, availableWidth, divider, measureCandidateWidth,
-    )
-    val fallbackWidth = measureCandidateWidth(fallback).coerceIn(0, pairWidthLimit) + divider
-    // Oversized first and recovery candidates each retain a bounded, scrollable slot.
-    var usedWidth = fallbackWidth.coerceAtMost(availableWidth)
-    val row = ArrayList<CandidateWord>()
-    for (candidate in candidates) {
-        if (candidate === fallback) continue
-        if (row.size + 1 >= maxCandidateCount) break
-        val widthLimit = if (row.isEmpty()) pairWidthLimit else Int.MAX_VALUE
-        val width = measureCandidateWidth(candidate).coerceIn(0, widthLimit) + divider
-        if (usedWidth + width > availableWidth) break
-        row.add(candidate)
-        usedWidth += width
+    fun fitRow(order: List<CandidateWord>): Array<CandidateWord> {
+        var occupied = 0L
+        return order.take(maxCandidateCount).takeWhile { candidate ->
+            val width = measureCandidateWidth(candidate).coerceAtLeast(0).toLong() + divider
+            val fits = occupied == 0L || occupied + width <= availableWidth
+            if (fits) occupied += width
+            fits
+        }.toTypedArray()
     }
-    row.add(minOf(1, row.size), fallback)
-    return row.toTypedArray()
+    if (preferred != null) {
+        return fitRow(listOf(preferred) + candidates.filter { it !== preferred })
+    }
+    if (maxCandidateCount >= 4) {
+        val proposed = candidates.filter { it !== fallback }.toMutableList()
+        proposed.add(minOf(1, proposed.size), requireNotNull(fallback))
+        val reserved = fitRow(proposed)
+        if (reserved.size >= 4) return reserved
+    }
+    return fitRow(candidates.toList())
 }
 
 /** Width caps for the exact displayed row; short items keep their natural width. */
@@ -84,56 +71,73 @@ internal fun placeAbbreviationCandidateInRow(
     maxCandidateCount: Int,
     measureCandidateWidth: (CandidateWord) -> Int,
 ): Array<CandidateWord> {
-    val best = candidates.firstOrNull { it.isBestAbbreviation }
+    val preferred = candidates.firstOrNull { it.isPreferredFallback && !it.isDeferredFallback }
+    val ordered = if (preferred == null || candidates.firstOrNull() === preferred) {
+        candidates
+    } else {
+        (listOf(preferred) + candidates.filter { it !== preferred }).toTypedArray()
+    }
+    val best = ordered.firstOrNull { it.isBestAbbreviation }
         ?: return placeFallbackCandidateInRow(
-            candidates, availableWidth, dividerWidth, maxCandidateCount, measureCandidateWidth,
+            ordered, availableWidth, dividerWidth, maxCandidateCount, measureCandidateWidth,
         )
     if (availableWidth <= 0 || maxCandidateCount <= 0) return emptyArray()
-    val fallback = candidates.firstOrNull { it.isFallback }
     val divider = dividerWidth.coerceAtLeast(0)
     val capacity = minOf(maxCandidateCount, (availableWidth / (divider + 1)).coerceAtLeast(1))
-    if (capacity == 1) return arrayOf(fallback ?: best)
+    fun place(fallback: CandidateWord?): Array<CandidateWord> {
+        if (capacity == 1) return arrayOf(ordered.first().takeIf {
+            !it.isDeferredFallback && (it.isFallback || it.isPreferredFallback)
+        } ?: best)
 
-    val natural = if (fallback != null) {
-        placeFallbackCandidateInRow(candidates, availableWidth, divider, capacity, measureCandidateWidth)
-    } else {
-        var occupied = 0L
-        candidates.takeWhile { candidate ->
-            val width = measureCandidateWidth(candidate).coerceAtLeast(0).toLong() + divider
-            val fits = occupied == 0L || occupied + width <= availableWidth
-            if (fits) occupied += width
-            fits
-        }.take(capacity).toTypedArray()
-    }
-    if (natural.any { it === best }) return natural
+        val natural = if (fallback != null) {
+            placeFallbackCandidateInRow(ordered, availableWidth, divider, capacity, measureCandidateWidth)
+        } else {
+            var occupied = 0L
+            ordered.takeWhile { candidate ->
+                val width = measureCandidateWidth(candidate).coerceAtLeast(0).toLong() + divider
+                val fits = occupied == 0L || occupied + width <= availableWidth
+                if (fits) occupied += width
+                fits
+            }.take(capacity).toTypedArray()
+        }
+        if (natural.any { it === best }) return natural
 
-    val first = candidates.firstOrNull { it !== best && it !== fallback }
-    val required = buildList {
-        if (first != null && capacity >= if (fallback != null) 3 else 2) add(first)
-        fallback?.let(::add)
-        add(best)
-    }.toTypedArray()
-    val caps = protectedCandidateRowWidthLimits(required, availableWidth, divider, measureCandidateWidth)
-    val widthOf: (CandidateWord) -> Int = { candidate ->
-        val requiredIndex = required.indexOfFirst { it === candidate }
-        val cap = caps.getOrNull(requiredIndex) ?: Int.MAX_VALUE
-        measureCandidateWidth(candidate).coerceIn(0, cap) + divider
+        val first = ordered.firstOrNull { it !== best && it !== fallback }
+        val required = buildList {
+            if (first != null && capacity >= if (fallback != null) 3 else 2) add(first)
+            fallback?.let(::add)
+            add(best)
+        }.toTypedArray()
+        val caps = protectedCandidateRowWidthLimits(required, availableWidth, divider, measureCandidateWidth)
+        val widthOf: (CandidateWord) -> Int = { candidate ->
+            val requiredIndex = required.indexOfFirst { it === candidate }
+            val cap = caps.getOrNull(requiredIndex) ?: Int.MAX_VALUE
+            measureCandidateWidth(candidate).coerceIn(0, cap) + divider
+        }
+        var occupied = widthOf(best).toLong() + (fallback?.let(widthOf) ?: 0)
+        val row = ArrayList<CandidateWord>()
+        val reservedCount = if (fallback != null) 2 else 1
+        for (candidate in ordered) {
+            if (candidate === best || candidate === fallback) continue
+            if (row.size + reservedCount >= capacity) break
+            val width = widthOf(candidate)
+            if (occupied + width > availableWidth) break
+            row.add(candidate)
+            occupied += width
+        }
+        if (fallback != null && row.isEmpty()) return arrayOf(best, fallback)
+        fallback?.let { row.add(minOf(1, row.size), it) }
+        row.add(best)
+        return row.toTypedArray()
     }
-    var occupied = widthOf(best).toLong() + (fallback?.let(widthOf) ?: 0)
-    val row = ArrayList<CandidateWord>()
-    val reservedCount = if (fallback != null) 2 else 1
-    for (candidate in candidates) {
-        if (candidate === best || candidate === fallback) continue
-        if (row.size + reservedCount >= capacity) break
-        val width = widthOf(candidate)
-        if (occupied + width > availableWidth) break
-        row.add(candidate)
-        occupied += width
+    val fallback = ordered.firstOrNull {
+        it.isFallback && !it.isPreferredFallback && !it.isDeferredFallback
     }
-    if (fallback != null && row.isEmpty()) return arrayOf(best, fallback)
-    fallback?.let { row.add(minOf(1, row.size), it) }
-    row.add(best)
-    return row.toTypedArray()
+    if (fallback != null && capacity >= 4) {
+        val reserved = place(fallback)
+        if (reserved.size >= 4) return reserved
+    }
+    return place(null)
 }
 
 /** A new first page follows current native ranking; only later pages skip the shown hint. */

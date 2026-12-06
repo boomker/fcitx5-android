@@ -36,33 +36,46 @@ import org.junit.Test
 /** Exercise scoped correction learning while restoring every touched user-data file. */
 class ShuangpinCorrectionLearningTest {
     @Test
-    fun repeatedCorrectionSelectionsPromoteGraduallyBehindALegalCandidate() = withIsolatedLearning { scene ->
+    fun shortViewportProbeIncludesDefaultCorrectionWithItsNativeIdentity() = withIsolatedLearning { scene ->
         val correction = scene.initialCorrection()
-        val initial = scene.candidates(CODE)
-        assertEquals("The default correction must start in the second slot", 1,
-            initial.indexOfFirst { it.identity() == correction })
-        val leadingLegal = initial.first().identity()
+        val native = scene.currentCandidates()
+        val correctionIndex = native.indexOfFirst { it.identity() == correction }
+        val snapshot = scene.api { getCandidateViewportSnapshot(1) }
+        assertTrue("Correction placement needs viewport measurement even without folded symbols",
+            snapshot.foldingEnabled)
+        val hinted = snapshot.candidates.filter { it.isFallback }
+        assertEquals("A short prefix lost the default correction", 1, hinted.size)
+        assertEquals(correction, hinted.single().identity())
+        assertEquals(correctionIndex, hinted.single().nativeIndex)
+        assertEquals(1, snapshot.candidates.count { it.nativeIndex == correctionIndex })
+        assertEquals(native.map { it.identity() }, scene.currentCandidates().map { it.identity() })
+    }
+
+    @Test
+    fun repeatedCorrectionSelectionsPromoteGraduallyWithoutAFirstSlotFloor() = withIsolatedLearning { scene ->
+        val correction = scene.initialCorrection()
         scene.choose(CODE, correction)
-        // The default display slot and the learned ranking are independent.
+        // The UI reserves its second slot only when at least four items fit.
+        // This complete native list retains score order, including index zero.
         // Start the promotion check after transitioning to adaptive placement.
         val adaptiveInitialIndex = scene.assertAdaptive(CODE, correction)
         scene.choose(CODE, correction)
-        assertTrue("The first two choices gave the correction an early promotion",
-            scene.assertAdaptive(CODE, correction) >= adaptiveInitialIndex)
+        assertTrue("A repeated choice worsened the correction's native rank",
+            scene.assertAdaptive(CODE, correction) <= adaptiveInitialIndex)
 
         scene.choose(CODE, correction)
         val thirdIndex = scene.assertAdaptive(CODE, correction)
-        assertTrue("Three confirmations did not respect the bounded promotion and legal-first floor",
-            thirdIndex in 1..maxOf(1, adaptiveInitialIndex - 1))
+        assertTrue("Three confirmations did not advance the correction toward the native head",
+            thirdIndex in 0..maxOf(0, adaptiveInitialIndex - 1))
         repeat(2) { scene.choose(CODE, correction) }
         val fifthIndex = scene.assertAdaptive(CODE, correction)
-        assertTrue("Five confirmations did not respect the gradual promotion and legal-first floor",
-            fifthIndex in 1..maxOf(1, thirdIndex - 1))
+        assertTrue("Five confirmations did not advance the correction toward the native head",
+            fifthIndex in 0..maxOf(0, thirdIndex - 1))
         repeat(12) { scene.choose(CODE, correction) }
         val seventeenthIndex = scene.assertAdaptive(CODE, correction)
         assertTrue("Repeated confirmations stopped improving the correction's rank", seventeenthIndex <= fifthIndex)
-        assertEquals("Correction learning displaced the leading legal candidate", leadingLegal,
-            scene.candidates(CODE).first().identity())
+        assertEquals("Repeated learning duplicated the primary correction", 1,
+            scene.candidates(CODE).count { it.identity() == correction })
     }
 
     @Test
@@ -127,7 +140,7 @@ class ShuangpinCorrectionLearningTest {
         repeat(3) { scene.choose(CODE, correction) }
         val learned = scene.candidates(CODE)
         val index = learned.indexOfFirst { it.identity() == correction }
-        assertTrue("The correction displaced the leading legal candidate", index > 0)
+        assertTrue("The learned correction disappeared before its reset action", index >= 0)
         assertFalse(learned[index].isFallback)
         scene.api {
             val actions = getCandidateActions(index)
@@ -155,7 +168,7 @@ class ShuangpinCorrectionLearningTest {
         assertEquals("Another learned word prevented the manual default override", correction,
             scene.initialCorrection())
         assertEquals("Resetting the correction erased the other word's choices", other.text,
-            scene.candidates(CODE).first().text)
+            scene.candidates(CODE).legalCandidatesExcluding(correction).first().text)
         scene.choose(CODE, other)
         assertEquals("Selecting a legal word cleared the forced-default override", correction,
             scene.initialCorrection())
@@ -243,8 +256,8 @@ class ShuangpinCorrectionLearningTest {
         val firstIndex = scene.assertAdaptive(CODE, correction)
         assertTrue("An explicit later-page selection did not clear the placement override", firstIndex < deferredIndex)
         repeat(2) { scene.choose(CODE, correction) }
-        assertTrue("Further confirmations exceeded the legal-first ranking floor",
-            scene.assertAdaptive(CODE, correction) in 1..maxOf(1, firstIndex - 1))
+        assertTrue("Further confirmations did not improve the resumed native ranking",
+            scene.assertAdaptive(CODE, correction) in 0..maxOf(0, firstIndex - 1))
     }
 
     @Test
@@ -278,11 +291,11 @@ class ShuangpinCorrectionLearningTest {
     }
 
     @Test
-    fun explicitNotVisibleContextDefersALearnedCorrectionAtNativeIndexFour() = withIsolatedLearning { scene ->
+    fun explicitNotVisibleContextDefersALearnedCorrectionAfterFourOrdinaryWords() = withIsolatedLearning { scene ->
         val correction = scene.initialCorrection()
         val ranked = scene.rankCorrectionBehindOrdinaryWords(correction, 4)
         val learnedIndex = ranked.indexOfFirst { it.identity() == correction }
-        assertEquals("The narrow-viewport premise requires native index four", 4, learnedIndex)
+        assertTrue("The narrow-viewport premise requires four preceding ordinary words", learnedIndex >= 4)
         assertFalse(ranked[learnedIndex].isFallback)
         assertFalse(ranked[learnedIndex].isDeferredFallback)
 
@@ -328,7 +341,7 @@ class ShuangpinCorrectionLearningTest {
             assertEquals("A hidden selection removed a useful correction route", identities,
                 retained.map { it.identity() }.toSet())
             assertBoundedUniqueCorrectionGroup(retained)
-            assertTrue("A correction displaced the leading legal candidate", mainIndex > 0)
+            assertTrue("The context-specific primary correction disappeared", mainIndex >= 0)
             assertFalse("The hidden selection did not create a same-code learning record",
                 learned[mainIndex].isFallback)
             assertFalse("The reliable context lost its primary correction", learned[mainIndex].isDeferredFallback)
@@ -399,7 +412,6 @@ class ShuangpinCorrectionLearningTest {
         val main = adaptiveGroup.filter { !it.value.isDeferredFallback }
         assertEquals("A tail alternative did not restore one adaptive group primary", 1, main.size)
         assertFalse("A tail alternative retained the default override", main.single().value.isFallback)
-        assertTrue("A tail alternative displaced the leading legal candidate", main.single().index > 0)
         assertTrue("Explicit choice left the main word locked behind all legal candidates",
             main.single().index < adaptive.indexOfLast { !it.isDeferredFallback })
     }
@@ -668,8 +680,7 @@ class ShuangpinCorrectionLearningTest {
             assertEquals("Expected one default-placement correction for $activeScheme/$code: ${state ?: candidates}",
                 1, corrections.size)
             val correction = corrections.single()
-            assertEquals("The default correction was not in the second native slot",
-                minOf(1, candidates.lastIndex), correction.index)
+            assertDefaultCorrectionGroup(candidates)
             assertFalse("A default correction was also marked off-page", correction.value.isDeferredFallback)
             return correction.value.identity()
         }
@@ -751,7 +762,6 @@ class ShuangpinCorrectionLearningTest {
             val candidates = candidates(code)
             val index = candidates.indexOfFirst { it.identity() == correction }
             assertTrue("The learned correction disappeared: $candidates", index >= 0)
-            assertTrue("The correction displaced the leading legal candidate: $candidates", index > 0)
             assertFalse("A learned correction retained its initial-placement hint", candidates[index].isFallback)
             assertFalse("A learned correction retained a manual off-page override", candidates[index].isDeferredFallback)
             return index
@@ -830,9 +840,12 @@ class ShuangpinCorrectionLearningTest {
             val main = candidates.withIndex().filter { it.value.isFallback }
             assertEquals("Expected exactly one default homepage correction: $candidates", 1, main.size)
             assertFalse("The default main correction was marked deferred", main.single().value.isDeferredFallback)
-            assertEquals("The default main correction did not occupy the second native slot", 1, main.single().index)
             val group = candidates.filter { it.isFallback || it.isDeferredFallback }
             assertBoundedUniqueCorrectionGroup(group)
+            candidates.withIndex().filter { it.value.isDeferredFallback }.forEach {
+                assertTrue("A hidden alternative preceded the score-ranked primary correction",
+                    main.single().index < it.index)
+            }
             val lastLegal = candidates.indexOfLast { !it.isFallback && !it.isDeferredFallback }
             candidates.withIndex().filter { it.value.isDeferredFallback }.forEach {
                 assertTrue("An alternate correction appeared ahead of a legal candidate", it.index > lastLegal)

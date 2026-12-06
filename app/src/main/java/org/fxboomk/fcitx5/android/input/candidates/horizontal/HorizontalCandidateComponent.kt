@@ -987,10 +987,7 @@ class HorizontalCandidateComponent :
                     measuredCandidateWidth(it, layoutMinWidth)
                 }
             } else {
-                val fallbackLimit = fallbackCandidateRowWidthLimit(candidates, availableWidth, dividerWidth) {
-                    measuredCandidateWidth(it, layoutMinWidth)
-                }
-                IntArray(candidates.size) { if (it <= 1) fallbackLimit else Int.MAX_VALUE }
+                IntArray(candidates.size) { Int.MAX_VALUE }
             }
             rowWidthKey = key
         }

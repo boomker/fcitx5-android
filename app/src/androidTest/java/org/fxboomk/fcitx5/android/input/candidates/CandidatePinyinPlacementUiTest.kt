@@ -473,17 +473,25 @@ class CandidatePinyinPlacementUiTest {
 
     @Test
     fun highlightingBoldsOnlyTheCandidateBodyAndRestoresItsTypeface() = onMain {
-        val ui = CandidateItemUi(context, ThemePreset.MaterialLight, Typeface.MONOSPACE)
-        ui.updateCandidate(word("行", "(háng)", top = true))
-        val originalBodyStyle = ui.text.typeface.style
-        val pinyinTypeface = ui.pinyinText.typeface
+        val typefaces = listOf(
+            Typeface.MONOSPACE to Typeface.BOLD,
+            Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) to Typeface.BOLD,
+            Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC) to Typeface.BOLD_ITALIC,
+            Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC) to Typeface.BOLD_ITALIC,
+        )
+        for ((typeface, highlightedStyle) in typefaces) {
+            val ui = CandidateItemUi(context, ThemePreset.MaterialLight, typeface)
+            ui.updateCandidate(word("行", "(háng)", top = true))
+            val originalBodyStyle = ui.text.typeface.style
+            val pinyinTypeface = ui.pinyinText.typeface
 
-        ui.setActive(true)
-        assertEquals(Typeface.BOLD, ui.text.typeface.style)
-        assertEquals(pinyinTypeface, ui.pinyinText.typeface)
+            ui.setActive(true)
+            assertEquals(highlightedStyle, ui.text.typeface.style)
+            assertEquals(pinyinTypeface, ui.pinyinText.typeface)
 
-        ui.setActive(false)
-        assertEquals(originalBodyStyle, ui.text.typeface.style)
+            ui.setActive(false)
+            assertEquals(originalBodyStyle, ui.text.typeface.style)
+        }
     }
 
     @Test

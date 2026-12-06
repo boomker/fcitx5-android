@@ -32,6 +32,8 @@ data class CandidateWord @JvmOverloads constructor(
     val isBestAbbreviation: Boolean = false,
     /** Native pinyin annotation belongs above the candidate instead of beside it. */
     val isPinyinAnnotationOnTop: Boolean = false,
+    /** Length-matched recovery takes precedence over default second-slot placement. */
+    val isPreferredFallback: Boolean = false,
 ) {
     val topPinyinAnnotation: String?
         get() = if (isPinyinAnnotationOnTop && displayComment == null) {
