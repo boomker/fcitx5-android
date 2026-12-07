@@ -23,8 +23,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.input.InputView
+import org.fxboomk.fcitx5.android.input.action.SymbolKeyboardAction
 import org.fxboomk.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fxboomk.fcitx5.android.input.bar.ui.IdleUi
+import org.fxboomk.fcitx5.android.input.config.ConfigurableButton
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
@@ -107,6 +109,76 @@ class PickerWindowRotationTest {
                                 ?.any { it.isShown && it.width > 0 && it.height > 0 } == true
                     }
                 }
+            }
+        } finally {
+            onMain { activity.finish() }
+        }
+    }
+
+    @Test
+    fun toolbarSymbolTogglesBackToTextAfterNumberOrTextLayout() {
+        val activity = instrumentation.startActivitySync(
+            Intent(context, GestureEditingTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as GestureEditingTestActivity
+        try {
+            val service = showEditor(activity, android.R.id.edit, InputType.TYPE_CLASS_TEXT)
+            val barField = InputView::class.java.getDeclaredField("kawaiiBar").apply { isAccessible = true }
+            val idleUiField = KawaiiBarComponent::class.java.getDeclaredField("_idleUi").apply {
+                isAccessible = true
+            }
+            val ui = onMain { idleUiField.get(barField.get(service.inputView)) as IdleUi }
+            val buttonsField = ui.buttonsUi.javaClass.getDeclaredField("buttons").apply {
+                isAccessible = true
+            }
+            @Suppress("UNCHECKED_CAST")
+            val originalButtons = onMain { buttonsField.get(ui.buttonsUi) as List<ConfigurableButton> }
+            try {
+                onMain { ui.buttonsUi.updateConfig(listOf(ConfigurableButton(SymbolKeyboardAction.id))) }
+                await("toolbar symbol button") {
+                    ui.buttonsUi.getButton(SymbolKeyboardAction.id)?.isShown == true
+                }
+                for (initialLayout in listOf(NumberKeyboard.Name, TextKeyboard.Name)) {
+                    for (initialPicker in listOf(null, PickerWindow.Key.Emoji, PickerWindow.Key.Kaomoji)) {
+                        onMain {
+                            windowManager(service).attachWindow(KeyboardWindow)
+                            (windowManager(service).getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                                .switchLayout(initialLayout, remember = false)
+                        }
+                        await("$initialLayout before toggling symbols") {
+                            service.inputView?.allViews?.any {
+                                it.isShown && it.width > 0 && it.height > 0 &&
+                                    if (initialLayout == NumberKeyboard.Name) it is NumberKeyboard
+                                    else it is TextKeyboard
+                            } == true
+                        }
+                        if (initialPicker != null) {
+                            onMain { windowManager(service).attachWindow(initialPicker) }
+                            await("$initialPicker before toggling symbols") {
+                                (windowManager(service).currentWindowOrNull() as? PickerWindow)?.key == initialPicker
+                            }
+                        }
+                        repeat(2) {
+                            onMain {
+                                val button = requireNotNull(ui.buttonsUi.getButton(SymbolKeyboardAction.id))
+                                assertTrue(button.performClick())
+                            }
+                            await("symbol panel after toolbar click") {
+                                (windowManager(service).currentWindowOrNull() as? PickerWindow)?.key == PickerWindow.Key.Symbol
+                            }
+                            onMain {
+                                val button = requireNotNull(ui.buttonsUi.getButton(SymbolKeyboardAction.id))
+                                assertTrue(button.performClick())
+                            }
+                            await("symbol toggle must show text after $initialLayout / $initialPicker") {
+                                windowManager(service).currentWindowOrNull() is KeyboardWindow &&
+                                    service.inputView?.allViews?.filterIsInstance<TextKeyboard>()
+                                        ?.any { it.isShown && it.width > 0 && it.height > 0 } == true
+                            }
+                        }
+                    }
+                }
+            } finally {
+                onMain { ui.buttonsUi.updateConfig(originalButtons) }
             }
         } finally {
             onMain { activity.finish() }
@@ -199,7 +271,7 @@ class PickerWindowRotationTest {
         try {
             onMain {
                 resetOnFocus.setValue(true)
-                if (key == PickerWindow.Key.Symbol) symbolStyle.setValue(SymbolPanelStyle.TopBar)
+                if (key == PickerWindow.Key.Symbol) symbolStyle.setValue(SymbolPanelStyle.BottomBar)
             }
             activity = instrumentation.startActivitySync(
                 Intent(context, GestureEditingTestActivity::class.java)

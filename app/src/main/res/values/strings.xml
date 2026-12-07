@@ -1298,8 +1298,8 @@
     <!-- Addon display names -->
     <string name="addon_unicode_name">Character set extensions</string>
     <string name="symbol_panel_style">Symbol panel style</string>
-    <string name="symbol_panel_style_sidebar">Sidebar groups (new version)</string>
-    <string name="symbol_panel_style_top_bar">Top group bar (old version)</string>
+    <string name="symbol_panel_style_sidebar">Sidebar groups</string>
+    <string name="symbol_panel_style_bottom_bar">Bottom group bar</string>
     <string name="text_keyboard_layout_switch_target">Target</string>
     <string name="text_keyboard_layout_switch_target_default">Default (?123 / last symbol layout)</string>
     <string name="text_keyboard_layout_switch_target_text">Text keyboard</string>

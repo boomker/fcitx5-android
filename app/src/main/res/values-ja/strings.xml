@@ -1284,8 +1284,8 @@
     <!-- Addon display names -->
     <string name="addon_unicode_name">文字セット拡張</string>
     <string name="symbol_panel_style">記号パネルのスタイル</string>
-    <string name="symbol_panel_style_sidebar">サイドグループ（新版）</string>
-    <string name="symbol_panel_style_top_bar">上部グループバー（旧版）</string>
+    <string name="symbol_panel_style_sidebar">サイドグループ</string>
+    <string name="symbol_panel_style_bottom_bar">下部グループバー</string>
     <string name="text_keyboard_layout_switch_target">ターゲット</string>
     <string name="text_keyboard_layout_switch_target_default">デフォルト（?123 / 前回の記号レイアウト）</string>
     <string name="text_keyboard_layout_switch_target_text">テキストキーボード</string>

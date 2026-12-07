@@ -35,6 +35,7 @@ import org.fxboomk.fcitx5.android.input.editing.GestureEditingWindow
 import org.fxboomk.fcitx5.android.input.bar.ui.ToolButton
 import org.fxboomk.fcitx5.android.input.keyboard.LangSwitchBehavior
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.switchToEnglishInputMode
 import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 import org.fxboomk.fcitx5.android.input.status.StatusAreaWindow
@@ -550,9 +551,17 @@ data object SymbolKeyboardAction : ButtonAction() {
         view: View?,
         onActionComplete: (() -> Unit)?
     ) {
-        // Attach the symbol picker straight from the Kawaii Bar / status area.
-        windowManager.attachWindow(PickerWindow.Key.Symbol)
-        onActionComplete?.invoke()
+        if ((windowManager.currentWindowOrNull() as? PickerWindow)?.key == PickerWindow.Key.Symbol) {
+            (windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                .switchLayout(TextKeyboard.Name)
+            ContextCompat.getMainExecutor(service).execute {
+                windowManager.attachWindow(KeyboardWindow)
+                onActionComplete?.invoke()
+            }
+        } else {
+            windowManager.attachWindow(PickerWindow.Key.Symbol)
+            onActionComplete?.invoke()
+        }
     }
 }
 

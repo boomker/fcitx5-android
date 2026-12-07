@@ -1124,8 +1124,8 @@
     <!-- 附加元件顯示名稱 -->
     <string name="addon_unicode_name">字元集擴充</string>
     <string name="symbol_panel_style">符號面板風格</string>
-    <string name="symbol_panel_style_sidebar">左側分組欄（新版）</string>
-    <string name="symbol_panel_style_top_bar">頂部分組欄（舊版）</string>
+    <string name="symbol_panel_style_sidebar">左側分組欄</string>
+    <string name="symbol_panel_style_bottom_bar">底部分組欄</string>
     <string name="text_keyboard_layout_switch_target">目標</string>
     <string name="text_keyboard_layout_switch_target_default">預設（?123 / 上次符號佈局）</string>
     <string name="text_keyboard_layout_switch_target_text">文字鍵盤</string>

@@ -1177,8 +1177,8 @@
     <!-- 附加组件显示名称 -->
     <string name="addon_unicode_name">字符集扩展</string>
     <string name="symbol_panel_style">符号面板风格</string>
-    <string name="symbol_panel_style_sidebar">左侧分组栏（新版）</string>
-    <string name="symbol_panel_style_top_bar">顶部分组栏（旧版）</string>
+    <string name="symbol_panel_style_sidebar">左侧分组栏</string>
+    <string name="symbol_panel_style_bottom_bar">底部分组栏</string>
     <string name="text_keyboard_layout_switch_target">目标</string>
     <string name="text_keyboard_layout_switch_target_default">默认（?123 / 上次符号布局）</string>
     <string name="text_keyboard_layout_switch_target_text">文本键盘</string>

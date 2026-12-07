@@ -1165,8 +1165,8 @@
     <!-- Addon display names -->
     <string name="addon_unicode_name">문자 집합 확장</string>
     <string name="symbol_panel_style">기호 패널 스타일</string>
-    <string name="symbol_panel_style_sidebar">측면 그룹 (새 버전)</string>
-    <string name="symbol_panel_style_top_bar">상단 그룹 표시줄 (이전 버전)</string>
+    <string name="symbol_panel_style_sidebar">측면 그룹</string>
+    <string name="symbol_panel_style_bottom_bar">하단 그룹 표시줄</string>
     <string name="text_keyboard_layout_switch_target">대상</string>
     <string name="text_keyboard_layout_switch_target_default">기본 (?123 / 마지막 기호 레이아웃)</string>
     <string name="text_keyboard_layout_switch_target_text">텍스트 키보드</string>

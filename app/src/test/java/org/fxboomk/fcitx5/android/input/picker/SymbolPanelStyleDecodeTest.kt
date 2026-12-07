@@ -11,25 +11,25 @@ import org.junit.Test
 /**
  * `symbol_panel_style` 已写进用户偏好，枚举改名后必须继续能读旧值。
  *
- * 旧版本把「顶部分组栏」这个风格存成 `BottomBar`；若这里退化成默认值，
- * 升级用户的面板风格会被静默重置。
+ * 横向分组栏曾使用 `TopBar` 和 `BottomBar`，两者都应读取为底部分组栏，
+ * 同时保留用户已选择的侧栏风格。
  */
 class SymbolPanelStyleDecodeTest {
 
     @Test
-    fun legacyBottomBarValueDecodesToTopBar() {
-        assertEquals(SymbolPanelStyle.TopBar, SymbolPanelStyle.fromStored("BottomBar"))
+    fun legacyTopBarValueDecodesToBottomBar() {
+        assertEquals(SymbolPanelStyle.BottomBar, SymbolPanelStyle.fromStored("TopBar"))
     }
 
     @Test
     fun currentNamesDecodeAsThemselves() {
         assertEquals(SymbolPanelStyle.Sidebar, SymbolPanelStyle.fromStored("Sidebar"))
-        assertEquals(SymbolPanelStyle.TopBar, SymbolPanelStyle.fromStored("TopBar"))
+        assertEquals(SymbolPanelStyle.BottomBar, SymbolPanelStyle.fromStored("BottomBar"))
     }
 
     @Test
     fun unknownValueFallsBackToDefaultInsteadOfCrashing() {
-        assertEquals(SymbolPanelStyle.Sidebar, SymbolPanelStyle.fromStored("no-such-style"))
-        assertEquals(SymbolPanelStyle.Sidebar, SymbolPanelStyle.fromStored(""))
+        assertEquals(SymbolPanelStyle.BottomBar, SymbolPanelStyle.fromStored("no-such-style"))
+        assertEquals(SymbolPanelStyle.BottomBar, SymbolPanelStyle.fromStored(""))
     }
 }

@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -38,6 +39,7 @@ import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView.OnGestureList
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction.SymAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
+import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.KeyDef
 import org.fxboomk.fcitx5.android.input.keyboard.ImageKeyView
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
@@ -50,6 +52,13 @@ import org.fxboomk.fcitx5.android.utils.alpha
 import org.fxboomk.fcitx5.android.utils.rippleDrawable
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
+import splitties.views.dsl.core.add
+import splitties.views.dsl.constraintlayout.centerVertically
+import splitties.views.dsl.constraintlayout.lParams
+import splitties.views.dsl.constraintlayout.leftOfParent
+import splitties.views.dsl.constraintlayout.leftToRightOf
+import splitties.views.dsl.constraintlayout.rightOfParent
+import splitties.views.dsl.constraintlayout.rightToLeftOf
 
 /**
  * 符号面板，**面板独占整个键盘区域**：
@@ -58,27 +67,27 @@ import splitties.views.dsl.core.Ui
  * 分组栏摆在哪由 [SymbolPanelStyle] 决定，两套风格共用同一份分组数据与交互：
  *
  * ```
- * [SymbolPanelStyle.Sidebar]（默认，新版）
+ * [SymbolPanelStyle.Sidebar]
  * ┌────────┬──────────────────────────────┐
  * │ 分组栏  │  符号网格（可纵向滚动）        │
  * │ (纵向)  │  每行 N 个                    │
  * │  最近   │                              │
  * │  ...   │                              │
  * ├────────┤                              │
- * │  ⌨  ⌫  │                              │
+ * │    ⌫   │                              │
  * └────────┴──────────────────────────────┘
  *
- * [SymbolPanelStyle.TopBar]（旧版）
+ * [SymbolPanelStyle.BottomBar]（默认）
  * ┌──────────────────────────────────────────┐
- * │ ⌨  │ 最近 标点 数学 …（可横向拖动）  │  ⌫   │
- * ├────┴──────────────────────────────┴──────┤
  * │  符号网格（可纵向滚动），每行 N 个           │
+ * ├────┬──────────────────────────────┬──────┤
+ * │ ABC │ 最近 标点 数学 …（可横向拖动） │  ⌫   │
  * └──────────────────────────────────────────┘
  * ```
  *
  * 键盘级操作只有这两枚小键，与 Foxy 的 `ly.j` / `ly.k` 一一对应：
  *
- * - **⌨** 返回文字键盘（与 Foxy `gu.java` case 8 的 `k5("default")` 同义）；
+ * - **ABC** 返回文字键盘（与 Foxy `gu.java` case 8 的 `k5("default")` 同义）；
  * - **⌫** 退格删除，长按连续删除（与 Foxy case 15 的 `wz(j30.BACKSPACE, 0)` 同义）。
  *
  * 符号、emoji 和颜文字使用各自的面板，可以通过布局按键切换
@@ -116,9 +125,7 @@ class SymbolPanelUi(
         const val SIDEBAR_ITEM_HEIGHT_DP = 40
         const val UTILITY_ROW_HEIGHT_DP = 40
 
-        /** [SymbolPanelStyle.TopBar]：顶栏高度、两端功能键宽度、分组标签最小宽度与内边距。 */
-        const val TOP_BAR_HEIGHT_DP = 40
-        const val UTILITY_KEY_WIDTH_DP = 56
+        /** [SymbolPanelStyle.BottomBar]：分组标签最小宽度与内边距。 */
         const val TAB_MIN_WIDTH_DP = 48
         const val TAB_PADDING_H_DP = 12
 
@@ -420,7 +427,7 @@ class SymbolPanelUi(
 
     private fun buildSidebarRecycler() = RecyclerView(ctx).apply {
         id = View.generateViewId()
-        layoutManager = if (style == SymbolPanelStyle.TopBar) {
+        layoutManager = if (style == SymbolPanelStyle.BottomBar) {
             // 横向排列，分组较多时可左右拖动
             LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false)
         } else {
@@ -505,33 +512,45 @@ class SymbolPanelUi(
         }
     }
 
-    /** 上：顶栏 = 分组栏（横向，可拖动） · ⌫；下：符号网格。 */
-    private fun buildTopBarLayout(): View {
-        val keyLp = {
-            LinearLayout.LayoutParams(
-                ctx.dp(UTILITY_KEY_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT
-            )
+    /** 上：符号网格；下：ABC · 分组栏（横向，可拖动） · ⌫。 */
+    private fun buildBottomBarLayout(): View {
+        // Match the number keypad's ABC width and one of its four equal-height rows.
+        val keyWidth = NumberKeyboard.Layout.last().first().appearance.percentWidth
+        val back = pickerBackToKeyboardKey(ctx, theme, keyActionListener).apply {
+            id = View.generateViewId()
         }
-        val topBar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(
-                sidebarRecycler,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            )
-            addView(backspaceKey(), keyLp())
+        val delete = backspaceKey().apply { id = View.generateViewId() }
+        val bottomBar = ConstraintLayout(ctx).apply {
+            add(back, lParams(0, ViewGroup.LayoutParams.MATCH_PARENT) {
+                leftOfParent()
+                centerVertically()
+                matchConstraintPercentWidth = keyWidth
+            })
+            add(delete, lParams(0, ViewGroup.LayoutParams.MATCH_PARENT) {
+                rightOfParent()
+                centerVertically()
+                matchConstraintPercentWidth = keyWidth
+            })
+            add(sidebarRecycler, lParams(0, ViewGroup.LayoutParams.MATCH_PARENT) {
+                leftToRightOf(back)
+                rightToLeftOf(delete)
+                centerVertically()
+            })
         }
 
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(
-                topBar,
+                gridRecycler,
                 LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(TOP_BAR_HEIGHT_DP)
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, NumberKeyboard.Layout.size - 1f
                 )
             )
             addView(
-                gridRecycler,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                bottomBar,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                )
             )
         }
     }
@@ -550,7 +569,7 @@ class SymbolPanelUi(
         gridRecycler = buildGridRecycler()
         val content = when (style) {
             SymbolPanelStyle.Sidebar -> buildSidebarLayout()
-            SymbolPanelStyle.TopBar -> buildTopBarLayout()
+            SymbolPanelStyle.BottomBar -> buildBottomBarLayout()
         }
         rootContainer.addView(
             content,
@@ -623,7 +642,7 @@ class SymbolPanelUi(
         sidebarAdapter.notifyDataSetChanged()
         // 横向分组栏：点到边缘半露的标签时，把它完整滑进视野。
         // 纵向分组栏不需要——标签是整行等宽的，点谁谁本来就完整可见。
-        if (style == SymbolPanelStyle.TopBar) {
+        if (style == SymbolPanelStyle.BottomBar) {
             sidebarRecycler.smoothScrollToPosition(index)
         }
         applySelectedGroup()

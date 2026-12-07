@@ -1281,8 +1281,8 @@
     <!-- Addon display names -->
     <string name="addon_unicode_name">Zeichensatzerweiterungen</string>
     <string name="symbol_panel_style">Stil der Symboltafel</string>
-    <string name="symbol_panel_style_sidebar">Seitliche Gruppen (neue Version)</string>
-    <string name="symbol_panel_style_top_bar">Obere Gruppenleiste (alte Version)</string>
+    <string name="symbol_panel_style_sidebar">Seitliche Gruppen</string>
+    <string name="symbol_panel_style_bottom_bar">Untere Gruppenleiste</string>
     <string name="text_keyboard_layout_switch_target">Ziel</string>
     <string name="text_keyboard_layout_switch_target_default">Standard (?123 / letztes Symbol-Layout)</string>
     <string name="text_keyboard_layout_switch_target_text">Texttastatur</string>

@@ -683,13 +683,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
 
         /**
-         * 符号 / 表情 / 颜文字面板的呈现风格，见 [SymbolPanelStyle]。
+         * 符号面板的呈现风格，见 [SymbolPanelStyle]。
          *
-         * 默认 [SymbolPanelStyle.Sidebar]（新版左侧分组栏）：沿用既有外观，老用户升级后
-         * 第一眼不变；想换旧版顶部分组栏的用户自己到「便捷功能 → 表情和符号」切。
+         * 默认 [SymbolPanelStyle.BottomBar]（底部分组栏）。
          *
-         * 这里不用 [enumList]：旧版本把 [SymbolPanelStyle.TopBar] 存成 `BottomBar`，
-         * 枚举改名后必须继续能解码，否则存量用户的偏好会被静默重置。
+         * 这里不用 [enumList]：继续接受旧版本保存的 `TopBar`，将其迁移到底部分组栏。
          */
         private val symbolPanelStyleCodec =
             object : ManagedPreference.StringLikeCodec<SymbolPanelStyle> {
@@ -700,14 +698,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val symbolPanelStyle = ManagedPreference.PStringLike(
             sharedPreferences,
             "symbol_panel_style",
-            SymbolPanelStyle.Sidebar,
+            SymbolPanelStyle.BottomBar,
             symbolPanelStyleCodec
         ).apply {
             register()
             val ui = ManagedPreferenceUi.StringList(
                 R.string.symbol_panel_style,
                 "symbol_panel_style",
-                SymbolPanelStyle.Sidebar,
+                SymbolPanelStyle.BottomBar,
                 symbolPanelStyleCodec,
                 SymbolPanelStyle.entries,
                 SymbolPanelStyle.entries.map { it.stringRes }

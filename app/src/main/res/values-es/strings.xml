@@ -1164,8 +1164,8 @@
     <!-- Addon display names -->
     <string name="addon_unicode_name">Extensiones de conjuntos de caracteres</string>
     <string name="symbol_panel_style">Estilo del panel de símbolos</string>
-    <string name="symbol_panel_style_sidebar">Grupos laterales (nueva versión)</string>
-    <string name="symbol_panel_style_top_bar">Barra de grupos superior (versión anterior)</string>
+    <string name="symbol_panel_style_sidebar">Grupos laterales</string>
+    <string name="symbol_panel_style_bottom_bar">Barra de grupos inferior</string>
     <string name="text_keyboard_layout_switch_target">Destino</string>
     <string name="text_keyboard_layout_switch_target_default">Predeterminado (?123 / último diseño de símbolos)</string>
     <string name="text_keyboard_layout_switch_target_text">Teclado de texto</string>

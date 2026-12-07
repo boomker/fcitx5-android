@@ -8,13 +8,13 @@ import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.prefs.ManagedPreferenceEnum
 
 /**
- * 符号 / 表情 / 颜文字面板的**呈现风格**。
+ * 符号面板的**呈现风格**。
  *
  * 两种风格共用同一份分组数据、同一套交互（点按上屏、长按弹肤色、最近使用、
  * 自备 catalog、主题配色），差异只在于分组栏摆在哪：
  *
- * - [Sidebar]：分组栏竖在左侧（新版），⌨ / ⌫ 两枚键在分组栏底部；
- * - [TopBar]：分组栏横在顶部（旧版），⌨ / ⌫ 两枚键分居顶栏两端，
+ * - [Sidebar]：分组栏竖在左侧，⌫ 键在分组栏底部；
+ * - [BottomBar]：默认风格，分组栏横在底部，ABC / ⌫ 两枚键分居底栏两端，
  *   分组标签超出宽度时可左右拖动。
  *
  * 之所以做成枚举而不是两个 UI 类：面板的网格、适配器、最近使用、策略过滤
@@ -22,17 +22,12 @@ import org.fxboomk.fcitx5.android.data.prefs.ManagedPreferenceEnum
  */
 enum class SymbolPanelStyle(override val stringRes: Int) : ManagedPreferenceEnum {
     Sidebar(R.string.symbol_panel_style_sidebar),
-    TopBar(R.string.symbol_panel_style_top_bar);
+    BottomBar(R.string.symbol_panel_style_bottom_bar);
 
     companion object {
-        /**
-         * 旧版本把这个风格存成 `BottomBar`。枚举改名后旧值会解析失败，
-         * 必须继续接受，否则升级用户的偏好会被静默重置。
-         */
-        private const val LEGACY_TOP_BAR = "BottomBar"
-
+        /** 顶部分组栏迁移到底部，继续接受旧版本保存的 `TopBar`。 */
         fun fromStored(raw: String): SymbolPanelStyle = runCatching {
-            if (raw == LEGACY_TOP_BAR) TopBar else enumValueOf(raw)
-        }.getOrDefault(Sidebar)
+            if (raw == "TopBar") BottomBar else enumValueOf(raw)
+        }.getOrDefault(BottomBar)
     }
 }
