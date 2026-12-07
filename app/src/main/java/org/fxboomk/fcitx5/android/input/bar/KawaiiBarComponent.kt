@@ -25,6 +25,7 @@ import android.widget.ViewAnimator
 import android.widget.inline.InlineContentView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.Job
@@ -82,6 +83,7 @@ import org.fxboomk.fcitx5.android.input.editing.TextEditingWindow
 import org.fxboomk.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 import org.fxboomk.fcitx5.android.input.predict.AiSuggestionStripComponent
 import org.fxboomk.fcitx5.android.input.predict.LlmPrefs
@@ -497,7 +499,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ui.menuButton.setOnClickListener {
             restoreVirtualKeyboardMode()
             if (windowManager.currentWindowOrNull() is PickerWindow) {
-                windowManager.attachWindow(KeyboardWindow)
+                (windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                    .switchLayout(TextKeyboard.Name)
+                // Match the picker's ABC key: attach only after the queued layout switch.
+                ContextCompat.getMainExecutor(context).execute {
+                    windowManager.attachWindow(KeyboardWindow)
+                }
                 return@setOnClickListener
             }
             if (idleUi.currentState == IdleUi.State.Clipboard) {

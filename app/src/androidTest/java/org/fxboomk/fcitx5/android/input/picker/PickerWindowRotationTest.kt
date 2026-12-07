@@ -23,9 +23,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.input.InputView
+import org.fxboomk.fcitx5.android.input.bar.KawaiiBarComponent
+import org.fxboomk.fcitx5.android.input.bar.ui.IdleUi
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
 import org.junit.Assert.assertEquals
@@ -60,6 +63,55 @@ class PickerWindowRotationTest {
     @Test
     fun kaomojiPanelSurvivesRotationAndFreshInputReturnsToKeyboard() =
         assertPickerSurvivesRotation(PickerWindow.Key.Kaomoji)
+
+    @Test
+    fun toolbarBackFromEveryPickerReturnsToTextAfterNumberOrTextLayout() {
+        val activity = instrumentation.startActivitySync(
+            Intent(context, GestureEditingTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as GestureEditingTestActivity
+        try {
+            val service = showEditor(activity, android.R.id.edit, InputType.TYPE_CLASS_TEXT)
+            val barField = InputView::class.java.getDeclaredField("kawaiiBar").apply { isAccessible = true }
+            val idleUiField = KawaiiBarComponent::class.java.getDeclaredField("_idleUi").apply {
+                isAccessible = true
+            }
+            for (initialLayout in listOf(NumberKeyboard.Name, TextKeyboard.Name)) {
+                for (key in PickerWindow.Key.entries) {
+                    onMain {
+                        windowManager(service).attachWindow(KeyboardWindow)
+                        (windowManager(service).getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                            .switchLayout(initialLayout, remember = false)
+                    }
+                    await("$initialLayout before opening $key") {
+                        service.inputView?.allViews?.any {
+                            it.isShown && it.width > 0 && it.height > 0 &&
+                                if (initialLayout == NumberKeyboard.Name) it is NumberKeyboard
+                                else it is TextKeyboard
+                        } == true
+                    }
+                    onMain { windowManager(service).attachWindow(key) }
+                    await("$key toolbar back button") {
+                        val bar = barField.get(service.inputView) as KawaiiBarComponent
+                        val ui = idleUiField.get(bar) as? IdleUi
+                        (windowManager(service).currentWindowOrNull() as? PickerWindow)?.key == key &&
+                            ui?.menuButton?.isShown == true
+                    }
+                    onMain {
+                        val bar = barField.get(service.inputView) as KawaiiBarComponent
+                        val ui = idleUiField.get(bar) as IdleUi
+                        assertTrue(ui.menuButton.performClick())
+                    }
+                    await("toolbar back from $key must show text after $initialLayout") {
+                        windowManager(service).currentWindowOrNull() is KeyboardWindow &&
+                            service.inputView?.allViews?.filterIsInstance<TextKeyboard>()
+                                ?.any { it.isShown && it.width > 0 && it.height > 0 } == true
+                    }
+                }
+            }
+        } finally {
+            onMain { activity.finish() }
+        }
+    }
 
     @Test
     fun cachedPickerSubgroupsSurviveRebuildsIndependently() {
