@@ -20,6 +20,7 @@ import androidx.preference.PreferenceManager
 import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.input.voice.js.JsVoiceProviders
+import splitties.resources.styledColor
 
 /** Application language selection shared by activities and input-method UI. */
 object AppLanguage {
@@ -57,7 +58,9 @@ object AppLanguage {
         key = PREFERENCE_KEY
         setTitle(R.string.language)
         setDialogTitle(R.string.language)
-        icon = ContextCompat.getDrawable(context, R.drawable.ic_baseline_language_24)
+        icon = ContextCompat.getDrawable(context, R.drawable.ic_baseline_translate_24)?.apply {
+            setTint(context.styledColor(android.R.attr.colorControlNormal))
+        }
         entries = languageLabels(context)
         entryValues = languageTags()
         value = selectedTag(context)
