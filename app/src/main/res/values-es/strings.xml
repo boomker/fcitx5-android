@@ -1078,6 +1078,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d sobrescritura(s)</string>
     <string name="custom_shuangpin_syllables_hint">Una asignación por línea: pinyin completo=dos teclas. Puedes separar varias teclas con comas.</string>
     <string name="custom_shuangpin_syllables_invalid">Sobrescritura de sílaba no válida. Usa líneas como ju=jv o shi=ui,is.</string>
+    <string name="custom_shuangpin_import_mapping">Importar esquema desde archivo</string>
+    <string name="custom_shuangpin_import_mapping_hint">Compatible con texto sp.dat / ini. Las líneas no reconocidas se omiten.</string>
+    <string name="custom_shuangpin_import_success">Importado: %1$d iniciales, %2$d finales, %3$d sobrescrituras de sílabas</string>
+    <string name="custom_shuangpin_import_empty">No hay asignaciones reconocibles en el archivo.</string>
+    <string name="custom_shuangpin_import_read_failed">No se pudo leer el archivo seleccionado.</string>
+    <string name="custom_shuangpin_import_skipped_hint">Líneas omitidas:</string>
     <string name="swipe_action_timing_no_code_no_candidates">Sin código, sin candidatos</string>
     <string name="swipe_action_timing_code_and_candidates">Con código y candidatos</string>
     <string name="swipe_action_timing_no_code_candidates">Sin código, con candidatos</string>

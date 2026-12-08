@@ -5,19 +5,27 @@
 package org.fxboomk.fcitx5.android.ui.main.settings.im
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.EditTextPreferenceDialogFragmentCompat
 import androidx.preference.ListPreference
 import androidx.preference.ListPreferenceDialogFragmentCompat
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.SubtypeManager
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinScheme
@@ -36,6 +44,14 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
     private var scheme: CustomShuangpinScheme = CustomShuangpinSchemeCodec.defaultScheme()
     private var dirty = false
     private var buildingPreferences = true
+    private lateinit var importLauncher: ActivityResultLauncher<Array<String>>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let(::importSchemeFrom)
+        }
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         scheme = CustomShuangpinSchemeStore.load()
@@ -111,6 +127,19 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
         )
 
         screen.addPreference(
+            Preference(context).apply {
+                key = KEY_IMPORT
+                title = context.getString(R.string.custom_shuangpin_import_mapping)
+                summary = context.getString(R.string.custom_shuangpin_import_mapping_hint)
+                isPersistent = false
+                setOnPreferenceClickListener {
+                    importLauncher.launch(arrayOf("*/*"))
+                    true
+                }
+            }
+        )
+
+        screen.addPreference(
             EditTextPreference(context).apply {
                 key = KEY_ZERO_INITIAL
                 title = context.getString(R.string.custom_shuangpin_zero_initial)
@@ -125,7 +154,6 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
                         return@setOnPreferenceChangeListener false
                     }
                     persist(scheme.copy(zeroInitial = zeroInitial))
-                    true
                 }
             }
         )
@@ -229,8 +257,7 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
                 val parsed = parseSyllableOverrides(editText.text.toString())
                 if (parsed == null) {
                     context.toast(R.string.custom_shuangpin_syllables_invalid)
-                } else {
-                    persist(scheme.copy(syllables = parsed))
+                } else if (persist(scheme.copy(syllables = parsed))) {
                     findPreference<Preference>(KEY_SYLLABLES)?.summary =
                         syllableSummary(context)
                 }
@@ -260,12 +287,70 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
         return result.mapValues { it.value.distinct() }
     }
 
+    private fun importSchemeFrom(uri: Uri): Job {
+        val context = requireContext()
+        return lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (text == null) {
+                context.toast(R.string.custom_shuangpin_import_read_failed)
+                return@launch
+            }
+            val result = CustomShuangpinSchemeCodec.parseSchemeFile(text, scheme)
+            if (result == null) {
+                context.toast(R.string.custom_shuangpin_import_empty)
+                return@launch
+            }
+            if (!persist(result.scheme)) return@launch
+            rebuildPreferences()
+            viewModel.setToolbarTitle(CustomShuangpinSchemeStore.displayName(context))
+            context.toast(
+                context.getString(
+                    R.string.custom_shuangpin_import_success,
+                    result.initialCount,
+                    result.finalCount,
+                    result.syllableCount
+                )
+            )
+            if (result.skippedLines.isNotEmpty()) {
+                showSkippedLines(result.skippedLines)
+            }
+        }
+    }
+
+    private fun rebuildPreferences() {
+        val screen = preferenceScreen ?: return
+        screen.removeAll()
+        buildingPreferences = true
+        addSchemePreferences(requireContext(), screen)
+        buildingPreferences = false
+    }
+
+    private fun showSkippedLines(lines: List<String>) {
+        val shown = lines.take(MAX_SKIPPED_LINES)
+        val message = buildString {
+            appendLine(getString(R.string.custom_shuangpin_import_skipped_hint))
+            shown.forEach(::appendLine)
+            if (lines.size > shown.size) appendLine("…")
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.custom_shuangpin_import_mapping)
+            .setMessage(message.trimEnd())
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
     private fun mappingPreference(
         context: Context,
         key: String,
         title: String,
         currentKey: String,
-        onChanged: (String) -> Unit
+        onChanged: (String) -> Boolean
     ): ListPreference = ListPreference(context).apply {
         this.key = key
         this.title = title
@@ -284,20 +369,21 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
             if (buildingPreferences) return@setOnPreferenceChangeListener true
             val selected = newValue.toString()
             onChanged(if (selected == CustomShuangpinSchemeCodec.NONE) "" else selected)
-            true
         }
     }
 
-    private fun persist(updated: CustomShuangpinScheme) {
-        scheme = updated
-        dirty = true
-        CustomShuangpinSchemeStore.save(updated).onFailure {
-            requireContext().toast(it)
-        }
-    }
+    private fun persist(updated: CustomShuangpinScheme): Boolean =
+        CustomShuangpinSchemeStore.save(updated)
+            .onSuccess {
+                scheme = updated
+                dirty = true
+            }
+            .onFailure { requireContext().toast(it) }
+            .isSuccess
 
     internal companion object {
         const val KEY_ZERO_INITIAL = "custom_shuangpin_zero_initial"
+        const val KEY_IMPORT = "custom_shuangpin_import"
         const val KEY_INITIAL_PREFIX = "custom_shuangpin_initial_"
         const val KEY_FINAL_PREFIX = "custom_shuangpin_final_"
         const val KEY_INITIALS_GROUP = "custom_shuangpin_initials_group"
@@ -307,5 +393,6 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
         private const val STATE_INITIALS = "custom_shuangpin_state_initials"
         private const val STATE_FINALS = "custom_shuangpin_state_finals"
         private const val STATE_SYLLABLES = "custom_shuangpin_state_syllables"
+        private const val MAX_SKIPPED_LINES = 20
     }
 }

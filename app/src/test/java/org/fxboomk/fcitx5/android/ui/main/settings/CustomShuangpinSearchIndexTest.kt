@@ -19,6 +19,7 @@ class CustomShuangpinSearchIndexTest {
         pageTitle = "自定义双拼",
         tabTitle = "Syllable mapping",
         zeroInitialTitle = "Zero-initial marker",
+        importMappingTitle = "Import scheme from file",
         initialsTitle = "Initial mappings",
         finalsTitle = "Final mappings",
         syllablesTitle = "Syllable overrides",
@@ -45,6 +46,7 @@ class CustomShuangpinSearchIndexTest {
     fun groupEntriesAreSearchable() {
         val expected = mapOf(
             CustomShuangpinMappingFragment.KEY_ZERO_INITIAL to "Zero-initial marker",
+            CustomShuangpinMappingFragment.KEY_IMPORT to "Import scheme from file",
             CustomShuangpinMappingFragment.KEY_INITIALS_GROUP to "Initial mappings",
             CustomShuangpinMappingFragment.KEY_FINALS_GROUP to "Final mappings",
             CustomShuangpinMappingFragment.KEY_SYLLABLES_GROUP to "Syllable overrides",

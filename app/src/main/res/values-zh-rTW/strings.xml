@@ -1044,6 +1044,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d 條覆寫</string>
     <string name="custom_shuangpin_syllables_hint">每行一條：完整拼音=雙鍵；多個雙鍵可用逗號分隔。</string>
     <string name="custom_shuangpin_syllables_invalid">音節覆寫格式無效。範例：ju=jv 或 shi=ui,is。</string>
+    <string name="custom_shuangpin_import_mapping">從檔案匯入方案</string>
+    <string name="custom_shuangpin_import_mapping_hint">支援 sp.dat / ini 文字格式；無法辨識的行會被略過。</string>
+    <string name="custom_shuangpin_import_success">已匯入：聲母 %1$d，韻母 %2$d，音節覆寫 %3$d</string>
+    <string name="custom_shuangpin_import_empty">檔案中沒有可辨識的映射。</string>
+    <string name="custom_shuangpin_import_read_failed">無法讀取所選檔案。</string>
+    <string name="custom_shuangpin_import_skipped_hint">以下行未辨識，已略過：</string>
     <!-- 拼音附加元件設定佈局 -->
     <string name="pinyin_config_section_input">輸入</string>
     <string name="pinyin_config_section_candidates">候選</string>

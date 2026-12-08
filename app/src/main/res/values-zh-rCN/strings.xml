@@ -1097,6 +1097,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d 条覆盖</string>
     <string name="custom_shuangpin_syllables_hint">每行一条：完整拼音=双键；多个双键可用逗号分隔。</string>
     <string name="custom_shuangpin_syllables_invalid">音节覆盖格式无效。示例：ju=jv 或 shi=ui,is。</string>
+    <string name="custom_shuangpin_import_mapping">从文件导入方案</string>
+    <string name="custom_shuangpin_import_mapping_hint">支持 sp.dat / ini 文本格式；无法识别的行会被跳过。</string>
+    <string name="custom_shuangpin_import_success">已导入：声母 %1$d，韵母 %2$d，音节覆盖 %3$d</string>
+    <string name="custom_shuangpin_import_empty">文件中没有可识别的映射。</string>
+    <string name="custom_shuangpin_import_read_failed">无法读取所选文件。</string>
+    <string name="custom_shuangpin_import_skipped_hint">以下行未识别，已跳过：</string>
     <!-- 拼音附加组件配置布局 -->
     <string name="pinyin_config_section_input">输入</string>
     <string name="pinyin_config_section_candidates">候选</string>

@@ -21,6 +21,21 @@ data class CustomShuangpinScheme(
 )
 
 /**
+ * Result of [CustomShuangpinSchemeCodec.parseSchemeFile].
+ *
+ * Counts describe what the file itself provided, while [scheme] is the merged
+ * scheme (categories missing from the file are kept from the base scheme).
+ */
+data class SchemeImportResult(
+    val scheme: CustomShuangpinScheme,
+    val initialCount: Int,
+    val finalCount: Int,
+    val syllableCount: Int,
+    /** Lines that looked like mappings but could not be applied. */
+    val skippedLines: List<String>
+)
+
+/**
  * Pure conversion between the app's structured custom shuangpin scheme and the
  * `sp.dat` format consumed by libime.
  */
@@ -105,12 +120,10 @@ object CustomShuangpinSchemeCodec {
                 appendLine("$final=$it")
             }
         }
-        if (scheme.syllables.isNotEmpty()) {
-            appendLine()
-            appendLine("[音节]")
-            scheme.syllables.forEach { (pinyin, keys) ->
-                keys.forEach { key -> appendLine("$pinyin=$key") }
-            }
+        appendLine()
+        appendLine("[音节]")
+        scheme.syllables.forEach { (pinyin, keys) ->
+            keys.forEach { key -> appendLine("$pinyin=$key") }
         }
         appendLine()
     }
@@ -164,6 +177,144 @@ object CustomShuangpinSchemeCodec {
             initials = initials,
             finals = finals,
             syllables = syllables.mapValues { it.value.distinct() }
+        )
+    }
+
+    /**
+     * Import a scheme file written by hand or exported by libime.
+     *
+     * Unlike [parseSpDat] this is tolerant of section names, matching libime's
+     * own parser:
+     * - `方案名称=` anywhere, or `title=` inside `[metadata]`, sets the name
+     * - `=...` sets the zero-initial marker
+     * - a one-key right-hand side is classified by its left-hand side
+     *   (initial or final)
+     * - `syllable=two-key` in any section becomes an explicit syllable
+     *   override, so sections like `[零声母韵母]` import as expected
+     * - the right-hand side of a syllable line may list several keys
+     *   separated by commas, like the in-app editor
+     *
+     * Categories with recognized mappings replace the matching category of
+     * [base], and explicitly empty mapping sections clear it. Missing categories
+     * and nonempty categories without recognized mappings are kept from [base].
+     * Conflicting initial or final mappings keep the first key
+     * and report the later lines as skipped. The scheme [base] id is always
+     * preserved. Returns null when the file contains neither a recognizable
+     * mapping nor an explicit empty mapping section.
+     */
+    fun parseSchemeFile(text: String, base: CustomShuangpinScheme): SchemeImportResult? {
+        var name = base.name
+        var zeroInitial = base.zeroInitial
+        val initials = mutableMapOf<String, String>()
+        val finals = mutableMapOf<String, String>()
+        val syllables = mutableMapOf<String, MutableList<String>>()
+        val skippedLines = mutableListOf<String>()
+        val presentSections = mutableSetOf<String>()
+        val nonEmptySections = mutableSetOf<String>()
+        var section = ""
+        var recognized = false
+
+        for (rawLine in text.removePrefix("\uFEFF").lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith('#') || line.startsWith(';')) continue
+            if (line.startsWith('[') && line.endsWith(']')) {
+                section = when (val heading = line.substring(1, line.length - 1).trim().lowercase()) {
+                    "声母" -> "initials"
+                    "韵母" -> "finals"
+                    "音节", "零声母韵母" -> "syllables"
+                    else -> heading
+                }
+                when (section) {
+                    "initials", "finals", "syllables" -> presentSections += section
+                }
+                continue
+            }
+            nonEmptySections += section
+            if (line.startsWith("方案名称=")) {
+                line.substringAfter('=').trim()
+                    .takeIf(::isValidName)
+                    ?.let { name = it }
+                continue
+            }
+            if (section == "metadata" && line.startsWith("title=")) {
+                line.substringAfter('=').trim()
+                    .takeIf(::isValidName)
+                    ?.let { name = it }
+                continue
+            }
+            if (line.startsWith('=') && line.length > 1) {
+                val value = line.substring(1).trim().lowercase()
+                if (isValidZeroInitial(value)) {
+                    zeroInitial = value
+                    recognized = true
+                } else {
+                    skippedLines += rawLine
+                }
+                continue
+            }
+
+            val separator = line.indexOf('=')
+            if (separator <= 0 || separator == line.lastIndex) {
+                skippedLines += rawLine
+                continue
+            }
+            val component = line.substring(0, separator).trim().lowercase()
+            val keys = line.substring(separator + 1)
+                .split(',')
+                .map { it.trim().lowercase() }
+                .filter(String::isNotEmpty)
+
+            when {
+                keys.isNotEmpty() && keys.all(::isValidSyllableKeys) -> {
+                    if (isValidSyllable(component)) {
+                        syllables.getOrPut(component) { mutableListOf() }.addAll(keys)
+                        recognized = true
+                    } else {
+                        skippedLines += rawLine
+                    }
+                }
+                keys.size == 1 && keys[0] in KEYS -> {
+                    val key = keys[0]
+                    val mappings = when (component) {
+                        in INITIALS -> initials
+                        in FINALS -> finals
+                        else -> null
+                    }
+                    if (mappings == null) {
+                        skippedLines += rawLine
+                        continue
+                    }
+                    val previous = mappings[component]
+                    if (previous != null && previous != key) {
+                        skippedLines += rawLine
+                    } else {
+                        mappings[component] = key
+                        recognized = true
+                    }
+                }
+                else -> skippedLines += rawLine
+            }
+        }
+
+        val emptySections = presentSections - nonEmptySections
+        if (!recognized && emptySections.isEmpty()) return null
+        val scheme = base.copy(
+            name = name,
+            zeroInitial = zeroInitial,
+            initials = if ("initials" in emptySections || initials.isNotEmpty()) initials else base.initials,
+            finals = if ("finals" in emptySections || finals.isNotEmpty()) finals else base.finals,
+            syllables = if ("syllables" in emptySections || syllables.isNotEmpty()) {
+                syllables.mapValues { (_, keys) -> keys.distinct() }
+            } else {
+                base.syllables
+            }
+        )
+        return SchemeImportResult(
+            scheme = scheme,
+            initialCount = initials.size,
+            finalCount = finals.size,
+            syllableCount = syllables.values.sumOf { it.distinct().size },
+            skippedLines = skippedLines
         )
     }
 }

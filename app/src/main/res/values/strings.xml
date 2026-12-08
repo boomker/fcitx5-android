@@ -1218,6 +1218,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d override(s)</string>
     <string name="custom_shuangpin_syllables_hint">One mapping per line: full pinyin=two-key. Multiple keys can be separated by commas.</string>
     <string name="custom_shuangpin_syllables_invalid">Invalid syllable override. Use lines like ju=jv or shi=ui,is.</string>
+    <string name="custom_shuangpin_import_mapping">Import scheme from file</string>
+    <string name="custom_shuangpin_import_mapping_hint">Supports sp.dat / ini text. Unrecognized lines are skipped.</string>
+    <string name="custom_shuangpin_import_success">Imported: %1$d initials, %2$d finals, %3$d syllable overrides</string>
+    <string name="custom_shuangpin_import_empty">No recognizable mappings in the file.</string>
+    <string name="custom_shuangpin_import_read_failed">Could not read the selected file.</string>
+    <string name="custom_shuangpin_import_skipped_hint">Skipped lines:</string>
     <!-- Pinyin addon configuration layout -->
     <string name="pinyin_config_section_input">Input</string>
     <string name="pinyin_config_section_candidates">Candidates</string>

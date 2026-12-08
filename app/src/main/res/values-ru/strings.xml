@@ -1078,6 +1078,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d переопределение(й)</string>
     <string name="custom_shuangpin_syllables_hint">Одна запись на строку: полный пиньинь=две клавиши. Несколько клавиш можно разделить запятыми.</string>
     <string name="custom_shuangpin_syllables_invalid">Неверное переопределение слога. Используйте строки вида ju=jv или shi=ui,is.</string>
+    <string name="custom_shuangpin_import_mapping">Импорт схемы из файла</string>
+    <string name="custom_shuangpin_import_mapping_hint">Поддерживается текст sp.dat / ini. Нераспознанные строки пропускаются.</string>
+    <string name="custom_shuangpin_import_success">Импортировано: инициалей %1$d, финалей %2$d, переопределений слогов %3$d</string>
+    <string name="custom_shuangpin_import_empty">В файле нет распознаваемых сопоставлений.</string>
+    <string name="custom_shuangpin_import_read_failed">Не удалось прочитать выбранный файл.</string>
+    <string name="custom_shuangpin_import_skipped_hint">Пропущенные строки:</string>
     <string name="swipe_action_timing_no_code_no_candidates">Нет кода, нет кандидатов</string>
     <string name="swipe_action_timing_code_and_candidates">Есть код и кандидаты</string>
     <string name="swipe_action_timing_no_code_candidates">Нет кода, есть кандидаты</string>

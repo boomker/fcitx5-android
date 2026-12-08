@@ -1079,6 +1079,12 @@
     <string name="custom_shuangpin_syllable_count">%1$d개 재정의</string>
     <string name="custom_shuangpin_syllables_hint">한 줄에 하나씩: 전체 병음=두 키. 여러 키는 쉼표로 구분할 수 있습니다.</string>
     <string name="custom_shuangpin_syllables_invalid">음절 재정의 형식이 올바르지 않습니다. 예: ju=jv 또는 shi=ui,is.</string>
+    <string name="custom_shuangpin_import_mapping">파일에서 방안 가져오기</string>
+    <string name="custom_shuangpin_import_mapping_hint">sp.dat / ini 텍스트를 지원합니다. 인식할 수 없는 줄은 건너뜁니다.</string>
+    <string name="custom_shuangpin_import_success">가져왔습니다: 성모 %1$d, 운모 %2$d, 음절 재정의 %3$d</string>
+    <string name="custom_shuangpin_import_empty">파일에서 인식할 수 있는 매핑이 없습니다.</string>
+    <string name="custom_shuangpin_import_read_failed">선택한 파일을 읽을 수 없습니다.</string>
+    <string name="custom_shuangpin_import_skipped_hint">건너뛴 줄:</string>
     <string name="swipe_action_timing_no_code_no_candidates">코드 없음, 후보 없음</string>
     <string name="swipe_action_timing_code_and_candidates">코드 있음, 후보 있음</string>
     <string name="swipe_action_timing_no_code_candidates">코드 없음, 후보 있음</string>

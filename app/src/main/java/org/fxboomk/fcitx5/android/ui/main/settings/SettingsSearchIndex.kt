@@ -95,6 +95,7 @@ internal data class CustomShuangpinMappingLabels(
     val pageTitle: String,
     val tabTitle: String,
     val zeroInitialTitle: String,
+    val importMappingTitle: String,
     val initialsTitle: String,
     val finalsTitle: String,
     val syllablesTitle: String,
@@ -123,6 +124,17 @@ internal fun buildCustomShuangpinMappingItems(
                 route = SettingsRoute.CustomShuangpin,
                 preferenceKey = CustomShuangpinMappingFragment.KEY_ZERO_INITIAL,
                 summary = labels.zeroInitialTitle,
+                keywords = keywords,
+                tab = CustomShuangpinFragment.TAB_MAPPING
+            )
+        )
+        add(
+            SettingsSearchResult(
+                title = labels.importMappingTitle,
+                path = basePath,
+                route = SettingsRoute.CustomShuangpin,
+                preferenceKey = CustomShuangpinMappingFragment.KEY_IMPORT,
+                summary = labels.importMappingTitle,
                 keywords = keywords,
                 tab = CustomShuangpinFragment.TAB_MAPPING
             )
@@ -428,6 +440,7 @@ object SettingsSearchIndex {
                 pageTitle = CustomShuangpinSchemeStore.displayName(context),
                 tabTitle = context.getString(R.string.custom_shuangpin_tab_mapping),
                 zeroInitialTitle = context.getString(R.string.custom_shuangpin_zero_initial),
+                importMappingTitle = context.getString(R.string.custom_shuangpin_import_mapping),
                 initialsTitle = context.getString(R.string.custom_shuangpin_initials),
                 finalsTitle = context.getString(R.string.custom_shuangpin_finals),
                 syllablesTitle = context.getString(R.string.custom_shuangpin_syllables),

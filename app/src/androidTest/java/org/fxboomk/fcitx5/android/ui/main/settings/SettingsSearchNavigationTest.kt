@@ -8,24 +8,31 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import androidx.appcompat.widget.SearchView
 import androidx.navigation.fragment.NavHostFragment
+import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
+import org.fxboomk.fcitx5.android.input.config.UserConfigFiles
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.addon.AddonConfigLayouts
 import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinFragment
@@ -33,11 +40,15 @@ import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinMappingFrag
 import org.fxboomk.fcitx5.android.utils.CollapsiblePreferenceCategory
 import org.fxboomk.fcitx5.android.utils.navigateWithAnim
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import splitties.resources.styledColor
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -344,9 +355,122 @@ class SettingsSearchNavigationTest {
         }
     }
 
+    @Test
+    fun failedSchemeImportKeepsSavedMappingsAndPreferences() {
+        withMappingFragment { mapping ->
+            val schemeField = CustomShuangpinMappingFragment::class.java
+                .getDeclaredField("scheme").apply { isAccessible = true }
+            val dirtyField = CustomShuangpinMappingFragment::class.java
+                .getDeclaredField("dirty").apply { isAccessible = true }
+            val originalScheme = onMain { schemeField.get(mapping) }
+            val originalPreference = onMain {
+                mapping.findPreference<Preference>(CustomShuangpinMappingFragment.KEY_ZERO_INITIAL)
+            }
+            assertNotNull(originalPreference)
+            onMain { assertFalse(dirtyField.getBoolean(mapping)) }
+
+            val jsonFile = UserConfigFiles.customShuangpinSchemeJson()
+            val spDatFile = UserConfigFiles.customShuangpinSpDat()
+            val originalJson = jsonFile.takeIf(File::isFile)?.readBytes()
+            val originalSpDat = spDatFile.takeIf(File::isFile)?.readBytes()
+            val importFile = File.createTempFile("shuangpin-import-", ".ini", context.cacheDir)
+            try {
+                importFile.writeText("[声母]\nzh=v\n[韵母]\nai=l\n")
+                withBlockedSchemeSave {
+                    val importJob = onMain {
+                        CustomShuangpinMappingFragment::class.java
+                            .getDeclaredMethod("importSchemeFrom", Uri::class.java)
+                            .apply { isAccessible = true }
+                            .invoke(mapping, Uri.fromFile(importFile)) as Job
+                    }
+                    runBlocking {
+                        try {
+                            withTimeout(10_000) { importJob.join() }
+                        } finally {
+                            importJob.cancelAndJoin()
+                        }
+                    }
+                    instrumentation.waitForIdleSync()
+
+                    onMain {
+                        assertEquals(originalScheme, schemeField.get(mapping))
+                        assertFalse(dirtyField.getBoolean(mapping))
+                        assertSame(
+                            "a failed import must not rebuild the preferences",
+                            originalPreference,
+                            mapping.findPreference<Preference>(
+                                CustomShuangpinMappingFragment.KEY_ZERO_INITIAL
+                            )
+                        )
+                    }
+                    assertArrayEquals(originalJson, jsonFile.takeIf(File::isFile)?.readBytes())
+                    assertArrayEquals(originalSpDat, spDatFile.takeIf(File::isFile)?.readBytes())
+                }
+            } finally {
+                importFile.delete()
+            }
+        }
+    }
+
+    @Test
+    fun failedMappingEditsRejectNewPreferenceValues() {
+        withMappingFragment { mapping ->
+            withBlockedSchemeSave {
+                onMain {
+                    val schemeField = CustomShuangpinMappingFragment::class.java
+                        .getDeclaredField("scheme").apply { isAccessible = true }
+                    val dirtyField = CustomShuangpinMappingFragment::class.java
+                        .getDeclaredField("dirty").apply { isAccessible = true }
+                    val originalScheme = schemeField.get(mapping)
+                    val zeroInitial = mapping.findPreference<EditTextPreference>(
+                        CustomShuangpinMappingFragment.KEY_ZERO_INITIAL
+                    )!!
+                    val initial = mapping.findPreference<ListPreference>(
+                        CustomShuangpinMappingFragment.KEY_INITIAL_PREFIX + "zh"
+                    )!!
+
+                    assertFalse(zeroInitial.callChangeListener("o"))
+                    assertFalse(initial.callChangeListener("a"))
+                    assertEquals(originalScheme, schemeField.get(mapping))
+                    assertFalse(dirtyField.getBoolean(mapping))
+                }
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------------------
+
+    private fun withMappingFragment(block: (CustomShuangpinMappingFragment) -> Unit) {
+        withActivity { activity ->
+            onMain {
+                activity.viewModel.requestPreferenceScroll(
+                    CustomShuangpinMappingFragment.KEY_IMPORT,
+                    CustomShuangpinFragment.TAB_MAPPING
+                )
+            }
+            navigateToCustomShuangpin(activity)
+            assertTrue(
+                "the custom shuangpin mapping page was not opened",
+                waitUntil(timeoutMs = 20_000) { onMain { mappingFragment(activity) != null } }
+            )
+            block(onMain { mappingFragment(activity)!! })
+        }
+    }
+
+    private fun withBlockedSchemeSave(block: () -> Unit) {
+        val jsonFile = UserConfigFiles.customShuangpinSchemeJson()
+        val tempFile = File(jsonFile.parentFile, "${jsonFile.name}.tmp")
+        assertFalse("a pending scheme write already exists", tempFile.exists())
+        jsonFile.parentFile!!.mkdirs()
+        assertTrue("could not block the scheme write", tempFile.mkdir())
+        try {
+            block()
+        } finally {
+            assertTrue("could not remove the scheme write blocker", tempFile.delete())
+        }
+    }
 
     /**
      * Run [block] with the custom shuangpin input method enabled, and restore the original
