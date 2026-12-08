@@ -1224,6 +1224,10 @@
     <string name="custom_shuangpin_import_empty">No recognizable mappings in the file.</string>
     <string name="custom_shuangpin_import_read_failed">Could not read the selected file.</string>
     <string name="custom_shuangpin_import_skipped_hint">Skipped lines:</string>
+    <string name="custom_shuangpin_presets">Built-in presets</string>
+    <string name="custom_shuangpin_presets_hint">Apply a shuangpin scheme bundled with the app. The current custom scheme is replaced and stays editable.</string>
+    <string name="custom_shuangpin_preset_confirm">Replace the current custom scheme “%1$s” with this preset? The mapping can still be edited afterwards.</string>
+    <string name="custom_shuangpin_preset_applied">Preset applied</string>
     <!-- Pinyin addon configuration layout -->
     <string name="pinyin_config_section_input">Input</string>
     <string name="pinyin_config_section_candidates">Candidates</string>

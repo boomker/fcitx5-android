@@ -1084,6 +1084,10 @@
     <string name="custom_shuangpin_import_empty">В файле нет распознаваемых сопоставлений.</string>
     <string name="custom_shuangpin_import_read_failed">Не удалось прочитать выбранный файл.</string>
     <string name="custom_shuangpin_import_skipped_hint">Пропущенные строки:</string>
+    <string name="custom_shuangpin_presets">Встроенные схемы</string>
+    <string name="custom_shuangpin_presets_hint">Применить схему Shuangpin, поставляемую с приложением. Текущая пользовательская схема будет заменена, но останется доступной для редактирования.</string>
+    <string name="custom_shuangpin_preset_confirm">Заменить текущую пользовательскую схему «%1$s» этой встроенной схемой? После применения сопоставления можно будет редактировать.</string>
+    <string name="custom_shuangpin_preset_applied">Схема применена</string>
     <string name="swipe_action_timing_no_code_no_candidates">Нет кода, нет кандидатов</string>
     <string name="swipe_action_timing_code_and_candidates">Есть код и кандидаты</string>
     <string name="swipe_action_timing_no_code_candidates">Нет кода, есть кандидаты</string>

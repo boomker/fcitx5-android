@@ -31,6 +31,7 @@ import org.fxboomk.fcitx5.android.core.SubtypeManager
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinScheme
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeCodec
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
+import org.fxboomk.fcitx5.android.data.pinyin.ShuangpinPresets
 import org.fxboomk.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.PreferenceScrollHelper
@@ -134,6 +135,19 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
                 isPersistent = false
                 setOnPreferenceClickListener {
                     importLauncher.launch(arrayOf("*/*"))
+                    true
+                }
+            }
+        )
+
+        screen.addPreference(
+            Preference(context).apply {
+                key = KEY_PRESETS
+                title = context.getString(R.string.custom_shuangpin_presets)
+                summary = context.getString(R.string.custom_shuangpin_presets_hint)
+                isPersistent = false
+                setOnPreferenceClickListener {
+                    showPresetDialog()
                     true
                 }
             }
@@ -323,6 +337,48 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
         }
     }
 
+    private fun showPresetDialog() {
+        val presets = ShuangpinPresets.presets
+        if (presets.isEmpty()) return
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.custom_shuangpin_presets)
+            .setItems(presets.map { it.name }.toTypedArray()) { _, which ->
+                confirmPreset(presets[which])
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmPreset(preset: ShuangpinPresets.Preset) {
+        val context = requireContext()
+        AlertDialog.Builder(context)
+            .setTitle(preset.name)
+            .setMessage(
+                context.getString(
+                    R.string.custom_shuangpin_preset_confirm,
+                    CustomShuangpinSchemeStore.displayName(context)
+                )
+            )
+            .setPositiveButton(android.R.string.ok) { _, _ -> applyPreset(preset) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * 套用内置预设：整体替换当前自定义方案的映射与名称。
+     *
+     * 方案 id（也就是输入法 uniqueName `shuangpin-<id>`）保持不变：改 id 需要同步迁移
+     * 已启用的输入法条目，改名入口在「输入法列表」里，那里已经处理好了条目与子类型
+     * 的迁移；预设只想换一套键位，不应该顺手把用户已启用的输入法条目改掉。
+     */
+    private fun applyPreset(preset: ShuangpinPresets.Preset) {
+        val context = requireContext()
+        if (!persist(preset.scheme.copy(id = scheme.id))) return
+        rebuildPreferences()
+        viewModel.setToolbarTitle(CustomShuangpinSchemeStore.displayName(context))
+        context.toast(R.string.custom_shuangpin_preset_applied)
+    }
+
     private fun rebuildPreferences() {
         val screen = preferenceScreen ?: return
         screen.removeAll()
@@ -384,6 +440,7 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
     internal companion object {
         const val KEY_ZERO_INITIAL = "custom_shuangpin_zero_initial"
         const val KEY_IMPORT = "custom_shuangpin_import"
+        const val KEY_PRESETS = "custom_shuangpin_presets"
         const val KEY_INITIAL_PREFIX = "custom_shuangpin_initial_"
         const val KEY_FINAL_PREFIX = "custom_shuangpin_final_"
         const val KEY_INITIALS_GROUP = "custom_shuangpin_initials_group"
