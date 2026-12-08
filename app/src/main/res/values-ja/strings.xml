@@ -1204,6 +1204,10 @@
     <string name="custom_shuangpin_import_empty">ファイルに認識できるマッピングがありません。</string>
     <string name="custom_shuangpin_import_read_failed">選択したファイルを読み込めませんでした。</string>
     <string name="custom_shuangpin_import_skipped_hint">スキップした行：</string>
+    <string name="custom_shuangpin_presets">内蔵プリセット</string>
+    <string name="custom_shuangpin_presets_hint">アプリに内蔵された双拼方案を適用します。現在のカスタム方案は置き換えられますが、適用後も編集できます。</string>
+    <string name="custom_shuangpin_preset_confirm">現在のカスタム方案「%1$s」をこのプリセットで置き換えますか？適用後もマッピングを編集できます。</string>
+    <string name="custom_shuangpin_preset_applied">プリセットを適用しました</string>
     <string name="swipe_action_timing_no_code_no_candidates">コードなし、候補なし</string>
     <string name="swipe_action_timing_code_and_candidates">コードあり、候補あり</string>
     <string name="swipe_action_timing_no_code_candidates">コードなし、候補あり</string>

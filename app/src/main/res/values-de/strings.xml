@@ -1201,6 +1201,10 @@
     <string name="custom_shuangpin_import_empty">Keine erkennbaren Zuordnungen in der Datei.</string>
     <string name="custom_shuangpin_import_read_failed">Die ausgewählte Datei konnte nicht gelesen werden.</string>
     <string name="custom_shuangpin_import_skipped_hint">Übersprungene Zeilen:</string>
+    <string name="custom_shuangpin_presets">Integrierte Voreinstellungen</string>
+    <string name="custom_shuangpin_presets_hint">Ein mit der App geliefertes Shuangpin-Schema anwenden. Das aktuelle benutzerdefinierte Schema wird ersetzt und bleibt bearbeitbar.</string>
+    <string name="custom_shuangpin_preset_confirm">Das aktuelle benutzerdefinierte Schema „%1$s“ durch diese Voreinstellung ersetzen? Die Zuordnung kann anschließend weiter bearbeitet werden.</string>
+    <string name="custom_shuangpin_preset_applied">Voreinstellung angewendet</string>
     <string name="swipe_action_timing_no_code_no_candidates">Kein Code, keine Kandidaten</string>
     <string name="swipe_action_timing_code_and_candidates">Code und Kandidaten</string>
     <string name="swipe_action_timing_no_code_candidates">Kein Code, Kandidaten vorhanden</string>

@@ -1103,6 +1103,10 @@
     <string name="custom_shuangpin_import_empty">文件中没有可识别的映射。</string>
     <string name="custom_shuangpin_import_read_failed">无法读取所选文件。</string>
     <string name="custom_shuangpin_import_skipped_hint">以下行未识别，已跳过：</string>
+    <string name="custom_shuangpin_presets">内置预设方案</string>
+    <string name="custom_shuangpin_presets_hint">一键套用随应用内置的双拼方案；当前自定义方案会被替换，套用后仍可继续编辑。</string>
+    <string name="custom_shuangpin_preset_confirm">将当前自定义方案“%1$s”替换为该预设？套用后仍可继续编辑。</string>
+    <string name="custom_shuangpin_preset_applied">已套用预设</string>
     <!-- 拼音附加组件配置布局 -->
     <string name="pinyin_config_section_input">输入</string>
     <string name="pinyin_config_section_candidates">候选</string>
