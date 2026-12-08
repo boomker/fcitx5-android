@@ -1084,6 +1084,10 @@
     <string name="custom_shuangpin_import_empty">No hay asignaciones reconocibles en el archivo.</string>
     <string name="custom_shuangpin_import_read_failed">No se pudo leer el archivo seleccionado.</string>
     <string name="custom_shuangpin_import_skipped_hint">Líneas omitidas:</string>
+    <string name="custom_shuangpin_presets">Esquemas predefinidos</string>
+    <string name="custom_shuangpin_presets_hint">Aplicar un esquema Shuangpin incluido en la aplicación. El esquema personalizado actual se reemplazará y seguirá siendo editable.</string>
+    <string name="custom_shuangpin_preset_confirm">¿Reemplazar el esquema personalizado actual «%1$s» por este esquema predefinido? Las asignaciones se podrán seguir editando después.</string>
+    <string name="custom_shuangpin_preset_applied">Esquema predefinido aplicado</string>
     <string name="swipe_action_timing_no_code_no_candidates">Sin código, sin candidatos</string>
     <string name="swipe_action_timing_code_and_candidates">Con código y candidatos</string>
     <string name="swipe_action_timing_no_code_candidates">Sin código, con candidatos</string>
