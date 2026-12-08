@@ -58,16 +58,19 @@ private fun bracketFamily(corner: String): Set<Char>? = when {
 }
 
 /**
- * Only accept candidates that agree with the corner: letters (including the
- * accented forms of the group letters), the corner itself, and brackets that
- * open in the same direction. Digits and symbols from other keys are dropped so
- * `we` cannot offer `3` and `jk` cannot offer `{`.
+ * Digits follow the corner and brackets follow its opening direction, so `we`
+ * cannot offer `3` and `jk` cannot offer `{`. Keep every other mapped candidate:
+ * a grouped key such as `bn` must retain both `b`'s `!` and `n`'s `~` even though
+ * its own corner is `?`.
  */
 private fun matchesCorner(candidate: String, corner: String, family: Set<Char>?): Boolean {
     if (candidate.isEmpty()) return false
     if (candidate == corner) return true
-    if (candidate.isNotEmpty() && candidate.all { it.isLetter() }) return true
-    return family != null && candidate.length == 1 && candidate[0] in family
+    if (candidate.all { it.isDigit() }) return false
+    if (candidate.length == 1 && (candidate[0] in openingBrackets || candidate[0] in closingBrackets)) {
+        return family != null && candidate[0] in family
+    }
+    return true
 }
 
 /**

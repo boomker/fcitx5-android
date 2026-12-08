@@ -35,7 +35,44 @@ class GroupedPopupPresetTest {
             "wq", "", mapOf("w" to arrayOf("", "ẃ", "2", "!")), emptyMap(),
         )
 
-        assertEquals(listOf("W", "Q", "w", "q", "ẃ"), candidates.toList())
+        assertEquals(listOf("W", "Q", "w", "q", "ẃ", "!"), candidates.toList())
+    }
+
+    @Test
+    fun pairedLettersKeepBothBuiltInSymbolPresets() {
+        val candidates = resolveGroupedPopupPresetCandidates("bn", "?")
+
+        assertEquals(
+            listOf("B", "N", "?", "b", "n", "!", "¡", "~", "ñ", "ń"),
+            candidates.toList(),
+        )
+    }
+
+    @Test
+    fun pairedLettersKeepCustomSymbolsAndDeduplicateTheCorner() {
+        val candidates = resolveGroupedPopupPresetCandidates(
+            "bn", "?", mapOf(
+                "b" to arrayOf("", "!", "?", "!?"),
+                "N" to arrayOf("~", "!", "～"),
+            ),
+        )
+
+        assertEquals(listOf("B", "N", "?", "b", "n", "!", "!?", "~", "～"), candidates.toList())
+    }
+
+    @Test
+    fun presetSymbolsAreKeptAlongsideNumericAndBracketCorners() {
+        for ((group, corner, symbols) in listOf(
+            Triple("sd", "9", listOf("*", "+")),
+            Triple("fg", "0", listOf("-", "=")),
+            Triple("jk", ")", listOf("#", "]", "}")),
+            Triple("xc", "!", listOf(":", "×", "\"")),
+        )) {
+            val candidates = resolveGroupedPopupPresetCandidates(group, corner)
+
+            assertTrue("$group popup is missing preset symbols: $symbols", candidates.toList().containsAll(symbols))
+            assertEquals(candidates.size, candidates.distinct().size)
+        }
     }
 
     @Test
