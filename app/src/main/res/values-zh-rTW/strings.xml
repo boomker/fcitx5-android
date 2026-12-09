@@ -472,6 +472,7 @@
     <string name="plugin_upgrade_failed">升級外掛程式失敗</string>
     <string name="plugin_updates_download_ready">已下載 %1$d 個外掛程式更新包，準備安裝</string>
     <string name="no_plugin_updates_available">所選外掛程式沒有可用的新版本</string>
+    <string name="already_latest_version">目前已是最新版</string>
     <string name="lang_switch_key_long_press_behavior">語言鍵長按彈出</string>
     <string name="lang_switch_long_press_default">預設（含外部輸入法）</string>
     <string name="lang_switch_long_press_builtin_and_rime">內建輸入法及中州韻方案</string>

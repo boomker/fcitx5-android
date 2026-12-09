@@ -100,8 +100,12 @@ class AboutFragment : PaddingPreferenceFragment() {
                     AppUpdateManager.checkForUpdates(ctx, cancellationSignal)
                 }) {
                     AppUpdateManager.CheckResult.InstallPermissionRequired,
-                    AppUpdateManager.CheckResult.NoCompatiblePackage,
-                    AppUpdateManager.CheckResult.UpToDate -> applyNoUpdateActionState()
+                    AppUpdateManager.CheckResult.NoCompatiblePackage -> applyNoUpdateActionState()
+
+                    AppUpdateManager.CheckResult.UpToDate -> {
+                        applyNoUpdateActionState()
+                        ctx.toast(R.string.already_latest_version)
+                    }
 
                     is AppUpdateManager.CheckResult.UpdateAvailable -> {
                         availableUpdate = result

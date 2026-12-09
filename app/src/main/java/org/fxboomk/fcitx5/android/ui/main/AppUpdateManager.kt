@@ -190,6 +190,10 @@ object AppUpdateManager {
     ): File {
         val cacheDir = File(context.cacheDir, UPDATE_CACHE_DIR).apply { mkdirs() }
         val target = File(cacheDir, asset.name)
+        cancellationSignal?.throwIfCanceled()
+        if (target.isFile && asset.size > 0 && target.length() == asset.size) {
+            return target
+        }
         val temp = File(cacheDir, "${asset.name}.download")
         val connection = openConnection(downloadUrl(asset.downloadUrl, useMirror), cancellationSignal)
         val totalBytes = when {
@@ -306,10 +310,13 @@ object AppUpdateManager {
 
     private fun parsePluginVersionName(packageName: String, assetName: String): String? {
         if (!assetName.startsWith("$packageName-")) return null
-        return assetName
+        val versionName = assetName
             .removePrefix("$packageName-")
             .removeSuffix("-release.apk")
             .takeIf { it.isNotBlank() }
+            ?: return null
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { versionName.endsWith("-$it") }
+        return if (abi == null) versionName else versionName.removeSuffix("-$abi")
     }
 
     private fun parseBuildDate(versionName: String): Int? {

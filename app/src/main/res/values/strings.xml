@@ -585,6 +585,7 @@
     <string name="plugin_upgrade_failed">Failed to upgrade plugins</string>
     <string name="plugin_updates_download_ready">%1$d plugin update package(s) downloaded and ready to install</string>
     <string name="no_plugin_updates_available">No newer plugin release is available</string>
+    <string name="already_latest_version">Already on the latest version</string>
     <string name="rime_schema_selector_title">Schema Selector</string>
     <string name="plugins_loaded">Loaded</string>
     <string name="plugins_failed">Pending load</string>

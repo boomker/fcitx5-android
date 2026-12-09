@@ -961,7 +961,7 @@ class PluginFragment : PaddingPreferenceFragment() {
                 }
                 if (updates.isEmpty()) {
                     withContext(Dispatchers.Main) {
-                        ctx.toast(R.string.no_plugin_updates_available)
+                        ctx.toast(R.string.already_latest_version)
                     }
                     return@withDeterminateProgressDialog
                 }
