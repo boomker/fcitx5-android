@@ -236,7 +236,14 @@ int main() {
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
     exactLetter('o');
     FCITX_ASSERT(hasCandidate("波"));
-    FCITX_ASSERT(!hasCandidate("你"));
+    // Check the pair's readings. Abbreviated pinyin can still match just BN.
+    const auto editedSyllables = syllables();
+    FCITX_ASSERT(std::ranges::any_of(editedSyllables, [](const auto &action) {
+      return action.text() == "bo";
+    }));
+    FCITX_ASSERT(std::ranges::none_of(editedSyllables, [](const auto &action) {
+      return action.text() == "ni";
+    }));
     frontend.resetInputContext();
     exactLetter('n');
     sendCompact(static_cast<KeySym>(0x0200e005)); // IO
