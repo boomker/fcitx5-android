@@ -916,7 +916,6 @@
     <string name="plugin_upgrade_canceled">Actualización de complementos cancelada</string>
     <string name="plugin_upgrade_failed">Error al actualizar los complementos</string>
     <string name="plugin_updates_download_ready">Se descargaron %1$d actualizaciones de complementos, listas para instalar</string>
-    <string name="no_plugin_updates_available">No hay versiones nuevas para los complementos seleccionados</string>
     <string name="already_latest_version">Ya tienes la última versión</string>
     <string name="rime_schema_selector_title">Menú de esquemas</string>
     <string name="fontset_entry_button_icon">Fuente de iconos de botones</string>

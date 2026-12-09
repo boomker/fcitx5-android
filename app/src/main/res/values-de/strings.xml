@@ -914,7 +914,6 @@
     <string name="plugin_upgrade_canceled">Plugin-Aktualisierung abgebrochen</string>
     <string name="plugin_upgrade_failed">Plugins konnten nicht aktualisiert werden</string>
     <string name="plugin_updates_download_ready">%1$d Plugin-Updates heruntergeladen, bereit zur Installation</string>
-    <string name="no_plugin_updates_available">Für die ausgewählten Plugins sind keine neuen Versionen verfügbar</string>
     <string name="already_latest_version">Die neueste Version ist bereits installiert</string>
     <string name="rime_schema_selector_title">Schemaliste</string>
     <string name="fontset_entry_button_icon">Symbolschriftart für Tasten</string>

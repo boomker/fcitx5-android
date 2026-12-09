@@ -916,7 +916,6 @@
     <string name="plugin_upgrade_canceled">Обновление плагинов отменено</string>
     <string name="plugin_upgrade_failed">Не удалось обновить плагины</string>
     <string name="plugin_updates_download_ready">Загружено обновлений плагинов: %1$d. Готово к установке</string>
-    <string name="no_plugin_updates_available">Для выбранных плагинов нет новых версий</string>
     <string name="already_latest_version">Уже установлена последняя версия</string>
     <string name="rime_schema_selector_title">Выбор схемы</string>
     <string name="fontset_entry_button_icon">Шрифт значков кнопок</string>
