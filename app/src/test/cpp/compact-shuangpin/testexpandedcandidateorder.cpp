@@ -29,22 +29,35 @@ static void expectOrder(const std::vector<int> &sources, int firstHiddenIndex,
 
 int main() {
     using fcitx::expandedCandidateOrder;
+    // 或 获 活 火 海鸥 | 货 🚚 和 祸 伙 惑 霍 🔥
+    expectOrder({-1, -1, -1, -1, -1, -1, 5, -1, -1, -1, -1, -1, 3}, 5,
+                {12, 5, 6, 7, 8, 9, 10, 11},
+                "The visible 火 must put its deferred emoji at the start of expansion");
     // 差哦不 茶品 差哦被 差 cha 👎 叉 茶 ❌ ❎ 🍵 iamb 查
     const std::vector<int> screenshot = {
         -1, -1, -1, -1, -1, 4, -1, -1, 6, 6, 7, -1, -1};
     require(expandedCandidateOrder(screenshot, 4) ==
             std::vector<int>({4, 5, 6, 8, 9, 7, 10, 11, 12}));
-    // Visible X/tea/X choices remain one complete X group at its first slot,
-    // while the hidden source still keeps its own child immediately after it.
+    // Visible X/tea/X choices start the expansion in complete groups. The
+    // hidden source still keeps its own child immediately after it.
     const std::vector<int> mixed = {-1, -1, -1, 0, 1, 0, -1, 2};
-    expectOrder(mixed, 2, {2, 7, 3, 5, 4, 6}, "Interleaved visible sources must stay contiguous");
-    expectOrder({-1, -1, 0, -1, 0, 1, -1}, 2, {2, 4, 3, 5, 6},
+    expectOrder(mixed, 2, {3, 5, 4, 2, 7, 6}, "Interleaved visible sources must stay contiguous");
+    expectOrder({-1, -1, -1, 1, 0, 1, -1, 2}, 2, {4, 3, 5, 2, 7, 6},
+                "Visible-source order must take priority over the first symbol's engine position");
+    const std::vector<int> sparseRow = {2};
+    require(expandedCandidateOrder(mixed, 1, sparseRow, std::vector<int>{0, 2}) ==
+            std::vector<int>({3, 5, 7, 1, 4, 6}));
+    require(expandedCandidateOrder(mixed, 1, sparseRow, std::vector<int>{2, 0}) ==
+            std::vector<int>({7, 3, 5, 1, 4, 6}));
+    require(expandedCandidateOrder(mixed, 1, sparseRow, std::vector<int>{2, 2, 1, -1, 0, 99}) ==
+            std::vector<int>({7, 3, 5, 1, 4, 6}));
+    expectOrder({-1, -1, 0, -1, 0, 1, -1}, 2, {2, 4, 5, 3, 6},
                 "An ordinary candidate cannot split a visible-source symbol group");
     expectOrder(screenshot, 8, {8, 9, 10, 11, 12},
                 "A second X choice cannot be moved behind tea");
     const std::vector<int> excluded = {6};
     require(expandedCandidateOrder(screenshot, 4, excluded) ==
-            std::vector<int>({4, 5, 7, 10, 8, 9, 11, 12}));
+            std::vector<int>({8, 9, 4, 5, 7, 10, 11, 12}));
     // A deep score-ranked correction already shown in slot two must not
     // appear again in the expanded projection. Its hole remains pageable.
     std::vector<int> deepCorrection(270, -1);
@@ -57,11 +70,11 @@ int main() {
     std::iota(complete.begin(), complete.end(), 0);
     require(visited == complete);
     require(expandedCandidateOrder(screenshot, 4, std::vector<int>{6, 8}) ==
-            std::vector<int>({4, 5, 7, 10, 9, 11, 12}));
+            std::vector<int>({9, 4, 5, 7, 10, 11, 12}));
     // Excluding a source and one visible symbol leaves its other symbols
     // available, with no excluded child reintroduced by group emission.
     require(expandedCandidateOrder(mixed, 2, std::vector<int>{2, 3}) ==
-            std::vector<int>({4, 5, 6, 7}));
+            std::vector<int>({5, 4, 7, 6}));
     require(expandedCandidateOrder(screenshot, 4,
                                    std::vector<int>{-1, 6, 6, 100}) ==
             expandedCandidateOrder(screenshot, 4, excluded));

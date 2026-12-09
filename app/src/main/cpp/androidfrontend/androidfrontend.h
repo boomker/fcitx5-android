@@ -45,7 +45,8 @@ public:
     void setCapabilityFlags(uint64_t flag);
     std::vector<CandidateEntity> getCandidates(int offset, int limit);
     std::vector<CandidateEntity> getExpandedCandidates(int offset, int limit, int firstHiddenIndex,
-                                                       const std::vector<int> &excludedIndices = {});
+                                                       const std::vector<int> &excludedIndices = {},
+                                                       const std::vector<int> &visibleIndices = {});
     CandidateViewportEntity getCandidateViewportSnapshot(int limit);
     bool setCandidateViewportIfCurrent(std::int64_t revision, int firstPageSize,
                                       const std::vector<int> &firstPageIndices, int firstSymbolIndex);

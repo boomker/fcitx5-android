@@ -15,6 +15,7 @@ class CandidatesPagingSource(
     val total: Int,
     val offset: Int,
     private val excludedIndices: Set<Int> = emptySet(),
+    private val visibleIndices: IntArray = intArrayOf(),
 ) :
     PagingSource<Int, CandidateWord>() {
 
@@ -24,7 +25,7 @@ class CandidatesPagingSource(
         val pageSize = params.loadSize
         Timber.d("getExpandedCandidates(offset=$startIndex, limit=$pageSize, firstHiddenIndex=$offset)")
         val candidates = fcitx.runOnReady {
-            getExpandedCandidates(startIndex, pageSize, offset, excludedIndices.toIntArray())
+            getExpandedCandidates(startIndex, pageSize, offset, excludedIndices.toIntArray(), visibleIndices)
         }
         val prevKey = if (startIndex > offset) (startIndex - pageSize).coerceAtLeast(offset) else null
         val endIndex = startIndex + candidates.size

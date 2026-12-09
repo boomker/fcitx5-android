@@ -616,9 +616,10 @@ public:
     }
 
     std::vector<CandidateEntity> getExpandedCandidates(int offset, int limit, int firstHiddenIndex,
-                                                      const std::vector<int> &excludedIndices) {
+                                                      const std::vector<int> &excludedIndices,
+                                                      const std::vector<int> &visibleIndices) {
         return p_frontend->call<fcitx::IAndroidFrontend::getExpandedCandidates>(
-                offset, limit, firstHiddenIndex, excludedIndices);
+                offset, limit, firstHiddenIndex, excludedIndices, visibleIndices);
     }
 
     CandidateViewportEntity getCandidateViewportSnapshot(int limit) {
@@ -1460,17 +1461,20 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_setFcitxCandidateViewportIfCurrent(
 extern "C"
 JNIEXPORT jobjectArray JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxExpandedCandidates(
-        JNIEnv *env, jclass clazz, jint offset, jint limit, jint firstHiddenIndex, jintArray excludedIndices) {
+        JNIEnv *env, jclass clazz, jint offset, jint limit, jint firstHiddenIndex,
+        jintArray excludedIndices, jintArray visibleIndices) {
     RETURN_VALUE_IF_NOT_RUNNING(nullptr)
-    std::vector<int> excluded;
-    if (excludedIndices) {
-        const auto size = env->GetArrayLength(excludedIndices);
-        excluded.resize(size);
-        if (size > 0) {
-            env->GetIntArrayRegion(excludedIndices, 0, size, excluded.data());
+    const auto readIndices = [env](jintArray array) {
+        std::vector<int> indices;
+        if (array) {
+            const auto size = env->GetArrayLength(array);
+            indices.resize(size);
+            if (size > 0) env->GetIntArrayRegion(array, 0, size, indices.data());
         }
-    }
-    const auto candidates = Fcitx::Instance().getExpandedCandidates(offset, limit, firstHiddenIndex, excluded);
+        return indices;
+    };
+    const auto candidates = Fcitx::Instance().getExpandedCandidates(
+            offset, limit, firstHiddenIndex, readIndices(excludedIndices), readIndices(visibleIndices));
     const auto size = static_cast<int>(candidates.size());
     auto array = env->NewObjectArray(size, GlobalRef->Candidate, nullptr);
     for (int i = 0; i < size; i++) {

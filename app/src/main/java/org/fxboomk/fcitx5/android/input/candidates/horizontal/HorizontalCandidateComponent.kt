@@ -341,7 +341,13 @@ class HorizontalCandidateComponent :
         val visibleAiCount: Int,
     )
 
-    private val _expandedCandidateOffset = MutableSharedFlow<Int>(
+    internal data class ExpandedCandidateRow(
+        val offset: Int = 0,
+        val excludedIndices: Set<Int> = emptySet(),
+        val visibleIndices: List<Int> = emptyList(),
+    )
+
+    private val _expandedCandidateRow = MutableSharedFlow<ExpandedCandidateRow>(
         replay = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
@@ -397,10 +403,13 @@ class HorizontalCandidateComponent :
         rowWidthKey = null
     }
 
-    val expandedCandidateOffset = _expandedCandidateOffset.asSharedFlow()
+    internal val expandedCandidateRow = _expandedCandidateRow.asSharedFlow()
 
     private fun refreshExpanded() {
-        _expandedCandidateOffset.tryEmit(nextNativeCandidateStart)
+        val visibleIndices = (0 until minOf(displayedNativeCount, adapter.candidates.size)).map(::nativeIndexAt)
+        _expandedCandidateRow.tryEmit(
+            ExpandedCandidateRow(nextNativeCandidateStart, excludedNativeCandidateIndices, visibleIndices)
+        )
         bar.syncExpandedCandidateState(hasExpandableCandidates = hasExpandableCandidates)
     }
 

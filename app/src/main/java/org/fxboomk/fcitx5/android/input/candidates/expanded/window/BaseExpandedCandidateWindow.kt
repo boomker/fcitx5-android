@@ -164,6 +164,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     }
 
     private var offsetJob: Job? = null
+    private var expandedCandidateRow = HorizontalCandidateComponent.ExpandedCandidateRow()
 
     private val candidatesPager by lazy {
         Pager(
@@ -172,11 +173,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
                 enablePlaceholders = false
             ),
             pagingSourceFactory = {
+                val row = expandedCandidateRow
                 CandidatesPagingSource(
                     fcitx,
                     total = horizontalCandidate.adapter.total,
-                    offset = adapter.offset,
-                    excludedIndices = horizontalCandidate.excludedNativeCandidateIndices,
+                    offset = row.offset,
+                    excludedIndices = row.excludedIndices,
+                    visibleIndices = row.visibleIndices.toIntArray(),
                 )
             }
         )
@@ -196,12 +199,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
         }
         updateTabs(fcitx.runImmediately { inputPanelCached })
         offsetJob = service.lifecycleScope.launch {
-            horizontalCandidate.expandedCandidateOffset.collect {
-                if (it <= 0 && !horizontalCandidate.hasNativeCandidates() && !shouldKeepExpandedForAiSuggestion()) {
+            horizontalCandidate.expandedCandidateRow.collect { row ->
+                if (row.offset <= 0 && !horizontalCandidate.hasNativeCandidates() && !shouldKeepExpandedForAiSuggestion()) {
                     windowManager.attachWindow(KeyboardWindow)
                 } else {
+                    expandedCandidateRow = row
                     candidateLayout.resetPosition()
-                    adapter.refreshWithOffset(it)
+                    adapter.refreshWithOffset(row.offset)
                 }
             }
         }

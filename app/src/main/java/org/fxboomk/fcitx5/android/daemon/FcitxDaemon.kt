@@ -73,7 +73,8 @@ object FcitxDaemon {
                 limit: Int,
                 firstHiddenIndex: Int,
                 excludedIndices: IntArray,
-            ) = realFcitx.getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices)
+                visibleIndices: IntArray,
+            ) = realFcitx.getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices)
 
             override suspend fun getCandidateViewportSnapshot(limit: Int) =
                 realFcitx.getCandidateViewportSnapshot(limit)

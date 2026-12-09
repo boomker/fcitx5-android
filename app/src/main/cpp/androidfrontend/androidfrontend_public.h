@@ -61,7 +61,8 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidates,
                              std::vector<CandidateEntity>(const int, const int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getExpandedCandidates,
-                             std::vector<CandidateEntity>(int, int, int, const std::vector<int> &))
+                             std::vector<CandidateEntity>(int, int, int, const std::vector<int> &,
+                                                          const std::vector<int> &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateViewportSnapshot,
                              CandidateViewportEntity(int))

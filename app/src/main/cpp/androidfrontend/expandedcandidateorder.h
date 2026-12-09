@@ -10,12 +10,14 @@
 
 namespace fcitx {
 
-// Return original engine indices, leaving the visible prefix untouched. A
-// symbol follows its source when that source is in the expanded window. Items
-// already consumed by a sparse first row are omitted before paging is applied.
+// Return original engine indices for the expanded window. Symbols whose source
+// is already shown start the expanded window in visible source order. Other
+// symbols follow their source.
+// A sparse first row may have consumed indices beyond the visible prefix.
 inline std::vector<int>
 expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
-                       std::span<const int> excludedIndices = {}) {
+                       std::span<const int> excludedIndices = {},
+                       std::span<const int> visibleIndices = {}) {
     const int total = static_cast<int>(sources.size());
     const int start = std::clamp(firstHiddenIndex, 0, total);
     std::vector<bool> excluded(total, false);
@@ -23,41 +25,38 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
         if (index >= 0 && index < total) excluded[index] = true;
     }
 
-    std::vector<int> sourceIndices(total, -1);
-    std::vector<std::vector<int>> attached(total), visibleGroups(total);
+    std::vector<bool> grouped(total, false);
+    std::vector<std::vector<int>> groups(total);
     for (int index = start; index < total; ++index) {
         if (excluded[index]) continue;
         const int source = sources[index];
         // Sources precede their children and are ordinary candidates. Invalid
         // associations retain their engine order instead of losing an item.
         if (source < 0 || source >= index || sources[source] >= 0) continue;
-        sourceIndices[index] = source;
-        if (source >= start && !excluded[source]) {
-            attached[source].push_back(index);
-        } else {
-            visibleGroups[source].push_back(index);
-        }
+        grouped[index] = true;
+        groups[source].push_back(index);
     }
 
     std::vector<int> order;
     order.reserve(total - start);
-    std::vector<bool> emitted(total, false);
-    for (int index = start; index < total; ++index) {
-        if (excluded[index]) continue;
-        const int source = sourceIndices[index];
-        if (source >= start && !excluded[source]) continue;
-        if (source >= 0) {
-            // Keep each deferred source's complete run at its first symbol,
-            // including when another source or ordinary candidate separates it.
-            if (!emitted[source]) {
-                order.insert(order.end(), visibleGroups[source].begin(),
-                             visibleGroups[source].end());
-                emitted[source] = true;
-            }
-            continue;
+    const auto appendGroup = [&](int source) {
+        auto &group = groups[source];
+        order.insert(order.end(), group.begin(), group.end());
+        group.clear();
+    };
+    for (const int source : visibleIndices) {
+        if (source >= 0 && source < total && (source < start || excluded[source])) {
+            appendGroup(source);
         }
+    }
+    // Callers without row order can still use the source's engine position.
+    for (int source = 0; source < total; ++source) {
+        if (source < start || excluded[source]) appendGroup(source);
+    }
+    for (int index = start; index < total; ++index) {
+        if (excluded[index] || grouped[index]) continue;
         order.push_back(index);
-        order.insert(order.end(), attached[index].begin(), attached[index].end());
+        appendGroup(index);
     }
     return order;
 }

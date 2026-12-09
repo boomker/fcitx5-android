@@ -142,12 +142,13 @@ interface FcitxAPI {
     /** Built-in Wubi full code, followed by one full code per Unicode code point. */
     suspend fun getWubiCodes(text: String): Array<String> = emptyArray()
 
-    /** Expanded presentation after the actual horizontal row, with original engine indices. */
+    /** Expanded presentation with original engine indices and [visibleIndices] in row order. */
     suspend fun getExpandedCandidates(
         offset: Int,
         limit: Int,
         firstHiddenIndex: Int,
         excludedIndices: IntArray = intArrayOf(),
+        visibleIndices: IntArray = intArrayOf(),
     ): Array<CandidateWord> = getCandidates(offset, limit)
 
     /** Probe a current native presentation without changing candidate order or selection. */

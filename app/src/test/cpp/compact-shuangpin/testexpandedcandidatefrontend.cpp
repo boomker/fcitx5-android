@@ -93,7 +93,8 @@ int main() {
         FCITX_ASSERT(visibleSources[2].nativeIndex == 10);
         FCITX_ASSERT(visibleSources[2].displayComment == "(茶)");
         const auto excluded = frontend.getExpandedCandidates(4, 64, 4, {6});
-        const std::vector<int> expectedExcluded = {4, 5, 6, 7, 10, 8, 9, 11, 12};
+        const std::vector<int> expectedExcluded = {8, 9, 4, 5, 7, 10, 11, 12};
+        FCITX_ASSERT(excluded.size() == expectedExcluded.size());
         for (size_t i = 0; i < excluded.size(); ++i) {
             FCITX_ASSERT(excluded[i].nativeIndex == expectedExcluded[i]);
         }
@@ -114,8 +115,8 @@ int main() {
         FCITX_ASSERT(frontend.getExpandedCandidates(-1, 4, 0).empty());
         FCITX_ASSERT(frontend.getExpandedCandidates(4, 0, 4).empty());
 
-        // Two visible sources have interleaved detached choices, while a
-        // third source is hidden. Whole source groups must stay contiguous.
+        // Two visible sources have interleaved detached choices. Reordering
+        // the row changes the group order without splitting either group.
         const std::vector<std::string> mixedTexts = {
             "叉", "茶", "羊", "❌", "🍵", "❎", "查", "🐑"};
         const std::vector<int> mixedSources = {-1, -1, -1, 0, 1, 0, -1, 2};
@@ -132,22 +133,22 @@ int main() {
         mixedList->setPageSize(2);
         ic->inputPanel().setCandidateList(std::move(mixedList));
         const auto mixedNative = frontend.getCandidates(0, 64);
-        const auto mixedExpanded = frontend.getExpandedCandidates(2, 64, 2);
-        const std::vector<int> expectedMixed = {2, 7, 3, 5, 4, 6};
+        const auto originalRow = frontend.getExpandedCandidates(2, 64, 2, {}, {0, 1});
+        FCITX_ASSERT(originalRow.size() == 6 && originalRow.front().text == "❌");
+        const std::vector<int> visibleOrder = {1, 0};
+        const auto mixedExpanded = frontend.getExpandedCandidates(2, 64, 2, {}, visibleOrder);
+        const std::vector<int> expectedMixed = {4, 3, 5, 2, 7, 6};
         FCITX_ASSERT(mixedExpanded.size() == expectedMixed.size());
         for (size_t i = 0; i < mixedExpanded.size(); ++i) {
             FCITX_ASSERT(mixedExpanded[i].nativeIndex == expectedMixed[i]);
             FCITX_ASSERT(mixedExpanded[i].text == mixedTexts[expectedMixed[i]]);
             FCITX_ASSERT(mixedExpanded[i].selectionActionId < 0);
         }
-        FCITX_ASSERT(mixedExpanded[1].displayComment == "");
-        FCITX_ASSERT(mixedExpanded[2].text == "❌");
-        FCITX_ASSERT(mixedExpanded[3].text == "❎");
-        FCITX_ASSERT(mixedExpanded[4].text == "🍵");
+        FCITX_ASSERT(mixedExpanded[4].displayComment == "");
         for (const int batchSize : {1, 3}) {
             std::vector<CandidateEntity> mixedPages;
             for (int offset = 2; offset < 2 + static_cast<int>(expectedMixed.size()); offset += batchSize) {
-                const auto page = frontend.getExpandedCandidates(offset, batchSize, 2);
+                const auto page = frontend.getExpandedCandidates(offset, batchSize, 2, {}, visibleOrder);
                 mixedPages.insert(mixedPages.end(), page.begin(), page.end());
             }
             FCITX_ASSERT(mixedPages.size() == mixedExpanded.size());
@@ -247,18 +248,18 @@ int main() {
             FCITX_ASSERT(foldedPages[i].text == sourceHidden[i].text);
         }
 
-        // A visible source can be separated from its folded head by another
-        // item. Only expanded display receives the identifying source comment.
+        // Another visible candidate can separate the source from its head.
+        // The promoted group still needs an identifying display comment.
         auto *modifiable = ic->inputPanel().candidateList()->toModifiable();
         FCITX_ASSERT(modifiable);
-        modifiable->insert(1, std::make_unique<TestCandidate>("中间"));
+        modifiable->insert(1, std::make_unique<TestCandidate>("上排"));
+        modifiable->insert(2, std::make_unique<TestCandidate>("中间"));
         const auto detachedNative = frontend.getCandidates(0, 1024);
-        const auto detached = frontend.getExpandedCandidates(1, 1024, 1);
-        const auto detachedHead = std::find_if(detached.begin(), detached.end(), [](const auto &candidate) {
-            return candidate.text == "▶️" && candidate.selectionActionId < 0;
-        });
-        FCITX_ASSERT(detachedHead != detached.end());
-        FCITX_ASSERT(detachedHead->nativeIndex == visibleHead->nativeIndex + 1);
+        const auto detached = frontend.getExpandedCandidates(2, 1024, 2);
+        FCITX_ASSERT(detached.size() >= 3);
+        const auto detachedHead = detached.begin();
+        FCITX_ASSERT(detachedHead->text == "▶️" && detachedHead->selectionActionId < 0);
+        FCITX_ASSERT(detachedHead->nativeIndex == visibleHead->nativeIndex + 2);
         FCITX_ASSERT(detachedHead->comment == "…");
         const auto sourceComment = "(" + detachedNative.front().text + ")";
         FCITX_ASSERT(detachedHead->displayComment == sourceComment);
@@ -269,6 +270,7 @@ int main() {
         FCITX_ASSERT(detachedAlternative->selectionActionId == actions.front().id);
         FCITX_ASSERT(detachedAlternative->actionSourceText == detachedHead->text);
         FCITX_ASSERT(detachedAlternative->displayComment == sourceComment);
+        FCITX_ASSERT(detached[2].text == "中间");
         const auto detachedNativeAfter = frontend.getCandidates(0, 1024);
         FCITX_ASSERT(detachedNativeAfter.size() == detachedNative.size());
         for (size_t i = 0; i < detachedNative.size(); ++i) {

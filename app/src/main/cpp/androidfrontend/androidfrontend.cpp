@@ -472,7 +472,7 @@ public:
 
     std::vector<CandidateEntity> getExpandedCandidates(
             int offset, int limit, int firstHiddenIndex,
-            const std::vector<int> &excludedIndices) {
+            const std::vector<int> &excludedIndices, const std::vector<int> &visibleIndices) {
         if (offset < firstHiddenIndex || firstHiddenIndex < 0 || limit <= 0) return {};
         const auto &list = inputPanel().candidateList();
         if (!list) return {};
@@ -501,8 +501,9 @@ public:
             const auto source = indices.find(words[i]->sourceCandidate());
             if (source != indices.end()) sources[i] = source->second;
         }
-        const auto order = expandedCandidateOrder(sources, firstHiddenIndex, excludedIndices);
+        const auto order = expandedCandidateOrder(sources, firstHiddenIndex, excludedIndices, visibleIndices);
         const size_t start = static_cast<size_t>(offset - firstHiddenIndex);
+        const int lastVisibleIndex = visibleIndices.empty() ? firstHiddenIndex - 1 : visibleIndices.back();
         std::vector<CandidateEntity> projected;
         projected.reserve(order.size());
         const auto *actionable = list->toActionable();
@@ -528,8 +529,7 @@ public:
                 if (sourceHidden && (candidate.comment != "…" || !foldedActions.empty())) {
                     candidate.displayComment = "";
                 } else if (!sourceHidden && (candidate.comment.empty() || !foldedActions.empty()) &&
-                           (sourceExcluded ||
-                            firstHiddenIndex + static_cast<int>(projected.size()) != source + 1)) {
+                           (!projected.empty() || source != lastVisibleIndex)) {
                     candidate.displayComment = "(" + filterString(words[source]->text()) + ")";
                     candidate.spaceBetweenComment = false;
                 }
@@ -977,9 +977,9 @@ std::vector<CandidateEntity> AndroidFrontend::getCandidates(const int offset, co
 
 std::vector<CandidateEntity> AndroidFrontend::getExpandedCandidates(
         int offset, int limit, int firstHiddenIndex,
-        const std::vector<int> &excludedIndices) {
+        const std::vector<int> &excludedIndices, const std::vector<int> &visibleIndices) {
     if (!activeIC_) return {};
-    return activeIC_->getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices);
+    return activeIC_->getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices);
 }
 
 CandidateViewportEntity AndroidFrontend::getCandidateViewportSnapshot(int limit) {

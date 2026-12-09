@@ -282,8 +282,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         limit: Int,
         firstHiddenIndex: Int,
         excludedIndices: IntArray,
+        visibleIndices: IntArray,
     ): Array<CandidateWord> = withFcitxContext {
-        getFcitxExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices) ?: emptyArray()
+        getFcitxExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices) ?: emptyArray()
     }
 
     override suspend fun getCandidateViewportSnapshot(limit: Int): CandidateViewportSnapshot =
@@ -544,6 +545,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             limit: Int,
             firstHiddenIndex: Int,
             excludedIndices: IntArray,
+            visibleIndices: IntArray,
         ): Array<CandidateWord>?
 
         @JvmStatic
