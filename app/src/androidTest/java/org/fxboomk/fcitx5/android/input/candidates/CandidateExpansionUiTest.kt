@@ -1136,6 +1136,13 @@ class CandidateExpansionUiTest {
                     }
                 }
 
+                session.connection.runImmediately {
+                    reset()
+                    val layout = Shuangpin18Keys.modeAction(false)
+                    sendKey(layout.sym, layout.states)
+                    "gqt".forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+                    assertFalse(getCandidates(0, 256).any { it.text == "get" })
+                }
             } finally {
                 onMain { mode.sharedPreferences.edit().putString(mode.key, originalMode).apply() }
                 instrumentation.waitForIdleSync()

@@ -125,6 +125,16 @@ int main() {
             *instance.inputMethodEntry(ic), config);
         frontend.resetInputContext();
         press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+        for (const auto &[input, expected] :
+             {std::pair{"Gqt", false}, std::pair{"Gwt", true},
+              std::pair{"Ge", true}}) {
+          type(input);
+          const auto hints = frontend.getCandidates(0, 256);
+          FCITX_ASSERT(std::ranges::any_of(hints, [](const auto &c) {
+                         return c.text == "Get";
+                       }) == expected) << input;
+          frontend.resetInputContext();
+        }
         std::string prefix;
         for (const auto letter : std::string("Will")) {
           press(static_cast<KeySym>(letter));
