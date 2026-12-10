@@ -470,10 +470,11 @@ static void runTest(bool reload) {
     }
     frontend.resetInputContext();
     press(static_cast<KeySym>(0x0200e101));
-    // The A, B/N, A groups match long words that outrank the six-letter
-    // analog by frequency. They still need to leave room for analog.
-    for (int index : {7, 16, 7}) groupKey(index);
-    checkDeferredCompletion("analog", "analysis");
+    // The H, A, P keys match happened, which outranks happen by frequency.
+    // The shorter completion should still get the homepage slot.
+    for (int index : {10, 7, 6})
+      groupKey(index);
+    checkDeferredCompletion("happen", "happened");
 
     for (const bool compact : {false, true}) {
       frontend.resetInputContext();
@@ -945,6 +946,47 @@ static void runTest(bool reload) {
     selectExpandedWord("beat");
     typeBwar();
     assertMixedHomepageEnglish("beat");
+
+    config.setValueByPath("PageSize", "3");
+    config.setValueByPath("SymbolsEnabled", "False");
+    setLearning(true, false);
+    const auto typeLike = [&](bool compact) {
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+      if (compact) {
+        for (int index : {12, 5, 11, 1})
+          groupKey(index);
+      } else {
+        type("like");
+      }
+    };
+    for (bool compact : {false, true}) {
+      typeLike(compact);
+      assertMixedHomepageEnglish("like");
+    }
+    const std::vector<std::string_view> learnedWords = {"立刻", "理科", "力克"};
+    for (const auto word : learnedWords) {
+      for (int count = 0; count < 3; ++count) {
+        typeLike(false);
+        selectExpandedWord(std::string(word));
+      }
+    }
+    for (bool compact : {false, true}) {
+      typeLike(compact);
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() == 3);
+      std::vector<std::string> firstPage;
+      for (int i = 0; i < list->size(); ++i)
+        firstPage.push_back(list->candidate(i).text().toString());
+      FCITX_ASSERT(std::ranges::is_permutation(firstPage, learnedWords))
+          << "compact=" << compact << ", observed " << firstPage;
+      const auto firstRow = frontend.getCandidates(0, 3);
+      FCITX_ASSERT(std::ranges::is_permutation(
+          firstRow, learnedWords, {}, [](const auto &candidate) {
+            return std::string_view(candidate.text);
+          }));
+      selectExpandedWord("like");
+    }
 
     frontend.resetInputContext();
     instance.setCurrentInputMethod(ic, "pinyin", true);

@@ -1064,12 +1064,40 @@ class CandidateExpansionUiTest {
                 }
 
                 onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                for (compact in listOf(false, true)) {
+                    typeKeys("dak", compact)
+                    await("measured horizontal row for dak (compact=$compact)") {
+                        !session.row.isLayoutRequested && !session.row.hasPendingAdapterUpdates() &&
+                            session.visibleTexts().isNotEmpty()
+                    }
+                    val row = session.visibleTexts()
+                    assertFalse("An uncommon English completion took a horizontal slot (compact=$compact): $row",
+                        "dakota" in row)
+                }
+                val dakota = session.expandedHolder(session.expand(), "dakota")
+                session.expectCommit("dakota", dakota.itemView)
+
                 typeKeys("onl", compact = true)
                 await("only English candidate in the measured horizontal row", diagnostics = {
                     session.rowDiagnostics()
                 }) { english(session.visibleTexts()) == listOf("only") }
 
                 onMain { mode.setValue(FloatingCandidatesMode.Always) }
+                for (compact in listOf(false, true)) {
+                    val page = typeFirstPage("dak", compact)
+                    assertFalse("An uncommon English completion took a floating slot (compact=$compact): $page",
+                        "dakota" in page)
+                    if (compact) {
+                        val dakFloating = session.floatingView()
+                        var current = session.floatingPage(dakFloating)
+                        while (current.hasNext && current.candidates.none { it.text == "dakota" }) {
+                            session.nextFloatingPage(dakFloating)
+                            current = session.floatingPage(dakFloating)
+                        }
+                        assertTrue("dakota must be available on a later floating page",
+                            current.hasPrev && current.candidates.any { it.text == "dakota" })
+                    }
+                }
                 val firstPage = typeFirstPage("onl", compact = true)
                 assertEquals("English quota on the actual onl first page $firstPage",
                     listOf("only"), english(firstPage))
