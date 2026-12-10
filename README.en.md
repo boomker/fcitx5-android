@@ -12,32 +12,38 @@ This fork mainly strengthens two areas:
 
 ## Recent Updates
 
-The following summarizes the 45 commits from November 23 through December 1, 2026, grouped by theme (merge commits excluded):
+This update covers 46 non-merge commits from December 2 through December 10, 2026.
 
-- Candidate annotations and candidate bars:
-  - Character cards now distinguish Pinyin and Wubi labels, while single-character candidates no longer repeat the character and its reading; ordinary abbreviation candidates continue filling the first page when space remains, with native indexes preserved in the expanded list.
-  - Pinyin annotations support Off, Rare characters only, Automatic, and All single characters, with placement above or beside the candidate; horizontal, grid, expanded, and floating candidates adapt their row height and text size.
-  - Candidate and annotation fonts can be configured separately in the font-set editor. Toolbar height can adapt per input method or submode and remember its setting, and the maximum number of long-word suggestions is configurable.
+- **Shuangpin schemes and English candidates**
 
-- Shuangpin and custom schemes:
-  - Letters selected from an 18-key popup keep their composition state and support uppercase English prediction; swiping the two-letter keys left or right enters the corresponding letter, while compact-layout punctuation keeps its normal submission behavior.
-  - Automatic floating candidates for custom Shuangpin schemes keep rare English and long-word completions off the first page while retaining the default highlight for later selection; resetting a sublayout can choose 26-key or 18-key layouts independently.
+  - The custom Shuangpin syllable mapping page can import scheme files and apply the editable built-in Shoudao preset. Long-press popups on 18-key group keys preserve symbols for every letter in the group.
+  - Restored common English candidates such as `map`, `like`, and `well`. For ordinary mixed input, both the 18-key and 26-key layouts show up to one English candidate on the first page of the horizontal bar and floating menu. English selections influence future ranking, and spelling correction limits letter substitutions to adjacent keys.
+  - Uncommon English completions remain selectable on later pages. Higher-ranked learned Chinese candidates can fill the first page and move English candidates to a later page.
+  - First-page English completions can be up to twice the input code length. Automatic Chinese and English completions have separate limits across all pages, defaulting to seven and three respectively. Explicit English prefix searches such as `get*` and `beaut*` are independent of those limits.
 
-- App language and plugin localization:
-  - Added an app-language setting that can follow the system or use a fixed language, with changes propagated to the input service, native gettext catalogs, JS plugins, symbol catalogs, and standalone settings pages.
-  - Custom Shuangpin names, plugin descriptions, clipboard-sync settings, and OpenCC configuration names refresh with the app language, and English no longer falls back to translations from another language.
+- **Candidate display and responsiveness**
 
-- Clipboard keywords and synchronization:
-  - Clipboard text now extracts URLs, email addresses, phone numbers, IP addresses, and numbers into a new "Keywords" category; a recently copied URL can appear as a short-lived suggestion in browser address fields and be committed directly.
-  - Clipboard sync now handles disabled services, network callbacks, and Android foreground-service API levels more safely, uses native plural resources, and upgrades `DocumentFile` to 1.1.0.
+  - Shuangpin correction placement accounts for input length and the number of candidates that actually fit. The default hint can take the second slot when at least four candidates fit. The horizontal bar uses less space below the text and bolds the highlighted candidate.
+  - LibIME avoids repeated traversal and scoring during decoding. English lookup uses the first letter and word length to narrow the search, and reads learned frequencies by prefix. The candidate bar reuses width measurements, and text-only lists skip symbol layout calculations.
 
-- Emoji, symbols, and the number keyboard:
-  - Added a searchable emoji panel with group, symbol, and keyword matching plus a recent group; custom emoji, symbol, and kaomoji catalogs support JSON import and export.
-  - The number keypad gained a scrollable operator column, a two-column landscape layout, and a long-press per-mille symbol on the percent key; the calculator now suggests factorial, power, square-root, and comparison results.
+- **Rime and input method switching**
 
-- Layout, rotation, and build system:
-  - Fixed landscape, split, and floating-keyboard dimensions, system insets, and drag bounds; rotation now preserves the manually selected arrangement, symbol group, and keyboard-height state.
-  - Upgraded Gradle, AGP, Kotlin, KSP, and AndroidX dependencies, moved to compileSdk 37 while retaining minSdk 24 / targetSdk 36, hardened backup and ZIP path validation, added QuickJS compatibility coverage, and synchronized the fcitx5, libime, and Chinese addon submodules.
+  - Manage Rime Data Directories lets you create, rename, and switch between independent directories or delete an inactive custom directory. After importing a ZIP, you can switch to the imported directory and deploy it immediately.
+  - The language-key picker groups built-in and custom Shuangpin schemes. The Rime section shows enabled schemas and marks the active one.
+
+- **Clipboard**
+
+  - Long-press an entry and choose Extract to see results grouped by type. Tap any result to insert it, or copy all results together. The Keywords tab follows Images & Files, and search status has its own space above the results.
+
+- **Symbols and emoji**
+
+  - The symbol panel defaults to a bottom category bar and also offers a left sidebar. Long-press popup gestures work in the symbol panel, and the symbol, emoji, and kaomoji panels all return to the letter keyboard.
+  - General flag searches use the app language and recent selections to prioritize results. The bundled Pinyin emoji dictionary has more entries, and expanded emoji groups follow the order of their source words on the first page.
+
+- **Settings, updates, and compatibility**
+
+  - Settings dialogs show descriptions in the app language, and the language settings icon follows the theme. Fixed Chinese translations for OpenCC profile names, the navigation-bar button that hides the keyboard, and window configuration handling before IME initialization.
+  - App and plugin updates use the same localized "Already on the latest version" message. Plugin version checks recognize ABI suffixes in APK filenames, and downloads can reuse cached APKs that match the release asset's name and size.
 
 ## Highlights
 
@@ -54,6 +60,7 @@ The following summarizes the 45 commits from November 23 through December 1, 202
 - Image and file clipboard items are preserved as URI-based entries whenever possible, so file sending works beyond plain text.
 - Long-text clipboard entries (more than 10 characters) support tokenized/chunked presentation for easier browsing and reuse.
 - Clipboard text is automatically classified into URLs, email addresses, phone numbers, IP addresses, and numbers in a separate searchable "Keywords" category, which can also be cleared independently.
+- Long-press a clipboard entry and choose "Extract" to browse results by type, insert a single result, or copy them all.
 - In browser address fields, a recently copied URL can appear briefly as a candidate and be committed with one tap.
 - Clipboard history limits can be configured per category.
 - Clipboard category switching and search refresh are more stable, reducing stale results when changing categories or reopening the search overlay.
@@ -92,17 +99,20 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - Built-in Chinese input supports Pinyin, Shuangpin, and Wubi; Wubi is the only bundled table-based input method.
 - Wubi has its own settings page with grouped options for commit behavior, candidate sorting, phrase learning, code hints, and keys/symbols.
 - Editable custom Shuangpin schemes support independent mapping editing, explicit syllable overrides, renaming, and separate input-method settings and layouts per scheme; "Zhongwenzhixing" is no longer listed and legacy configs migrate to Ziranma.
-- Shuangpin supports neighbor-key correction candidates: codes that cannot be matched produce up to three candidates ordered by preference, with the default recovery hint prioritized in the second slot of the horizontal candidate bar. Selection starts learning and gradually raises ranking while a valid candidate keeps the leading position; a two-stage manual reset moves corrections later. Learning is isolated per scheme and raw code and survives engine restarts.
+- The custom Shuangpin syllable mapping page imports scheme files in `sp.dat` format and can apply the editable Shoudao preset. [Example Shoudao scheme](./samples/user-config/shuangpin/shoudao.ini)
+- Shuangpin offers up to three adjacent-key corrections ranked by decoding score and input length. The default hint can take the second slot when at least four candidates fit in the horizontal bar. Selections influence future ranking. Learning is isolated by scheme and raw code, persists across engine restarts, and supports a two-stage manual reset.
 - The horizontal candidate bar preserves the best abbreviated-input candidate: it keeps its original rank when naturally visible, or appears at the end of the first page otherwise, alongside any correction recovery hint. Essential candidates have width limits at large font sizes, and digit selection still follows visible order.
 - Ordinary abbreviation candidates continue filling the remaining first-page width instead of being displaced by deferred corrections, while expanded lists for custom Shuangpin schemes keep contiguous native indexes.
 - Shuangpin abbreviation matching supports a length threshold and a separate fuzzy-initial matching switch; the switch is disabled in the settings UI for 18 keys, retaining its value for use after switching back to 26 keys.
 - Both 26-key and 18-key compact Shuangpin layouts support confirming syllables in order from the preedit syllable strip, with an expandable panel from the third syllable and caret-following horizontal scrolling for long codes.
 - Pinyin candidates support four pronunciation annotation modes, defaulting to rare characters only; related emoji/symbols can be folded and expanded for selection.
 - Pinyin annotations can appear above or beside candidates, with adaptive text sizing for the main candidate and annotation; candidate and annotation fonts can be configured separately, and toolbar height can adapt per input method or submode.
-- Pinyin settings can limit long-word suggestions, and automatic floating candidates for custom Shuangpin schemes keep rare English and long-word completions off the first page while leaving them selectable later.
+- The 18-key and 26-key Shuangpin layouts share the first-page rules. For ordinary mixed Chinese and English input, the horizontal candidate bar and floating candidate menu can show zero or one English candidate on the first page. Learned Chinese candidates can rank ahead of English and move it to a later page.
+- English selections influence future ranking, and spell correction limits letter substitutions to adjacent keys. Chinese and English automatic completions have separate limits across all pages, defaulting to seven and three respectively. Explicit `*` prefix searches are independent of those limits. [18-key Shuangpin guide (Chinese)](./SHUANGPIN_18_KEYS.md#英文候选与长词提示)
 - Choose "Candidate details" from a candidate's long-press menu to view a character card with word and character readings, radicals/stroke counts, decomposition, component readings, stroke order, and Unicode information where bundled data is available. Wubi input also shows word and per-character codes, and the complete details can be copied or committed.
 - Digit swipes, long presses, and direct text commits select candidates in visible order, folded emoji do not consume an index, and first-page fallback candidates are selectable; the Forget action uses first-page context to adjust correction placement.
 - RIME plugin support remains available for custom schemas, dictionaries, and advanced configuration.
+- In Rime settings, Manage Rime Data Directories lets you create and switch between independent directories, import ZIP files, and choose to deploy the imported data immediately.
 - Prediction, suggestion, and language-model related capabilities from libime and the Chinese plugin stack are preserved.
 - The built-in zh_CN KenLM has been upgraded from 4-bit to 8-bit quantization, reducing quantization error and prediction-table entry loss; `scripts/libime-lm` provides reproducible model build and verification scripts.
 - The keyboard pulls up ready to type: the fcitx engine stays warm, so returning to the IME or leaving the settings screen no longer repeats Rime initialization and data sync.
@@ -118,6 +128,7 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - The floating candidate window supports smart positioning and flipping above the cursor; the physical keyboard can select visible AI/calculator candidates with digits, commit the currently visible candidate or first prediction with Space, and route shortcuts to the arrow-highlighted item.
 - Calculator results appear in both the horizontal candidate bar and the floating candidate window.
 - The calculator supports factorial, powers, square roots, and `>`, `<`, `>=`, and `<=` comparisons, exposing results as candidate suggestions.
+- The number keypad has a scrollable operator column and a two-column landscape layout. Long-press the percent key to enter a per-mille symbol.
 - On the virtual keyboard, AI predictions and native/Rime candidates follow the same prediction-space behavior; on a physical keyboard, Space prioritizes the currently visible candidate or first prediction.
 - Swiping a digit-key alternate character selects the matching candidate when candidates are visible and still commits the digit otherwise; on a physical keyboard, Rime candidates can be navigated with the arrow keys.
 - Horizontal candidate bars support independent item-spacing and highlight styling, with correct refreshes when paging.
@@ -130,6 +141,7 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - A standalone "Keyboard layout management" page centralizes all layouts (set-as-default, move-up ordering, collapse, CRUD, and QR import/share), while the layout editor focuses on content editing with a live preview and is reachable via deep links from the manager; ordering and collapse state are persisted.
 - Shuangpin schemes are managed as children of a "Shuangpin" parent layout, with parent-node collapsing, child inheritance, and copy-on-first-edit; the active layout chain shows "profile - Shuangpin - scheme".
 - The 18-key Shuangpin layout supports custom editing, live preview, and free letter-group regrouping, with uppercase hints, sublabels, and up/down swipe actions per group key; custom schemes show `l;` only when their mapping uses a semicolon, and group presets plus swipe symbols use a grid picker dialog.
+- Swipe an 18-key two-letter key left or right to enter the corresponding letter, or long-press it to choose symbols for either letter.
 - Lowercase letters from an 18-key long-press popup use literal input in an editable preedit buffer, committed with Return or punctuation; the syllable strip stays hidden during literal input. See the [18-key Shuangpin guide (Chinese)](./SHUANGPIN_18_KEYS.md) for layout and input details.
 - Text keyboard layouts and popup presets can be shared via QR codes.
 - Shared data can be imported either by camera scanning or from a file.
@@ -160,7 +172,8 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - Toolbar previews support custom button icons and inline font sizes, with icons tinted according to the active theme.
 - Toolbar height can be configured independently, and the candidate bar wraps dynamically within the available space so narrow screens and larger fonts remain usable.
 - The main settings page supports search with cross-page navigation, automatic positioning, and highlighting of matched settings. Search also indexes the custom Shuangpin page and expands collapsed groups; opening the page no longer grabs focus and pops up the keyboard, since the search box activates only after tapping its placeholder.
-- Key behavior settings were regrouped so "Keys and gestures" keeps only gesture-related items; the Rime scheme picker is now a radio-button single-choice list with the active scheme checked, and related punctuation-swipe and language-key labels were unified.
+- "Keys and gestures" groups gesture settings and uses consistent labels for punctuation swipes and language-key long presses.
+- The language-key picker groups built-in and custom Shuangpin schemes. The Rime schema list shows enabled schemas with the active entry selected.
 - The popup and symbol-swipe mapping editors use a circular bottom-right FAB to add entries, and the last row remains scrollable above the button.
 - Key, row, and macro editor dialogs preserve unsaved edits across screen rotation.
 - Layout, key, font, and popup editors use state-aware save icons.
@@ -178,6 +191,7 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 - When a new version is found, the app downloads an APK matching the current package name and device ABI, then lets the user start installation manually.
 - Locally built and CI artifacts use a date plus short commit hash in their version segment to make issue tracing easier.
 - Application and plugin update downloads show determinate progress and support canceling the current download.
+- The About and Plugins pages use the same localized "Already on the latest version" message. Update downloads can reuse a cached APK with a matching name and size.
 
 ### 7. Multi-theme switching
 
@@ -210,8 +224,9 @@ If your workflow is “copy on desktop, input on phone” or “copy on phone, r
 
 ### 10. Symbol panel and floating keyboard
 
-- The symbol panel was rewritten in a Foxy style with custom catalogs and two layouts; its backspace key follows the key icon theme, and a Korean character set plus reordered groups were added.
+- The Foxy-style symbol panel supports custom catalogs and a Korean character set. It defaults to a bottom category bar and also offers a left sidebar. Backspace follows the key icon theme. Exiting the symbol, emoji, or kaomoji panel returns to the letter keyboard.
 - The emoji panel supports group, symbol, and keyword search with a recent group; emoji, symbol, and kaomoji catalogs can be imported and exported as JSON.
+- General flag searches use the app language and recent selections to prioritize results. Expanded Pinyin emoji groups follow the order of their source words on the first page.
 - The toolbar gained symbol-panel and voice-input shortcuts, with voice input as a regular button that supports active icons and the key theme.
 - "Layout and split" was renamed to "Split and floating", and the complete floating-keyboard implementation is migrated and configurable separately from the split keyboard.
 - Landscape, split, and floating-keyboard dimensions, system insets, and drag bounds were corrected; rotation now preserves the manually selected arrangement, symbol group, and keyboard-height state.
