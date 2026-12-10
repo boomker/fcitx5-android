@@ -7,11 +7,12 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <fcitx-utils/environ.h>
 #include <fcitx-utils/standardpaths.h>
-#include <fcitx-utils/testing.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
+#include <getopt.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,33 +20,8 @@
 
 #include "../../../main/cpp/androidfrontend/androidfrontend.cpp"
 
-int main() {
+static void runTest(bool reload) {
   using namespace fcitx;
-  const std::string addonBuild = TEST_CHINESE_ADDONS_BINARY_DIR;
-  const auto phraseRoot = std::filesystem::temp_directory_path() /
-                          ("fcitx-uppercase-english-" +
-                           std::to_string(std::chrono::steady_clock::now()
-                                              .time_since_epoch()
-                                              .count()));
-  std::filesystem::create_directories(phraseRoot / "pinyin");
-  {
-    std::ofstream phrases(phraseRoot / "pinyin/customphrase");
-    FCITX_ASSERT(phrases.good());
-    phrases << "DNS,1=DNS 服务器\n"
-               "DNS,2=DNS 服务器\n"
-               "DNA,1=DNA\n"
-               "jiance,1=检测\n"
-               "DNS,-1=禁用的短语\n";
-  }
-  setupTestingEnvironment(addonBuild, {"bin"},
-                          {phraseRoot.string(), addonBuild + "/test",
-                           addonBuild + "/im",
-                           addonBuild + "/modules",
-                           TEST_CHINESE_ADDONS_SOURCE_DIR "/im",
-                           StandardPaths::fcitxPath("pkgdatadir")});
-  FCITX_ASSERT(StandardPaths::global().locate(
-                   StandardPathsType::PkgData, "pinyin/customphrase") ==
-               phraseRoot / "pinyin/customphrase");
   char arg0[] = "testuppercaseenglishfrontend";
   char arg1[] = "--disable=all";
   char arg2[] =
@@ -53,7 +29,7 @@ int main() {
   char *argv[] = {arg0, arg1, arg2};
   Instance instance(FCITX_ARRAY_SIZE(argv), argv);
   instance.addonManager().registerDefaultLoader(nullptr);
-  instance.eventDispatcher().schedule([&instance]() {
+  instance.eventDispatcher().schedule([&instance, reload]() {
     FCITX_ASSERT(instance.addonManager().addon("pinyin", true));
     auto group = instance.inputMethodManager().currentGroup();
     group.inputMethodList().clear();
@@ -95,6 +71,35 @@ int main() {
       for (const auto letter : text)
         press(static_cast<KeySym>(letter));
     };
+    const auto typeBwar = [&]() {
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e101));
+      for (const char key : std::string_view("bwar"))
+        press(static_cast<KeySym>(0x0200e300 + key - 'a'));
+    };
+    const auto assertMixedHomepageEnglish = [&](const std::string &expected) {
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() > 1);
+      std::vector<std::string> english;
+      for (int i = 0; i < list->size(); ++i) {
+        const auto word = list->candidate(i).text().toString();
+        if (!word.empty() && std::ranges::all_of(word, [](unsigned char c) {
+              return std::isalpha(c);
+            })) {
+          english.push_back(word);
+        }
+      }
+      FCITX_ASSERT(english == std::vector<std::string>{expected})
+          << "Expected " << expected << ", observed " << english;
+    };
+    if (reload) {
+      ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
+      typeBwar();
+      assertMixedHomepageEnglish("beat");
+      delete ic;
+      instance.exit();
+      return;
+    }
     const auto assertEnglish = [&frontend, ic,
                                 &commits](const std::string &text) {
       FCITX_ASSERT(commits.empty())
@@ -901,10 +906,134 @@ int main() {
         << "The learned Chinese next-word prediction was not offered after DNA: "
         << predictionNames;
     commits.clear();
+
+    const auto selectExpandedWord = [&](const std::string &word) {
+      const auto candidates = frontend.getCandidates(0, 256);
+      const auto candidate = std::ranges::find_if(candidates, [&](const auto &c) {
+        return c.text == word;
+      });
+      FCITX_ASSERT(candidate != candidates.end()) << "Missing " << word;
+      FCITX_ASSERT(commits.empty()) << commits;
+      FCITX_ASSERT(frontend.selectCandidate(candidate->nativeIndex)) << word;
+      FCITX_ASSERT(commits == std::vector<std::string>{word}) << commits;
+      commits.clear();
+    };
+    const auto setLearning = [&](bool enabled, bool sensitive) {
+      frontend.resetInputContext();
+      config.setValueByPath("Prediction", "False");
+      config.setValueByPath("Learning", enabled ? "True" : "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), config);
+      auto flags = CapabilityFlags(CapabilityFlag::Preedit);
+      if (sensitive)
+        flags |= CapabilityFlag::Sensitive;
+      ic->setCapabilityFlags(flags);
+    };
+    setLearning(true, false);
+    typeBwar();
+    assertMixedHomepageEnglish("near");
+    for (const auto [enabled, sensitive] :
+         {std::pair{false, false}, std::pair{true, true}}) {
+      setLearning(enabled, sensitive);
+      typeBwar();
+      selectExpandedWord("beat");
+      // Observe the next ranking in a normal context after each guarded commit.
+      setLearning(true, false);
+      typeBwar();
+      assertMixedHomepageEnglish("near");
+    }
+    selectExpandedWord("beat");
+    typeBwar();
+    assertMixedHomepageEnglish("beat");
+
+    frontend.resetInputContext();
+    instance.setCurrentInputMethod(ic, "pinyin", true);
+    FCITX_ASSERT(instance.inputMethodEntry(ic)->uniqueName() == "pinyin");
+    setLearning(true, false);
+    press(static_cast<KeySym>(0x0200e100));
+    const auto assertWildcardFirst = [&](const std::string &expected) {
+      type("beaut*");
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "beaut*");
+      const auto candidates = frontend.getCandidates(0, 256);
+      FCITX_ASSERT(!candidates.empty());
+      FCITX_ASSERT(candidates.front().text == expected)
+          << "Expected " << expected << ", observed " << candidates.front().text;
+    };
+    for (const auto [enabled, sensitive] :
+         {std::pair{false, false}, std::pair{true, true}}) {
+      setLearning(enabled, sensitive);
+      assertWildcardFirst("beautiful");
+      selectExpandedWord("beauty");
+      setLearning(true, false);
+      assertWildcardFirst("beautiful");
+    }
+    setLearning(true, false);
+    assertWildcardFirst("beautiful");
+    selectExpandedWord("beauty");
+    assertWildcardFirst("beauty");
+
+    instance.save();
     delete ic;
     instance.exit();
   });
-  instance.exec();
+  FCITX_ASSERT(instance.exec() == 0);
+}
+
+int main() {
+  using namespace fcitx;
+  const std::string addonBuild = TEST_CHINESE_ADDONS_BINARY_DIR;
+  const auto phraseRoot = std::filesystem::temp_directory_path() /
+                          ("fcitx-uppercase-english-" +
+                           std::to_string(std::chrono::steady_clock::now()
+                                              .time_since_epoch()
+                                              .count()));
+  std::filesystem::create_directories(phraseRoot / "pinyin");
+  {
+    std::ofstream phrases(phraseRoot / "pinyin/customphrase");
+    FCITX_ASSERT(phrases.good());
+    phrases << "DNS,1=DNS 服务器\n"
+               "DNS,2=DNS 服务器\n"
+               "DNA,1=DNA\n"
+               "jiance,1=检测\n"
+               "DNS,-1=禁用的短语\n";
+  }
+  // Keep the fixture's addon and data paths while allowing isolated user saves.
+  const auto addonDirs = addonBuild + "/bin:" +
+                         StandardPaths::fcitxPath("addondir").string();
+  const auto dataDirs = phraseRoot.string() + ":" + addonBuild + "/test:" +
+                        addonBuild + "/im:" + addonBuild + "/modules:"
+                        TEST_CHINESE_ADDONS_SOURCE_DIR "/im:" +
+                        StandardPaths::fcitxPath("pkgdatadir").string() + ":" +
+                        StandardPaths::fcitxPath("pkgdatadir", "testing").string();
+  setEnvironment("SKIP_FCITX_PATH", "1");
+  setEnvironment("SKIP_FCITX_USER_PATH", "0");
+  setEnvironment("SKIP_FCITX_SYSTEM_PATH", "0");
+  setEnvironment("FCITX_ADDON_DIRS", addonDirs.c_str());
+  setEnvironment("FCITX_DATA_DIRS", dataDirs.c_str());
+  for (const auto *variable : {"XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                               "XDG_CACHE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS",
+                               "FCITX_CONFIG_HOME", "FCITX_CONFIG_DIRS",
+                               "FCITX_DATA_HOME"}) {
+    setEnvironment(variable, (phraseRoot / variable).string().c_str());
+  }
+  const auto &paths = StandardPaths::global();
+  FCITX_ASSERT(paths.userDirectory(StandardPathsType::PkgData) ==
+               phraseRoot / "FCITX_DATA_HOME");
+  FCITX_ASSERT(paths.userDirectory(StandardPathsType::PkgConfig) ==
+               phraseRoot / "FCITX_CONFIG_HOME");
+  FCITX_ASSERT(paths.locate(StandardPathsType::PkgData, "pinyin/customphrase") ==
+               phraseRoot / "pinyin/customphrase");
+  runTest(false);
+  FCITX_ASSERT(std::filesystem::is_regular_file(
+      phraseRoot / "FCITX_DATA_HOME/pinyin/user.history"));
+  // A fresh Instance parses the addon arguments again.
+#ifdef __APPLE__
+  optreset = 1;
+  optind = 1;
+#else
+  optind = 0;
+#endif
+  runTest(true);
   std::filesystem::remove_all(phraseRoot);
   return 0;
 }
