@@ -40,6 +40,7 @@ import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CandidateWord
 import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
+import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.RawConfig
@@ -68,6 +69,7 @@ import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.font.FontProviderApi
 import org.fxboomk.fcitx5.android.input.font.FontProviders
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fxboomk.fcitx5.android.input.keyboard.Shuangpin18Keys
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
 import org.junit.Assert.assertEquals
@@ -984,19 +986,181 @@ class CandidateExpansionUiTest {
         }
     }
 
+    @Test
+    fun shuangpinFirstPagesHonorCandidateQuotas() {
+        val ime = "shuangpin-xiaohe"
+        val pageSize = 7
+        withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", prepare = { connection ->
+            connection.runImmediately {
+                val enabled = enabledIme().map { it.uniqueName }
+                if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                activateIme(ime)
+                assertEquals(ime, currentIme().uniqueName)
+                setImConfig(ime, RawConfig().apply {
+                    getOrCreate("PageSize").value = pageSize.toString()
+                    getOrCreate("SpellEnabled").value = "True"
+                    getOrCreate("Prediction").value = "False"
+                    getOrCreate("SymbolsEnabled").value = "True"
+                    getOrCreate("FoldSymbolCandidates").value = "False"
+                })
+                val config = getImConfig(ime)["cfg"]
+                assertEquals(pageSize.toString(), config["PageSize"].value)
+                assertEquals("False", config["FoldSymbolCandidates"].value)
+            }
+            await("Xiaohe input method") {
+                connection.runImmediately { inputMethodEntryCached.uniqueName } == ime
+            }
+        }) { session ->
+            val mode = AppPrefs.getInstance().candidates.mode
+            val originalMode = mode.sharedPreferences.getString(mode.key, null)
+            try {
+                fun typeKeys(keys: String, compact: Boolean) {
+                    session.type(keys) { text ->
+                        val layout = Shuangpin18Keys.modeAction(compact)
+                        sendKey(layout.sym, layout.states)
+                        sendKey(layout.sym, layout.states, up = true)
+                        if (compact) {
+                            val groups = Shuangpin18Keys.groups
+                            val actions = Shuangpin18Keys.configurationActions(groups) +
+                                text.map { letter -> Shuangpin18Keys.action(groups.single { letter in it }) }
+                            actions.forEach { action ->
+                                sendKey(action.sym, action.states)
+                                sendKey(action.sym, action.states, up = true)
+                            }
+                        } else {
+                            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+                        }
+                    }
+                    instrumentation.waitForIdleSync()
+                }
+
+                fun typeFirstPage(keys: String, compact: Boolean): List<String> {
+                    typeKeys(keys, compact)
+                    val floating = session.floatingView()
+                    lateinit var page: FcitxEvent.PagedCandidateEvent.Data
+                    onMain {
+                        assertTrue(floating.handleEvents && floating.isShown)
+                        assertFalse(session.row.isShown)
+                        page = session.floatingPage(floating)
+                        assertFalse("Expected a first page for $keys (compact=$compact)", page.hasPrev)
+                    }
+                    assertFloatingPage(session, floating, page, capacity = pageSize)
+                    return page.candidates.map { it.text }
+                }
+
+                fun allCandidates(): List<String> = session.connection.runImmediately {
+                    val total = getCandidateViewportSnapshot(1).total
+                    assertTrue("Expected a nonempty native candidate list", total > 0)
+                    getCandidates(0, total).map { it.text }.also { assertEquals(total, it.size) }
+                }
+
+                fun english(words: List<String>) = words.filter { word ->
+                    word.all { it.code < 128 } && word.any { it in 'a'..'z' || it in 'A'..'Z' }
+                }
+
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                typeKeys("onl", compact = true)
+                await("only English candidate in the measured horizontal row", diagnostics = {
+                    session.rowDiagnostics()
+                }) { english(session.visibleTexts()) == listOf("only") }
+
+                onMain { mode.setValue(FloatingCandidatesMode.Always) }
+                val firstPage = typeFirstPage("onl", compact = true)
+                assertEquals("English quota on the actual onl first page $firstPage",
+                    listOf("only"), english(firstPage))
+                assertTrue("The full onl list should retain online", "online" in allCandidates())
+                val floating = session.floatingView()
+                session.nextFloatingPage(floating)
+                assertTrue("online must be visible on the next floating page",
+                    session.floatingPage(floating).candidates.any { it.text == "online" })
+
+                val keyFirstPage = typeFirstPage("key", compact = true)
+                assertFalse("keyboard must be withheld from the first floating page: $keyFirstPage",
+                    "keyboard" in keyFirstPage)
+                val keyCandidates = allCandidates()
+                assertTrue("The full key list must retain keyboard", "keyboard" in keyCandidates)
+                var keyPage = session.floatingPage(floating)
+                var remainingPages = keyCandidates.size - 1
+                while (keyPage.hasNext && remainingPages > 0 && keyPage.candidates.none { it.text == "keyboard" }) {
+                    session.nextFloatingPage(floating)
+                    keyPage = session.floatingPage(floating)
+                    remainingPages--
+                }
+                assertTrue("keyboard must appear on a later floating page",
+                    keyPage.hasPrev && keyPage.candidates.any { it.text == "keyboard" })
+                assertFloatingPage(session, floating, keyPage, capacity = pageSize)
+
+                // Xiaohe encodes cha as ia. Both layouts use the existing 茶/叉/差 fixture.
+                for (compact in listOf(false, true)) {
+                    val page = typeFirstPage("ia", compact)
+                    val symbols = CHA_SYMBOLS + "👎🏻"
+                    assertTrue("Expected a cha emoji in the full list (compact=$compact)",
+                        allCandidates().any { it in symbols })
+                    assertTrue("Emoji quota with folding off (compact=$compact): $page",
+                        page.count { it in symbols } <= 1)
+                }
+
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                typeKeys("key", compact = true)
+                await("key in the measured horizontal first row", diagnostics = { session.rowDiagnostics() }) {
+                    !session.row.isLayoutRequested && !session.row.hasPendingAdapterUpdates() &&
+                        "key" in session.visibleTexts()
+                }
+                onMain {
+                    val visible = session.visibleTexts()
+                    assertFalse("keyboard must be withheld from the horizontal first row: $visible",
+                        "keyboard" in visible)
+                }
+                val expanded = session.expand()
+                val keyboard = session.expandedHolder(expanded, "keyboard")
+                await("visible expanded keyboard candidate") {
+                    keyboard.text == "keyboard" && keyboard.itemView.isShown &&
+                        keyboard.itemView.getLocalVisibleRect(Rect())
+                }
+                session.expectCommit("keyboard", keyboard.itemView)
+
+                for ((compact, useFloating) in listOf(false to false, true to false, false to true, true to true)) {
+                    onMain {
+                        mode.setValue(if (useFloating) FloatingCandidatesMode.Always else FloatingCandidatesMode.Disabled)
+                    }
+                    fun firstPageTexts(): List<String> = if (useFloating) {
+                        session.floatingPage(session.floatingView()).candidates.map { it.text }
+                    } else {
+                        session.visibleTexts()
+                    }
+                    for (word in listOf("like", "well")) {
+                        typeKeys(word, compact)
+                        await("$word as the only English candidate on the first page", diagnostics = {
+                            "compact=$compact, floating=$useFloating, page=${firstPageTexts()}"
+                        }) { english(firstPageTexts()) == listOf(word) }
+                    }
+                }
+
+            } finally {
+                onMain { mode.sharedPreferences.edit().putString(mode.key, originalMode).apply() }
+                instrumentation.waitForIdleSync()
+            }
+        }
+    }
+
     private fun assertFloatingPage(
         session: UiSession,
         floating: CandidatesView,
         page: FcitxEvent.PagedCandidateEvent.Data,
+        capacity: Int = 3,
+        requireNativeIndices: Boolean = true,
     ) = onMain {
-        assertTrue("Every actual floating page must have one to three candidates", page.candidates.size in 1..3)
+        assertTrue("Every actual floating page must have one to $capacity candidates",
+            page.candidates.size in 1..capacity)
         val root = session.floatingUi(floating).root
         assertEquals(page.candidates.size,
             (0 until root.childCount).count { root.getChildAt(it).tag is LabeledCandidateItemUi })
         page.candidates.forEachIndexed { position, candidate ->
             val item = root.getChildAt(position) as ViewGroup
             assertTrue("The floating candidate must be visible", item.isShown)
-            assertTrue("The floating candidate must retain a real native ID", candidate.nativeIndex >= 0)
+            if (requireNativeIndices) {
+                assertTrue("The floating candidate must retain a real native ID", candidate.nativeIndex >= 0)
+            }
             val candidateUi = item.tag as LabeledCandidateItemUi
             val label = item.allViews.filterIsInstance<TextView>()
                 .single { it !== candidateUi.pinyinText }
@@ -1043,16 +1207,21 @@ class CandidateExpansionUiTest {
         }
     }
 
-    private fun withEditor(prepare: (FcitxConnection) -> Unit = {}, body: (UiSession) -> Unit) {
+    private fun withEditor(
+        extraConfigFile: String? = null,
+        prepare: (FcitxConnection) -> Unit = {},
+        body: (UiSession) -> Unit,
+    ) {
         val connectionName = "CandidateExpansionUiTest"
         val connection = FcitxDaemon.connect(connectionName)
         val storage = context.createDeviceProtectedStorageContext()
         val root = storage.getExternalFilesDir(null) ?: storage.filesDir
-        val originalFiles = listOf(
+        val originalFiles = (listOf(
             File(root, "config/profile"),
             File(root, "config/conf/pinyin.conf"),
             File(root, "config/conf/pinyin/pinyin.conf"),
-        ).associateWith { it.takeIf(File::exists)?.readBytes() }
+        ) + listOfNotNull(extraConfigFile?.let { File(root, it) }))
+            .associateWith { it.takeIf(File::exists)?.readBytes() }
         var activity: GestureEditingTestActivity? = null
         var service: FcitxInputMethodService? = null
         var session: UiSession? = null
@@ -1162,7 +1331,9 @@ class CandidateExpansionUiTest {
     ) {
         private var originalRowParams: LinearLayout.LayoutParams? = null
 
-        fun type(keys: String) {
+        fun type(keys: String, sendKeys: suspend FcitxAPI.(String) -> Unit = { text ->
+            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+        }) {
             connection.runImmediately { reset() }
             instrumentation.waitForIdleSync()
             onMain { editor.setText(""); editor.setSelection(0) }
@@ -1174,9 +1345,7 @@ class CandidateExpansionUiTest {
                     inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
                 }
             }
-            connection.runImmediately {
-                keys.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
-            }
+            connection.runImmediately { sendKeys(keys) }
             await("visible candidate presentation", diagnostics = { rowDiagnostics() }) {
                 if (AppPrefs.getInstance().candidates.mode.getValue() == FloatingCandidatesMode.Always) {
                     val floating = floatingView()

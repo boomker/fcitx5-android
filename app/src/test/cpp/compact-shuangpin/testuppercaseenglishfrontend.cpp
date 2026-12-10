@@ -12,6 +12,8 @@
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "../../../main/cpp/androidfrontend/androidfrontend.cpp"
@@ -322,6 +324,140 @@ int main() {
     const auto exactLetter = [&press](char letter) {
       press(static_cast<KeySym>(0x0200e500 + letter - 'a'));
     };
+
+    // Ordinary group taps offer English alongside Chinese. In the default
+    // layout, typing O, N and L sends the representatives I, B and L.
+    for (const bool spellEnabled : {true, false}) {
+      config.setValueByPath("SpellEnabled", spellEnabled ? "True" : "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), config);
+      for (const auto &[keys, expected] :
+           {std::pair{std::string_view("map"), "map"},
+            std::pair{std::string_view("ibl"), "only"},
+            std::pair{std::string_view("lijw"), "like"},
+            std::pair{std::string_view("wwll"), "well"},
+            std::pair{std::string_view("bwar"), "near"}}) {
+        frontend.resetInputContext();
+        press(static_cast<KeySym>(0x0200e101));
+        for (const char key : keys) {
+          press(static_cast<KeySym>(0x0200e300 + key - 'a'));
+        }
+        const auto candidates = frontend.getCandidates(0, 256);
+        const auto english = std::ranges::find_if(candidates, [&](const auto &c) {
+          return c.text == expected;
+        });
+        FCITX_ASSERT(commits.empty());
+        if (!spellEnabled) {
+          FCITX_ASSERT(english == candidates.end()) << expected;
+          continue;
+        }
+        FCITX_ASSERT(english != candidates.end()) << "Missing " << expected;
+        const auto index = std::distance(candidates.begin(), english);
+        const auto list = ic->inputPanel().candidateList();
+        std::vector<std::string> englishOnFirstPage;
+        for (int i = 0; i < list->size(); ++i) {
+          const auto text = list->candidate(i).text().toString();
+          if (std::ranges::all_of(text, [](unsigned char c) {
+                return std::isalpha(c);
+              })) {
+            englishOnFirstPage.push_back(text);
+          }
+        }
+        FCITX_ASSERT((englishOnFirstPage == std::vector<std::string>{expected}))
+            << englishOnFirstPage;
+        if (keys == "bwar") {
+          // near, beat and bear share these four keys. Only near is on the
+          // first page, but all three should be selectable in the full list.
+          for (const auto *word : {"beat", "bear"}) {
+            FCITX_ASSERT(std::ranges::any_of(candidates, [&](const auto &c) {
+              return c.text == word;
+            })) << "Missing grouped alternative " << word;
+          }
+        }
+        if (keys == "ibl") {
+          bool onlineOnLaterPage = false;
+          auto *pages = list->toPageable();
+          for (int page = 1; page < pages->totalPages() && !onlineOnLaterPage;
+               ++page) {
+            pages->setPage(page);
+            for (int i = 0; i < list->size(); ++i) {
+              onlineOnLaterPage |= list->candidate(i).text().toString() == "online";
+            }
+          }
+          FCITX_ASSERT(onlineOnLaterPage);
+          pages->setPage(0);
+        }
+        FCITX_ASSERT(frontend.selectCandidate(static_cast<int>(index)));
+        FCITX_ASSERT(commits == std::vector<std::string>{expected}) << commits;
+        commits.clear();
+      }
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e100));
+      for (const auto *word : {"like", "well"}) {
+        type(word);
+        const auto list = ic->inputPanel().candidateList();
+        bool onFirstPage = false;
+        for (int i = 0; list && i < list->size(); ++i) {
+          onFirstPage |= list->candidate(i).text().toString() == word;
+        }
+        FCITX_ASSERT(onFirstPage == spellEnabled) << word;
+        frontend.resetInputContext();
+      }
+    }
+    config.setValueByPath("SpellEnabled", "True");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+
+    const auto checkDeferredCompletion = [&](const std::string &firstPageWord,
+                                              const std::string &completion) {
+      const auto candidates = frontend.getCandidates(0, 256);
+      const auto entry = std::ranges::find_if(candidates, [&](const auto &word) {
+        return word.text == completion;
+      });
+      FCITX_ASSERT(entry != candidates.end()) << "Missing " << completion;
+      const auto list = ic->inputPanel().candidateList();
+      auto *pages = list->toPageable();
+      bool onFirstPage = false;
+      bool onLaterPage = false;
+      for (int page = 0; page < pages->totalPages(); ++page) {
+        pages->setPage(page);
+        for (int i = 0; i < list->size(); ++i) {
+          const auto text = list->candidate(i).text().toString();
+          if (page == 0) {
+            onFirstPage |= text == firstPageWord;
+            FCITX_ASSERT(text != completion) << completion;
+          } else {
+            onLaterPage |= text == completion;
+          }
+        }
+      }
+      FCITX_ASSERT(onFirstPage) << firstPageWord;
+      FCITX_ASSERT(onLaterPage) << completion;
+      FCITX_ASSERT(frontend.selectCandidate(
+          static_cast<int>(std::distance(candidates.begin(), entry))));
+      FCITX_ASSERT(commits == std::vector<std::string>{completion}) << commits;
+      commits.clear();
+    };
+
+    // The eight-letter completion exceeds twice the three entered positions
+    // in both regular composition and literal English mode.
+    for (const bool literal : {false, true}) {
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e101));
+      if (literal) {
+        for (const char letter : std::string_view("key")) popupLetter(letter);
+      } else {
+        for (int index : {11, 1, 3}) groupKey(index);
+      }
+      checkDeferredCompletion("key", "keyboard");
+    }
+    frontend.resetInputContext();
+    press(static_cast<KeySym>(0x0200e101));
+    // The A, B/N, A groups match long words that outrank the six-letter
+    // analog by frequency. They still need to leave room for analog.
+    for (int index : {7, 16, 7}) groupKey(index);
+    checkDeferredCompletion("analog", "analysis");
+
     // Swiped letters remain exact when a popup starts English composition.
     // Presentation separators must not become part of preedit or candidates.
     for (const bool ambiguous : {false, true}) {

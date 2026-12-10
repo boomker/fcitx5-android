@@ -851,6 +851,37 @@ class Shuangpin18PreeditTest {
         }
 
     @Test
+    fun groupTapsOfferCommonEnglishOnTheFirstPage() = withIme(XIAOHE) {
+        val pageSize = 7
+        val config = getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+            getOrCreate("SpellEnabled").value = "True"
+            getOrCreate("Prediction").value = "False"
+            getOrCreate("PageSize").value = pageSize.toString()
+        }
+        setImConfig(XIAOHE, config)
+        Shuangpin18Keys.configurationActions(GROUPS).forEach { action ->
+            sendKey(action.sym, action.states)
+            sendKey(action.sym, action.states, up = true)
+        }
+
+        for ((input, word) in listOf("map" to "map", "onl" to "only")) {
+            reset()
+            mode(true)
+            for (letter in input) {
+                val action = Shuangpin18Keys.action(GROUPS.single { letter in it })
+                sendKey(action.sym, action.states)
+                sendKey(action.sym, action.states, up = true)
+            }
+            val firstPage = getCandidates(0, pageSize).map { it.text }
+            val index = firstPage.indexOf(word)
+            assertTrue("Missing $word on the first page for $input: $firstPage", index >= 0)
+            completeWithWord(word, word)
+            awaitPreedit("")
+            report("input=$input, candidate position=${index + 1}, committed=$word")
+        }
+    }
+
+    @Test
     fun uppercaseEnglishUsesActualGroupedKeysAndCompletionWithoutChangingIme() {
         for (completePinyin in listOf(false, true)) {
             withIme(XIAOHE, completePinyin = completePinyin) {

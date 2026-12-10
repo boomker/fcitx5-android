@@ -443,16 +443,32 @@ int main() {
         const int absoluteIndex = static_cast<int>(std::distance(all.begin(), bihua));
         FCITX_ASSERT(absoluteIndex > 0);
         const auto list = ic->inputPanel().candidateList();
-        const int pageSize = list->size();
         const int pageBefore = list->toPageable()->currentPage();
-        int visibleIndex = absoluteIndex;
+        int cursorIndex = absoluteIndex;
         if (pagingMode) {
-          list->toPageable()->setPage(absoluteIndex / pageSize);
-          visibleIndex = absoluteIndex % pageSize;
+          // The page can omit or promote candidates while retaining their
+          // absolute indices in the bulk list.
+          const auto *target = &list->toBulk()->candidateFromAll(absoluteIndex);
+          int visibleIndex = -1;
+          for (int page = 0;
+               page < list->toPageable()->totalPages() && visibleIndex < 0;
+               ++page) {
+            list->toPageable()->setPage(page);
+            for (int index = 0; index < list->size(); ++index) {
+              if (&list->candidate(index) == target) {
+                visibleIndex = index;
+                break;
+              }
+            }
+          }
+          FCITX_ASSERT(visibleIndex >= 0);
+          if (!frontend.getCandidateViewportSnapshot(1).foldingEnabled) {
+            cursorIndex = visibleIndex;
+          }
         }
         FCITX_ASSERT(!frontend.setCandidateCursor(-1));
         FCITX_ASSERT(!frontend.setCandidateCursor(100000));
-        FCITX_ASSERT(frontend.call<IAndroidFrontend::setCandidateCursor>(visibleIndex));
+        FCITX_ASSERT(frontend.call<IAndroidFrontend::setCandidateCursor>(cursorIndex));
         FCITX_ASSERT(list->toBulkCursor()->globalCursorIndex() == absoluteIndex);
         if (!pagingMode) FCITX_ASSERT(list->toPageable()->currentPage() == pageBefore);
         FCITX_ASSERT(commits == expectedCommits);
