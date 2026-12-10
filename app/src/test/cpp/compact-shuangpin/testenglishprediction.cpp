@@ -47,6 +47,14 @@ int main() {
   // Short and low-frequency words belong to the full dictionary too.
   FCITX_ASSERT(words(predictor.match({"h", "we"}, 10)) ==
                std::vector<std::string>({"he", "hello"}));
+  auto exactOnly = predictor.match(
+      {"hh", "we"}, 10,
+      [](const fcitx::EnglishPrediction &match) {
+        FCITX_ASSERT(match.word.size() == 2);
+        return true;
+      },
+      std::nullopt, {}, true);
+  FCITX_ASSERT(words(exactOnly) == std::vector<std::string>({"he"}));
   FCITX_ASSERT(words(predictor.match({"h", "we", "l", "l", "io"}, 10)) ==
                std::vector<std::string>({"hello"}));
   FCITX_ASSERT(words(predictor.match({"w", "io", "l", "l"}, 10)) ==
