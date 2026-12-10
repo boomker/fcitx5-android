@@ -951,9 +951,10 @@ static void runTest(bool reload) {
     FCITX_ASSERT(instance.inputMethodEntry(ic)->uniqueName() == "pinyin");
     setLearning(true, false);
     press(static_cast<KeySym>(0x0200e100));
-    const auto assertWildcardFirst = [&](const std::string &expected) {
-      type("beaut*");
-      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "beaut*");
+    const auto assertWildcardFirst = [&](const std::string &expected,
+                                         const std::string &keys = "beaut*") {
+      type(keys);
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == keys);
       const auto candidates = frontend.getCandidates(0, 256);
       FCITX_ASSERT(!candidates.empty());
       FCITX_ASSERT(candidates.front().text == expected)
@@ -971,6 +972,12 @@ static void runTest(bool reload) {
     assertWildcardFirst("beautiful");
     selectExpandedWord("beauty");
     assertWildcardFirst("beauty");
+    frontend.resetInputContext();
+    assertWildcardFirst("Beautiful", "Beaut*");
+    selectExpandedWord("Beauty");
+    assertWildcardFirst("Beauty", "Beaut*");
+    frontend.resetInputContext();
+    assertWildcardFirst("BEAUTIFUL", "BEAUT*");
 
     instance.save();
     delete ic;

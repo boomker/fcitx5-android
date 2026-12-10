@@ -3,6 +3,7 @@
  */
 #include <cstdint>
 #include <fcitx-utils/log.h>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -63,6 +64,17 @@ int main() {
                std::vector<std::string>({"well"}));
   FCITX_ASSERT(words(predictor.match({"w", "i", "l", "l"}, 1)) ==
                std::vector<std::string>({"will"}));
+  const fcitx::EnglishPredictor::LearnedFrequencies learned{
+      {"will", 30}, {"willful", 2}, {"willow", 1}, {"well", 99}};
+  FCITX_ASSERT(words(predictor.match({"w", "i", "l", "l", "*"}, 1, {},
+                                     std::nullopt, learned)) ==
+               std::vector<std::string>({"willful"}));
+  FCITX_ASSERT(words(predictor.match({"w", "i", "l", "l", "*"}, 3, {},
+                                     std::nullopt, learned)) ==
+               std::vector<std::string>({"willful", "willow", "will"}));
+  FCITX_ASSERT(
+      words(predictor.match({"w", "i", "l", "l", "*"}, 1, {}, 6, learned)) ==
+      std::vector<std::string>({"willow", "willful"}));
   FCITX_ASSERT(predictor.match({}, 10).empty());
   FCITX_ASSERT(predictor.match({"w", ""}, 10).empty());
   FCITX_ASSERT(predictor.match({"w"}, 0).empty());
