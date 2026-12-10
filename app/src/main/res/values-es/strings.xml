@@ -1131,8 +1131,10 @@
     <string name="pinyin_config_sentence_count">Cantidad de candidatos de frase completa</string>
     <string name="pinyin_config_long_word_hint">Longitud inicial para completar palabras largas</string>
     <string name="pinyin_config_long_word_hint_summary">Las sugerencias de prefijo aparecen desde la sílaba N; los valores menores que 3 se tratan como 3.</string>
-    <string name="pinyin_config_long_word_hint_max_count">Máximo de candidatos de palabras largas</string>
-    <string name="pinyin_config_long_word_hint_max_count_summary">Limita las sugerencias de prefijo; 0 las desactiva.</string>
+    <string name="pinyin_config_long_word_hint_max_count">Máximo de sugerencias de completado en chino</string>
+    <string name="pinyin_config_long_word_hint_max_count_summary">Limita las sugerencias de completado en chino en toda la lista. El valor 0 las desactiva.</string>
+    <string name="pinyin_config_english_long_word_hint_max_count">Máximo de sugerencias de completado en inglés</string>
+    <string name="pinyin_config_english_long_word_hint_max_count_summary">Limita las sugerencias automáticas de completado en inglés en toda la lista. El valor 0 las desactiva.</string>
     <string name="pinyin_config_partial_sp_length">Longitud mínima de pinyin abreviado</string>
     <string name="pinyin_config_partial_sp_length_summary">Longitud mínima de entrada en teclas (0–4); 0 desactiva las abreviaturas.</string>
     <string name="pinyin_config_prediction">Activar predicción</string>

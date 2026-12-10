@@ -1251,8 +1251,10 @@
     <string name="pinyin_config_sentence_count">全文候補数</string>
     <string name="pinyin_config_long_word_hint">長語補完の開始音節数</string>
     <string name="pinyin_config_long_word_hint_summary">前方一致補完候補は設定した N 音節目から表示されます。N が 3 未満の場合は 3 として扱います。</string>
-    <string name="pinyin_config_long_word_hint_max_count">長語補完候補の最大数</string>
-    <string name="pinyin_config_long_word_hint_max_count_summary">前方一致補完候補の数を制限します。0 で候補を無効にします。</string>
+    <string name="pinyin_config_long_word_hint_max_count">中国語の補完候補の最大数</string>
+    <string name="pinyin_config_long_word_hint_max_count_summary">候補一覧全体で中国語の前方一致補完の件数を制限します。0 にすると無効になります。</string>
+    <string name="pinyin_config_english_long_word_hint_max_count">英語の補完候補の最大数</string>
+    <string name="pinyin_config_english_long_word_hint_max_count_summary">候補一覧全体で英語の自動補完の件数を制限します。0 にすると自動補完が無効になります。</string>
     <string name="pinyin_config_partial_sp_length">ピンイン省略入力の開始文字数</string>
     <string name="pinyin_config_partial_sp_length_summary">省略入力を有効にする最小入力文字数（0～4）。0 で無効になります。</string>
     <string name="pinyin_config_prediction">予測を有効にする</string>

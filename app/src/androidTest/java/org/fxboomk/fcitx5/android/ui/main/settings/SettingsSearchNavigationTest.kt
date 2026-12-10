@@ -20,6 +20,7 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceManager
 import androidx.preference.SwitchPreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -297,6 +298,37 @@ class SettingsSearchNavigationTest {
                     highlighted.bitmap.recycle()
                 }
             }
+        }
+    }
+
+    @Test
+    fun pinyinCompletionLimitsHaveIndependentNumericPreferences() = withActivity { activity ->
+        val ime = "shuangpin-xiaohe"
+        val chineseKey = "LongWordCandidateLimit"
+        val englishKey = "EnglishLongWordCandidateLimit"
+        val raw = fcitxConnection.runImmediately { getImConfig(ime) }
+        val descriptors = raw["desc"]["PinyinEngineConfig"]
+        assertEquals("7", descriptors[chineseKey]["DefaultValue"].value)
+        assertEquals("3", descriptors[englishKey]["DefaultValue"].value)
+        val candidatesTitle = R.string.pinyin_config_section_candidates
+        val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(activity, ime))
+        val section = layout.sections.indexOfFirst { it.title == candidatesTitle }
+        onMain {
+            val screen = PreferenceScreenFactory.create(
+                PreferenceManager(activity), activity.supportFragmentManager, raw,
+                save = {}, layout = layout, sectionIndex = section,
+            )
+            val chinese = requireNotNull(screen.findPreference<EditTextIntPreference>(chineseKey))
+            val english = requireNotNull(screen.findPreference<EditTextIntPreference>(englishKey))
+            assertEquals(activity.getString(R.string.pinyin_config_long_word_hint_max_count), chinese.title)
+            assertEquals(activity.getString(R.string.pinyin_config_english_long_word_hint_max_count), english.title)
+            assertEquals(0, chinese.min)
+            assertEquals(0, english.min)
+            val currentChinese = raw["cfg"][chineseKey].value
+            assertTrue(english.callChangeListener("0"))
+            english.text = "0"
+            assertEquals("0", raw["cfg"][englishKey].value)
+            assertEquals(currentChinese, raw["cfg"][chineseKey].value)
         }
     }
 

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/testing.h>
+#include <fcitx-utils/utf8.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <string>
@@ -415,6 +416,7 @@ int main() {
       }
     }
     config.setValueByPath("SpellEnabled", "True");
+    config.setValueByPath("EnglishLongWordCandidateLimit", "128");
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), config);
 
@@ -519,6 +521,72 @@ int main() {
       FCITX_ASSERT((commits == std::vector<std::string>{"gets"})) << commits;
       commits.clear();
     }
+
+    RawConfig limitedConfig;
+    instance.inputMethodEngine(ic)->getConfigForInputMethod(
+        *instance.inputMethodEntry(ic))->save(limitedConfig);
+    limitedConfig.setValueByPath("LongWordLengthLimit", "3");
+    limitedConfig.setValueByPath("ShuangpinInitialFuzzy", "True");
+    limitedConfig.setValueByPath("PartialSpLength", "2");
+    limitedConfig.setValueByPath("WordCandidateLimit", "0");
+    limitedConfig.setValueByPath("SymbolsEnabled", "False");
+    const auto longerThanThree = [](const auto &candidate) {
+      return utf8::length(candidate.text) > 3;
+    };
+    for (const auto [chineseLimit, englishLimit] :
+         {std::pair{2, 1}, std::pair{0, 2}, std::pair{2, 0}}) {
+      limitedConfig.setValueByPath("LongWordCandidateLimit",
+                                   std::to_string(chineseLimit));
+      limitedConfig.setValueByPath("EnglishLongWordCandidateLimit",
+                                   std::to_string(englishLimit));
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), limitedConfig);
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e101));
+      // The I/O, B/N and L groups admit both English and Chinese completions.
+      for (const char representative : std::string_view("ibl")) {
+        press(static_cast<KeySym>(0x0200e300 + representative - 'a'));
+      }
+      const auto mixed = frontend.getCandidates(0, 4096);
+      const auto english = std::ranges::count_if(mixed, [&](const auto &c) {
+        return longerThanThree(c) &&
+               std::ranges::all_of(c.text, [](unsigned char ch) { return ch < 128; });
+      });
+      const auto chinese = std::ranges::count_if(mixed, longerThanThree) - english;
+      FCITX_ASSERT(english == englishLimit) << english << " English completions";
+      FCITX_ASSERT(chinese == chineseLimit) << chinese << " Chinese completions";
+    }
+    for (const int limit : {3, 2, 0}) {
+      limitedConfig.setValueByPath("EnglishLongWordCandidateLimit",
+                                   std::to_string(limit));
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), limitedConfig);
+      for (const bool wildcard : {false, true}) {
+        frontend.resetInputContext();
+        press(static_cast<KeySym>(wildcard ? 0x0200e100 : 0x0200e101));
+        if (wildcard) {
+          type("get*");
+        } else {
+          for (const char letter : std::string_view("get")) popupLetter(letter);
+        }
+        const auto results = frontend.getCandidates(0, 256);
+        const auto completionCount = std::ranges::count_if(results, longerThanThree);
+        if (wildcard) {
+          FCITX_ASSERT(completionCount > 3)
+              << "Wildcard completions were capped at " << limit;
+        } else {
+          FCITX_ASSERT(completionCount == limit)
+              << "Automatic English completion limit " << limit;
+        }
+        FCITX_ASSERT(std::ranges::any_of(results, [](const auto &c) {
+          return c.text == "get";
+        }));
+      }
+    }
+    frontend.resetInputContext();
+    config.setValueByPath("EnglishLongWordCandidateLimit", "3");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
 
     // Swiped letters remain exact when a popup starts English composition.
     // Presentation separators must not become part of preedit or candidates.

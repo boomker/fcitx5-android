@@ -1144,8 +1144,10 @@
     <string name="pinyin_config_sentence_count">整句候选数</string>
     <string name="pinyin_config_long_word_hint">长词提示起始长度</string>
     <string name="pinyin_config_long_word_hint_summary">前缀补全类候选从第 N 个音节开始（N 为用户设定的值；小于 3 时按 3 计算）。</string>
-    <string name="pinyin_config_long_word_hint_max_count">长词提示最多个数</string>
-    <string name="pinyin_config_long_word_hint_max_count_summary">限制前缀补全类候选数量；设为 0 时不显示这类候选。</string>
+    <string name="pinyin_config_long_word_hint_max_count">中文长词提示最多个数</string>
+    <string name="pinyin_config_long_word_hint_max_count_summary">限制整份候选列表中的中文补全项。设为 0 时关闭中文补全。</string>
+    <string name="pinyin_config_english_long_word_hint_max_count">英文长词提示最多个数</string>
+    <string name="pinyin_config_english_long_word_hint_max_count_summary">限制整份候选列表中的英文自动补全。设为 0 时关闭自动补全。</string>
     <string name="pinyin_config_partial_sp_length">简拼起始长度</string>
     <string name="pinyin_config_partial_sp_length_summary">输入长度达到设定值时启用简拼（0～4），0 为禁用。</string>
     <string name="pinyin_config_prediction">启用联想</string>

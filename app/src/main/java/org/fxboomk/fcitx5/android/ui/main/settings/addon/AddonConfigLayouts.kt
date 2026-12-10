@@ -120,7 +120,8 @@ private object PinyinConfigLayout {
                 "WordCandidateLimit",
                 "Number of sentence",
                 "LongWordLengthLimit",
-                "LongWordCandidateLimit"
+                "LongWordCandidateLimit",
+                "EnglishLongWordCandidateLimit"
             )
         ),
         ConfigLayout.Section(
@@ -201,7 +202,6 @@ private object PinyinConfigLayout {
         "WordCandidateLimit" to R.string.pinyin_config_phrase_limit,
         "Number of sentence" to R.string.pinyin_config_sentence_count,
         "LongWordLengthLimit" to R.string.pinyin_config_long_word_hint,
-        "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count,
         "Prediction" to R.string.pinyin_config_prediction,
         "KeepCurrentContext" to R.string.pinyin_config_keep_context,
         "Learning" to R.string.pinyin_config_learning,
@@ -306,7 +306,9 @@ private object PinyinConfigLayout {
                     "ShuangpinInitialFuzzy" to R.string.pinyin_config_shuangpin_initial_fuzzy,
                     "FoldSymbolCandidates" to R.string.pinyin_config_fold_symbols,
                     "PinyinAnnotation" to R.string.pinyin_config_annotation,
-                    "PinyinAnnotationPlacement" to R.string.pinyin_config_annotation_placement
+                    "PinyinAnnotationPlacement" to R.string.pinyin_config_annotation_placement,
+                    "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count,
+                    "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count
                 ),
             summaryOverrides = mapOf(
                 "PreeditCursorPositionAtBeginning" to
@@ -316,7 +318,8 @@ private object PinyinConfigLayout {
                 "FoldSymbolCandidates" to R.string.pinyin_config_fold_symbols_summary,
                 "PinyinAnnotation" to R.string.pinyin_config_annotation_summary,
                 "LongWordLengthLimit" to R.string.pinyin_config_long_word_hint_summary,
-                "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count_summary
+                "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count_summary,
+                "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count_summary
             ),
             entryTitleOverrides = (if (shortTitles) {
                 mapOf(

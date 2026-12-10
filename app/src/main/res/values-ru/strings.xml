@@ -1131,8 +1131,10 @@
     <string name="pinyin_config_sentence_count">Количество кандидатов полных предложений</string>
     <string name="pinyin_config_long_word_hint">Начальный слог дополнения длинных слов</string>
     <string name="pinyin_config_long_word_hint_summary">Дополнение по префиксу начинается с N-го слога; значения меньше 3 считаются равными 3.</string>
-    <string name="pinyin_config_long_word_hint_max_count">Максимум кандидатов дополнения длинных слов</string>
-    <string name="pinyin_config_long_word_hint_max_count_summary">Ограничивает число дополнений по префиксу; 0 отключает их.</string>
+    <string name="pinyin_config_long_word_hint_max_count">Максимум вариантов дополнения на китайском</string>
+    <string name="pinyin_config_long_word_hint_max_count_summary">Ограничивает число вариантов дополнения на китайском во всём списке. Значение 0 отключает их.</string>
+    <string name="pinyin_config_english_long_word_hint_max_count">Максимум вариантов дополнения на английском</string>
+    <string name="pinyin_config_english_long_word_hint_max_count_summary">Ограничивает число вариантов автоматического дополнения на английском во всём списке. Значение 0 отключает их.</string>
     <string name="pinyin_config_partial_sp_length">Минимальная длина сокращённого пиньиня</string>
     <string name="pinyin_config_partial_sp_length_summary">Минимальная длина ввода в нажатиях клавиш (0–4); 0 отключает сокращения.</string>
     <string name="pinyin_config_prediction">Включить предсказание</string>

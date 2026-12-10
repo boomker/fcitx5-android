@@ -1006,6 +1006,7 @@ class CandidateExpansionUiTest {
                     getOrCreate("Prediction").value = "False"
                     getOrCreate("SymbolsEnabled").value = "True"
                     getOrCreate("FoldSymbolCandidates").value = "False"
+                    getOrCreate("EnglishLongWordCandidateLimit").value = "128"
                 })
                 val config = getImConfig(ime)["cfg"]
                 assertEquals(pageSize.toString(), config["PageSize"].value)
@@ -1123,6 +1124,12 @@ class CandidateExpansionUiTest {
                 }
                 session.expectCommit("keyboard", keyboard.itemView)
 
+                session.connection.runImmediately {
+                    val limited = getImConfig(ime)["cfg"].apply {
+                        getOrCreate("EnglishLongWordCandidateLimit").value = "0"
+                    }
+                    setImConfig(ime, limited)
+                }
                 for ((compact, useFloating) in listOf(false to false, true to false, false to true, true to true)) {
                     onMain {
                         mode.setValue(if (useFloating) FloatingCandidatesMode.Always else FloatingCandidatesMode.Disabled)
