@@ -506,7 +506,7 @@ object PreferenceScreenFactory {
             preferenceDataStore = optionStore
             if (this is DialogPreference) {
                 dialogTitle = title
-                dialogMessage = descriptor.tooltip
+                dialogMessage = summaryText
             }
             setOnPreferenceChangeListener { _, _ ->
                 // setOnPreferenceChangeListener runs before preferenceDataStore was updated,

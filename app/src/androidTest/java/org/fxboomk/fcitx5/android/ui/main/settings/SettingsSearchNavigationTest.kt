@@ -13,7 +13,10 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
+import android.widget.TextView
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.allViews
+import androidx.fragment.app.DialogFragment
 import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
@@ -329,6 +332,41 @@ class SettingsSearchNavigationTest {
             english.text = "0"
             assertEquals("0", raw["cfg"][englishKey].value)
             assertEquals(currentChinese, raw["cfg"][chineseKey].value)
+        }
+
+        onMain {
+            requireNotNull(navHost(activity)).navController.navigateWithAnim(
+                SettingsRoute.ConfigSection("Xiaohe", ime, false, section, activity.getString(candidatesTitle))
+            )
+        }
+        fun configuration() = navHost(activity)?.childFragmentManager
+            ?.primaryNavigationFragment as? ConfigSectionFragment
+        assertTrue(waitUntil { onMain { configuration()?.findPreference<Preference>(englishKey) != null } })
+        val fragment = onMain { requireNotNull(configuration()) }
+        fun dialog() = fragment.parentFragmentManager.findFragmentByTag(fragment.javaClass.name) as? DialogFragment
+        for ((key, summary) in listOf(
+            chineseKey to R.string.pinyin_config_long_word_hint_max_count_summary,
+            englishKey to R.string.pinyin_config_english_long_word_hint_max_count_summary,
+        )) {
+            val expected = activity.getString(summary)
+            onMain {
+                val preference = requireNotNull(fragment.findPreference<EditTextIntPreference>(key))
+                assertEquals(expected, preference.dialogMessage?.toString())
+                fragment.onDisplayPreferenceDialog(preference)
+            }
+            assertTrue(waitUntil { onMain { dialog()?.dialog?.isShowing == true } })
+            onMain {
+                val preferenceDialog = requireNotNull(dialog())
+                try {
+                    val window = requireNotNull(preferenceDialog.requireDialog().window)
+                    val messages = window.decorView.allViews.filterIsInstance<TextView>()
+                        .filter { it.id == android.R.id.message && it.isShown }
+                        .map { it.text.toString() }.toList()
+                    assertEquals(listOf(expected), messages)
+                } finally {
+                    preferenceDialog.dismissNow()
+                }
+            }
         }
     }
 
