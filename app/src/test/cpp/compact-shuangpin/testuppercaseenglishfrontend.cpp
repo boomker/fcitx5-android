@@ -468,6 +468,58 @@ int main() {
     for (int index : {7, 16, 7}) groupKey(index);
     checkDeferredCompletion("analog", "analysis");
 
+    for (const bool compact : {false, true}) {
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+      if (compact) {
+        for (const char representative : std::string_view("bwaur")) {
+          press(static_cast<KeySym>(0x0200e300 + representative - 'a'));
+        }
+        press(FcitxKey_KP_Multiply);
+      } else {
+        type("beaut*");
+      }
+      FCITX_ASSERT(commits.empty()) << commits;
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "beaut*");
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() > 1);
+      FCITX_ASSERT(list->candidate(0).text().toString() == "beautiful");
+      const auto results = frontend.getCandidates(0, 256);
+      FCITX_ASSERT(std::ranges::any_of(results, [](const auto &c) {
+        return c.text == "beauty";
+      }));
+      FCITX_ASSERT(frontend.selectCandidate(0));
+      FCITX_ASSERT((commits == std::vector<std::string>{"beautiful"}))
+          << commits;
+      commits.clear();
+
+      if (compact) {
+        for (const char representative : std::string_view("fwr")) {
+          press(static_cast<KeySym>(0x0200e300 + representative - 'a'));
+        }
+        press(FcitxKey_KP_Multiply);
+      } else {
+        type("get*");
+      }
+      const auto getList = ic->inputPanel().candidateList();
+      FCITX_ASSERT(getList && getList->size() > 1);
+      FCITX_ASSERT(getList->candidate(0).text().toString() == "gets");
+      int getCompletions = 0;
+      for (int i = 0; i < getList->size(); ++i) {
+        const auto word = getList->candidate(i).text().toString();
+        FCITX_ASSERT(word.size() <= 6) << word;
+        getCompletions += word.starts_with("get") && word.size() > 3;
+      }
+      FCITX_ASSERT(getCompletions >= 2);
+      const auto getResults = frontend.getCandidates(0, 256);
+      FCITX_ASSERT(std::ranges::any_of(getResults, [](const auto &c) {
+        return c.text == "getting";
+      }));
+      FCITX_ASSERT(frontend.selectCandidate(0));
+      FCITX_ASSERT((commits == std::vector<std::string>{"gets"})) << commits;
+      commits.clear();
+    }
+
     // Swiped letters remain exact when a popup starts English composition.
     // Presentation separators must not become part of preedit or candidates.
     for (const bool ambiguous : {false, true}) {

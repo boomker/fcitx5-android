@@ -69,7 +69,11 @@ import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.font.FontProviderApi
 import org.fxboomk.fcitx5.android.input.font.FontProviders
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
+import org.fxboomk.fcitx5.android.input.keyboard.NumberSymbolColumnView
 import org.fxboomk.fcitx5.android.input.keyboard.Shuangpin18Keys
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
+import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
 import org.junit.Assert.assertEquals
@@ -1133,6 +1137,36 @@ class CandidateExpansionUiTest {
                         await("$word as the only English candidate on the first page", diagnostics = {
                             "compact=$compact, floating=$useFloating, page=${firstPageTexts()}"
                         }) { english(firstPageTexts()) == listOf(word) }
+                    }
+                    typeKeys("get", compact)
+                    val keyboardWindow = session.wm.currentWindowOrNull() as KeyboardWindow
+                    onMain { keyboardWindow.switchLayout(NumberKeyboard.Name, remember = false) }
+                    try {
+                        lateinit var star: TextKeyView
+                        await("visible number keyboard asterisk") {
+                            val key = session.inputView.allViews.filterIsInstance<NumberSymbolColumnView>()
+                                .flatMap { it.allViews.filterIsInstance<TextKeyView>() }
+                                .firstOrNull { it.isShown && it.mainText.text.toString() == "*" }
+                            key?.let { star = it } != null
+                        }
+                        onMain { assertTrue(star.performClick()) }
+                        await("multiple get* completions on the first page", diagnostics = {
+                            "compact=$compact, floating=$useFloating, page=${firstPageTexts()}"
+                        }) {
+                            val first = firstPageTexts()
+                            first.firstOrNull() == "gets" &&
+                                first.count { it.startsWith("get") && it.length > 3 } >= 2 &&
+                                first.all { it.length <= 6 }
+                        }
+                        assertTrue("getting must remain in the full list", "getting" in allCandidates())
+                        val choice = if (useFloating) {
+                            session.floatingUi(session.floatingView()).root.getChildAt(0)
+                        } else {
+                            session.visibleHolders().first { it.text == "gets" }.itemView
+                        }
+                        session.expectCommit("gets", choice)
+                    } finally {
+                        onMain { keyboardWindow.switchLayout(TextKeyboard.Name, remember = false) }
                     }
                 }
 
