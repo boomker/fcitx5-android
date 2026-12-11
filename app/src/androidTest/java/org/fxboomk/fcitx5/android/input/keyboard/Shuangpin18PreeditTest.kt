@@ -29,6 +29,7 @@ import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,6 +134,216 @@ class Shuangpin18PreeditTest {
         awaitPreedit("ni hao")
         assertEquals(6, clientPreeditCached.cursor)
         assertEquals("你好", getCandidates(0, CANDIDATE_LIMIT).first().text)
+    }
+
+    @Test
+    fun preeditChoicesOfferBothEndsIncludingDisplayedEquivalentReadings() = withIme(XIAOHE) {
+        grouped("nihc")
+        awaitPreedit("ni hc")
+        awaitPanel("alternatives for both ends") { panel ->
+            panel.syllables?.map { it.text }?.containsAll(listOf("bi", "hua")) == true
+        }
+        val choices = inputPanelCached.syllables!!.toList()
+        assertTrue("The displayed first syllable remains confirmable", choices.any { it.text == "ni" })
+        assertTrue("The last raw code hc remains confirmable as hao", choices.any { it.text == "hao" })
+        assertEquals(choices.size, choices.map { it.id }.distinct().size)
+        assertTrue("Expanded tabs lost their original confirmation",
+            inputPanelCached.tabs.any { it.text == "ni" })
+    }
+
+    @Test
+    fun preeditChoicesKeepBothDisplayedFullPinyinSyllablesConfirmable() =
+        withIme(XIAOHE, completePinyin = true) {
+            grouped("nihc")
+            awaitPreedit("ni hao")
+            awaitPanel("full-pinyin alternatives for both ends") { panel ->
+                panel.syllables?.map { it.text }?.containsAll(listOf("bi", "hua")) == true
+            }
+            assertTrue(inputPanelCached.syllables!!.any { it.text == "ni" })
+            assertTrue(inputPanelCached.syllables!!.any { it.text == "hao" })
+        }
+
+    @Test
+    fun aTailChoiceKeepsTheHeadPendingAndUndoFollowsClickOrder() = withIme(XIAOHE) {
+        grouped("nihc")
+        awaitPreedit("ni hc")
+        awaitPanel("the tail hua choice") { panel ->
+            panel.syllables?.any { it.text == "hua" } == true
+        }
+        val tail = inputPanelCached.syllables!!.single { it.text == "hua" }
+        nextPanel("tail confirmed first") { triggerCandidateListTabAction(tail.id) }
+        awaitPreedit("the tail confirmed independently") { it.endsWith(" hx") }
+        awaitPanel("head still pending after tail confirmation") { panel ->
+            panel.syllables?.any { it.text == "bi" || it.text == "ni" } == true &&
+                panel.syllables.none { it.text == "hua" } &&
+                panel.tabs.any { it.text == "ni" } && panel.tabs.any { it.text == "bi" }
+        }
+        val head = inputPanelCached.syllables!!.first { it.text == "bi" || it.text == "ni" }
+        nextPanel("head confirmed after tail") { triggerCandidateListTabAction(head.id) }
+        awaitPreedit("${head.text} hx")
+        awaitPanel("both endpoint choices confirmed") { it.syllables?.isEmpty() == true }
+        nextPanel("the last head click undone") { press("BackSpace") }
+        awaitPreedit("the tail still confirmed after undoing the head") { it.endsWith(" hx") }
+        nextPanel("the earlier tail click undone") { press("BackSpace") }
+        awaitPreedit("ni hc")
+    }
+
+    @Test
+    fun displayedEquivalentTailCanBeConfirmedBeforeTheHeadInEighteenKeys() =
+        withIme(XIAOHE) {
+            grouped("keyj")
+            awaitPreedit("ke yj")
+            awaitPanel("the displayed ke and yj readings remain confirmable") { panel ->
+                panel.syllables?.any { it.text == "ke" } == true &&
+                    panel.syllables.any { it.text == "yan" }
+            }
+            val actions = inputPanelCached.syllables!!.toList()
+            val head = actions.single { it.text == "ke" }
+            val tail = actions.single { it.text == "yan" }
+            assertEquals(1, actions.count { it.isSeparator })
+            val divider = actions.indexOfFirst { it.isSeparator }
+            assertTrue(actions.indexOf(head) < divider)
+            assertTrue(actions.indexOf(tail) > divider)
+
+            nextPanel("the displayed yj tail confirmed through its yan reading") {
+                triggerCandidateListTabAction(tail.id)
+            }
+            awaitPanel("the equivalent ke head remains available") { panel ->
+                panel.syllables?.any { it.text == "ke" } == true &&
+                    panel.syllables.none { it.text == "yan" }
+            }
+            val pendingHead = inputPanelCached.syllables!!.single { it.text == "ke" }
+            nextPanel("the displayed ke head confirmed after the tail") {
+                triggerCandidateListTabAction(pendingHead.id)
+            }
+            awaitPanel("both displayed syllables are explicitly confirmed") {
+                it.syllables?.isEmpty() == true
+            }
+            nextPanel("head confirmation undone first") { press("BackSpace") }
+            awaitPanel("the tail stays confirmed while ke is restored") { panel ->
+                panel.syllables?.any { it.text == "ke" } == true &&
+                    panel.syllables.none { it.text == "yan" }
+            }
+            nextPanel("tail confirmation undone second") { press("BackSpace") }
+            awaitPanel("both equivalent endpoint readings restored") { panel ->
+                panel.syllables?.any { it.text == "ke" } == true &&
+                    panel.syllables.any { it.text == "yan" }
+            }
+        }
+
+    @Test
+    fun twoSyllablePreeditSharesEndpointLabelsAndConfirmsTheHeadFirst() = withIme(XIAOHE, completePinyin = true) {
+        grouped("ni")
+        awaitPreedit("ni")
+        awaitPanel("one pending bi alternative") { panel ->
+            panel.syllables?.count { it.text == "bi" } == 1
+        }
+        assertTrue(inputPanelCached.syllables!!.any { it.text == "ni" })
+        grouped("ni")
+        awaitPreedit("the two repeated syllable positions") { it.split(' ').size == 2 }
+        val displayed = clientPreeditCached.toString().split(' ').toSet()
+        awaitPanel("a shared alternative outside both displayed syllables") { panel ->
+            panel.syllables?.any { !it.isSeparator && it.text !in displayed } == true
+        }
+        val choices = inputPanelCached.syllables!!.filterNot { it.isSeparator }
+        assertEquals(choices.size, choices.map { it.text }.distinct().size)
+        val choice = choices.first { it.text !in displayed }
+        nextPanel("only the head repeated pair confirmed") {
+            triggerCandidateListTabAction(choice.id)
+        }
+        awaitPreedit("the shared choice confirmed the head") { it.startsWith("${choice.text} ") }
+        awaitPanel("tail alternatives remain available without duplicates") { panel ->
+            panel.syllables?.isNotEmpty() == true &&
+                panel.syllables.filterNot { it.isSeparator }.let { actions ->
+                    actions.map { it.text }.distinct().size == actions.size
+                }
+        }
+    }
+
+    @Test
+    fun threeSyllablePreeditKeepsMatchingHeadAndTailChoicesSeparate() = withIme(XIAOHE, completePinyin = true) {
+        grouped("ninini")
+        awaitPreedit("three grouped ni positions") { it.split(' ').size == 3 }
+        val displayed = clientPreeditCached.toString().split(' ').toSet()
+        awaitPanel("matching alternatives for separate endpoints") { panel ->
+            panel.syllables?.filterNot { it.isSeparator }
+                ?.groupBy { it.text }?.any { (label, actions) ->
+                    label !in displayed && actions.size == 2
+                } == true
+        }
+        val actions = inputPanelCached.syllables!!
+        val divider = actions.indexOfFirst { it.isSeparator }
+        assertTrue(divider > 0 && divider < actions.lastIndex)
+        assertEquals(1, actions.count { it.isSeparator })
+        val shared = actions.filterNot { it.isSeparator }.groupBy { it.text }
+            .firstNotNullOf { (label, choices) ->
+                choices.takeIf { label !in displayed && it.size == 2 }
+            }
+        assertNotEquals(shared.first().id, shared.last().id)
+        assertTrue(actions.indexOf(shared.first()) < divider)
+        assertTrue(actions.indexOf(shared.last()) > divider)
+        val before = clientPreeditCached.toString().split(' ')
+        nextPanel("only the right endpoint confirmed") {
+            triggerCandidateListTabAction(shared.last().id)
+        }
+        awaitPreedit("the chosen tail syllable") { it.endsWith(" ${shared.last().text}") }
+        awaitPanel("the head remains unconfirmed after the tail click") { panel ->
+            panel.tabs.any { it.text == shared.first().text } &&
+                panel.syllables?.any { !it.isSeparator } == true
+        }
+        nextPanel("tail confirmation undone") { press("BackSpace") }
+        awaitPreedit(before.joinToString(" "))
+        awaitPanel("both separate alternatives restored") { panel ->
+            panel.syllables?.count { it.text == shared.first().text } == 2
+        }
+    }
+
+    @Test
+    fun ordinaryShuangpinBdKeepsItsEquivalentBaiActionUntilConfirmed() = withIme(XIAOHE) {
+        setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+            getOrCreate("PartialSpLength").value = "0"
+            getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+        })
+        reset()
+        mode(false)
+        press("b")
+        press("d")
+        awaitPreedit("bd")
+        awaitPanel("the displayed bd syllable can still be confirmed as bai") { panel ->
+            panel.syllables?.any { it.text == "bai" } == true
+        }
+        val bai = inputPanelCached.syllables!!.single { it.text == "bai" }
+        nextPanel("the displayed bd syllable explicitly confirmed as bai") {
+            triggerCandidateListTabAction(bai.id)
+        }
+        awaitPanel("the bai action disappears after its position is confirmed") {
+            it.syllables?.none { action -> action.text == "bai" } == true
+        }
+        nextPanel("the bai confirmation undone") { press("BackSpace") }
+        awaitPanel("the displayed bd syllable can be confirmed again") {
+            it.syllables?.any { action -> action.text == "bai" } == true
+        }
+    }
+
+    @Test
+    fun selectingAHeadWordStillAllowsUndoingAnEarlierTailConfirmation() = withIme(XIAOHE) {
+        grouped("nihc")
+        awaitPanel("the tail confirmation before selecting a prefix") { panel ->
+            panel.syllables?.any { it.text == "hua" } == true
+        }
+        val tail = inputPanelCached.syllables!!.single { it.text == "hua" }
+        nextPanel("tail hua confirmed") { triggerCandidateListTabAction(tail.id) }
+        pickSyllable("bi")
+        awaitPreedit("bi hx")
+        val prefix = getCandidates(0, CANDIDATE_LIMIT).indexOfFirst { it.text == "比" }
+        assertTrue("The partial head word 比 is missing", prefix >= 0)
+        nextPanel("head selected as a Chinese word") { assertTrue(select(prefix)) }
+        awaitPreedit("比hx")
+        nextPanel("unconsumed tail confirmation undone") { press("BackSpace") }
+        awaitPreedit("比hc")
+        awaitPanel("tail alternatives restored while head word remains selected") { panel ->
+            panel.syllables?.any { it.text == "hua" } == true
+        }
     }
 
     @Test
@@ -1242,7 +1453,7 @@ class Shuangpin18PreeditTest {
             while (!predicate(inputPanelCached)) delay(10)
             true
         }
-        assertTrue("Expected $description, observed tabs ${inputPanelCached.tabs.toList()}", matched == true)
+        assertTrue("Expected $description, observed preedit '$clientPreeditCached', tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}", matched == true)
         report("panel=$description; checked=${inputPanelCached.tabs.filter { it.isChecked }.map { it.text }}")
     }
 

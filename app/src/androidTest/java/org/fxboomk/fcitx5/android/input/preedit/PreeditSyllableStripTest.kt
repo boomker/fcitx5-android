@@ -5,7 +5,9 @@
 package org.fxboomk.fcitx5.android.input.preedit
 
 import android.util.TypedValue
+import android.graphics.drawable.ColorDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -31,7 +33,7 @@ class PreeditSyllableStripTest {
     private val context = instrumentation.targetContext
 
     @Test
-    fun syllableControlsSupportFullAndCompactShuangpinOnly() = onMain {
+    fun syllableControlsSupportFullPinyinAndBothShuangpinLayouts() = onMain {
         for (name in listOf("shuangpin", "shuangpin-xiaohe", "shuangpin-ms", "shuangpin-my-scheme")) {
             val ime = entry(name)
             assertEquals(ShuangpinKeyboardLayout.Full,
@@ -42,7 +44,7 @@ class PreeditSyllableStripTest {
             assertTrue(supportsPreeditSyllables(ime))
         }
         assertFalse(supportsPreeditSyllables(null))
-        assertFalse(supportsPreeditSyllables(entry("pinyin")))
+        assertTrue(supportsPreeditSyllables(entry("pinyin")))
         assertFalse(supportsPreeditSyllables(entry("shuangpin-")))
         assertFalse(supportsPreeditSyllables(entry("shuangpin-xiaohe", "rime")))
         assertFalse(supportsPreeditSyllables(entry("keyboard-us", "keyboard")))
@@ -78,7 +80,7 @@ class PreeditSyllableStripTest {
         oldFeng.performClick()
         assertEquals(listOf(7, 11), picks)
 
-        row.update(data, supportsPreeditSyllables(entry("pinyin")))
+        row.update(data, supportsPreeditSyllables(entry("keyboard-us", "keyboard")))
         measureAndLayout(row)
         assertEquals(View.GONE, row.syllables.visibility)
         assertEquals(View.GONE, row.expandedSyllables.visibility)
@@ -93,9 +95,9 @@ class PreeditSyllableStripTest {
         val bi = action(11, "bi")
         val unrelated = arrayOf(action(-1, "单字"), action(-2, "笔画"),
             action(-9, "", separator = true), action(12, "W"), action(-13, "return"))
-        assertEquals(listOf(ni, bi), preeditSyllableActions(arrayOf(ni, bi) + unrelated, true))
-        assertTrue(preeditSyllableActions(arrayOf(ni, bi), false).isEmpty())
-        assertEquals(listOf(ni), preeditSyllableActions(arrayOf(ni), true))
+        assertEquals(listOf(ni, bi), preeditSyllableActions(panel("code", arrayOf(ni, bi) + unrelated), true))
+        assertTrue(preeditSyllableActions(panel("code", arrayOf(ni, bi)), false).isEmpty())
+        assertEquals(listOf(ni), preeditSyllableActions(panel("code", arrayOf(ni)), true))
     }
 
     @Test
@@ -131,14 +133,165 @@ class PreeditSyllableStripTest {
     }
 
     @Test
-    fun aSinglePendingSyllableCanBeConfirmed() = onMain {
+    fun aSyllableAlreadyShownInPreeditRemainsAvailableUntilConfirmed() = onMain {
         val strip = SyllableStrip(context, ThemePreset.MaterialLight)
         val picks = mutableListOf<Int>()
         strip.onSelect = { action, _ -> picks += action.id }
         strip.update(panel("ni", arrayOf(action(7, "ni"))), true)
         assertEquals(View.VISIBLE, strip.visibility)
-        assertTrue(labels(strip).single().performClick())
+        assertEquals(listOf("ni"), labels(strip).map { it.text.toString() })
+        labels(strip).single().performClick()
         assertEquals(listOf(7), picks)
+    }
+
+    @Test
+    fun nativeEndpointProjectionPreservesPositionIdsAndOverridesTabs() = onMain {
+        val strip = SyllableStrip(context, ThemePreset.MaterialLight)
+        val picks = mutableListOf<Int>()
+        strip.onSelect = { action, _ -> picks += action.id }
+        val first = action(7, "bi")
+        val last = action(0x10000, "bi")
+        strip.update(panel("ni hc ma", arrayOf(action(11, "ni")),
+            arrayOf(first, action(-9, "", separator = true), last)), true)
+        val choices = labels(strip)
+        assertEquals(listOf("bi", "bi"), choices.map { it.text.toString() })
+        val items = strip.getChildAt(0) as ViewGroup
+        assertEquals(3, items.childCount)
+        val divider = items.getChildAt(1)
+        assertFalse(divider.isClickable)
+        assertFalse(divider.isFocusable)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, divider.importantForAccessibility)
+        assertEquals(ThemePreset.MaterialLight.dividerColor, (divider.background as ColorDrawable).color)
+        assertFalse(divider.performClick())
+        choices.forEach { assertTrue(it.performClick()) }
+        assertEquals(listOf(7, 0x10000), picks)
+    }
+
+    @Test
+    fun projectedSeparatorsOnlyAppearBetweenRemainingChoiceGroups() = onMain {
+        val first = action(7, "bi")
+        val last = action(0x10000, "hua")
+        val separator = action(-9, "", separator = true)
+        val invalid = action(2, "W")
+        val projected = arrayOf(separator, invalid, separator, first, separator,
+            invalid, separator, last, separator, invalid)
+        val data = panel("ni hc ma", emptyArray(), projected)
+        assertEquals(listOf(first, separator, last), preeditSyllableActions(data, true))
+        assertEquals(listOf(first, last), preeditSyllableActions(data.copy(
+            tabs = projected, syllables = null), true))
+        for (choices in listOf(arrayOf(separator, invalid, separator),
+            arrayOf(separator, first, separator, invalid), arrayOf(invalid, separator, last, separator))) {
+            val strip = SyllableStrip(context, ThemePreset.MaterialLight)
+            strip.update(data.copy(syllables = choices), true)
+            val items = strip.getChildAt(0) as ViewGroup
+            assertEquals(labels(strip).size, items.childCount)
+        }
+    }
+
+    @Test
+    fun headAndTailDividerKeepsPhysicalOrderInlineAndExpandedInBothDirections() = onMain {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            var keyboardWidth = context.dp(1000)
+            val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
+                availableWidth = { keyboardWidth })
+            row.root.layoutDirection = direction
+            val projected = arrayOf(action(7, "bi"), action(-9, "", separator = true),
+                action(0x10000, "bi"))
+            val data = panel("ni hc ma", emptyArray(), projected)
+            row.update(data, true)
+            measureAndLayout(row)
+            keyboardWidth = naturalInlineWidth(row)
+            measureAndLayout(row)
+            assertSame(row.codeRow, row.syllables.parent)
+            assertEquals(View.VISIBLE, row.syllables.visibility)
+            assertEquals(View.GONE, row.expandButton.visibility)
+            val items = row.syllables.getChildAt(0) as ViewGroup
+            val head = items.getChildAt(0)
+            val divider = items.getChildAt(1)
+            val tail = items.getChildAt(2)
+            assertTrue(head.right < divider.left)
+            assertTrue(divider.right < tail.left)
+            assertEquals(context.dp(1), divider.width)
+            assertTrue(divider.height > 0)
+            val picks = mutableListOf<Int>()
+            row.syllables.onSelect = { action, _ -> picks += action.id }
+            head.performClick()
+            tail.performClick()
+            assertEquals(listOf(7, 0x10000), picks)
+
+            keyboardWidth--
+            measureAndLayout(row)
+            assertEquals(View.VISIBLE, row.expandButton.visibility)
+            assertEquals(View.GONE, row.syllables.visibility)
+            row.expandButton.performClick()
+            measureAndLayout(row)
+            assertSame(row.expandedSyllables, row.syllables.parent)
+            assertEquals(View.VISIBLE, row.syllables.visibility)
+            assertTrue(head.right < divider.left)
+            assertTrue(divider.right < tail.left)
+            assertTrue(divider.height > 0)
+            assertTrue(row.expandedSyllables.bottom < row.codeRow.top)
+            tail.performClick()
+            assertEquals(listOf(7, 0x10000, 0x10000), picks)
+
+            row.update(data.copy(syllables = emptyArray()), true)
+            measureAndLayout(row)
+            head.performClick()
+            tail.performClick()
+            assertEquals(listOf(7, 0x10000, 0x10000), picks)
+            assertEquals(0, items.childCount)
+            assertEquals(View.GONE, row.expandButton.visibility)
+        }
+    }
+
+    @Test
+    fun supportedEmptyProjectionRemovesChoicesAndRejectsTheirOldClicks() = onMain {
+        val strip = SyllableStrip(context, ThemePreset.MaterialLight)
+        val picks = mutableListOf<Int>()
+        strip.onSelect = { action, _ -> picks += action.id }
+        val tabs = arrayOf(action(7, "bi"))
+        strip.update(panel("ni", tabs, tabs), true)
+        val oldChoice = labels(strip).single()
+        strip.update(panel("ni", tabs, emptyArray()), true)
+        assertEquals(View.GONE, strip.visibility)
+        assertTrue(labels(strip).isEmpty())
+        oldChoice.performClick()
+        assertTrue(picks.isEmpty())
+    }
+
+    @Test
+    fun removingAllProjectedChoicesResetsExpansionAndInteractiveContent() = onMain {
+        val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
+            availableWidth = { context.dp(240) })
+        val choices = Array(20) { action(it, "bi") }
+        row.update(panel("ni hc", choices, choices), true)
+        measureAndLayout(row)
+        assertEquals(View.VISIBLE, row.expandButton.visibility)
+        row.expandButton.performClick()
+        measureAndLayout(row)
+        assertEquals(View.VISIBLE, row.expandedSyllables.visibility)
+
+        row.update(panel("ni hc", choices, emptyArray()), true)
+        measureAndLayout(row)
+        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.GONE, row.expandButton.visibility)
+        assertEquals(View.GONE, row.expandedSyllables.visibility)
+        assertFalse(row.hasInteractiveContent)
+    }
+
+    @Test
+    fun panelEqualityDistinguishesUnsupportedAndEmptyEndpointProjection() = onMain {
+        val legacy = panel("ni", arrayOf(action(7, "bi")))
+        val empty = legacy.copy(syllables = emptyArray())
+        val projected = legacy.copy(syllables = arrayOf(action(0x10000, "hua")))
+        assertNotEquals(legacy, empty)
+        assertNotEquals(empty, projected)
+        val duplicate = projected.copy(syllables = projected.syllables?.copyOf())
+        assertEquals(projected, duplicate)
+        assertEquals(projected.hashCode(), duplicate.hashCode())
+        val event = FcitxEvent.create(FcitxEvent.EventType.InputPanel.ordinal,
+            arrayOf(legacy.preedit, legacy.auxUp, legacy.auxDown, legacy.tabs, emptyArray<CandidateAction>()))
+        assertEquals(empty, event.data)
     }
 
     @Test
@@ -186,11 +339,11 @@ class PreeditSyllableStripTest {
         assertEquals(first, next)
         assertNotSame(first, next)
         strip.update(first, true)
-        val oldNi = labels(strip).single { it.text.toString() == "ni" }
+        val oldBi = labels(strip).single { it.text.toString() == "bi" }
         strip.update(next, true)
-        oldNi.performClick()
+        oldBi.performClick()
         assertTrue("The previous pair dispatched after an identical new panel", picks.isEmpty())
-        labels(strip).single { it.text.toString() == "ni" }.performClick()
+        labels(strip).single { it.text.toString() == "bi" }.performClick()
         assertSame(next, picks.single())
     }
 
@@ -254,7 +407,7 @@ class PreeditSyllableStripTest {
         val keyboardWidth = context.dp(240)
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
-        row.update(panel("ni", Array(20) { action(it, "ni") }), true)
+        row.update(panel("ni", Array(20) { action(it, "bi") }), true)
         measureAndLayout(row)
         assertTrue(naturalInlineWidth(row) > keyboardWidth)
         assertEquals(View.GONE, row.syllables.visibility)
@@ -537,7 +690,7 @@ class PreeditSyllableStripTest {
             val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
                 availableWidth = { keyboardWidth })
             val code = if (overflow) "ni hc ".repeat(40).trimEnd() else "j'j'k'k"
-            val choices = if (overflow) Array(20) { action(it, "ni") }
+            val choices = if (overflow) Array(20) { action(it, "bi") }
                 else arrayOf(action(7, "ji"), action(11, "ju"))
             row.update(panel(code, choices), true)
             measureAndLayout(row)
@@ -627,9 +780,9 @@ class PreeditSyllableStripTest {
 
     private fun labels(view: View): List<TextView> = view.allViews.filterIsInstance<TextView>().toList()
 
-    private fun panel(text: String, tabs: Array<CandidateAction>) = FcitxEvent.InputPanelEvent.Data(
+    private fun panel(text: String, tabs: Array<CandidateAction>, syllables: Array<CandidateAction>? = null) = FcitxEvent.InputPanelEvent.Data(
         FormattedText(arrayOf(text), intArrayOf(0), text.length), FormattedText.Empty,
-        FormattedText.Empty, tabs)
+        FormattedText.Empty, tabs, syllables)
 
     private fun action(id: Int, text: String, checked: Boolean = false,
                        separator: Boolean = false, checkable: Boolean = false) =

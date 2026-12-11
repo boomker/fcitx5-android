@@ -189,7 +189,7 @@ internal class PreeditRowUi(
         currentPanel = panel
         code.update(panel)
         hasSyllables = panel.preedit.isNotEmpty() &&
-            preeditSyllableActions(panel.tabs, showSyllables).isNotEmpty()
+            preeditSyllableActions(panel, showSyllables).isNotEmpty()
         if (!hasSyllables) {
             canExpand = false
             expanded = false

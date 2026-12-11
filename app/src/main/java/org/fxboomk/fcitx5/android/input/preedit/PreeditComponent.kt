@@ -24,7 +24,8 @@ import splitties.dimensions.dp
 import splitties.views.horizontalPadding
 
 internal fun supportsPreeditSyllables(entry: InputMethodEntry?): Boolean =
-    entry?.addon == "pinyin" && ShuangpinKeyboardLayouts.supports(entry.uniqueName)
+    entry?.addon == "pinyin" &&
+        (entry.uniqueName == "pinyin" || ShuangpinKeyboardLayouts.supports(entry.uniqueName))
 
 class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBroadcastReceiver,
     ManagedHandler by managedHandler() {
@@ -55,7 +56,7 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
                     val actualIme = currentIme()
                     if (actualIme.uniqueName == expectedIme &&
                         supportsPreeditSyllables(actualIme) && inputPanelCached === panel &&
-                        inputPanelCached.tabs.any { it == action }
+                        preeditSyllableActions(inputPanelCached, true).any { it == action }
                     ) {
                         triggerCandidateListTabAction(action.id)
                     }

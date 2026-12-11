@@ -27,8 +27,10 @@ import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.data.pinyin.dict.TextDictionary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -294,6 +296,410 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun separateAbbreviatedInitialsKeepTheCompleteShuangpinAlternative() =
+        withIme(boundaryDictionary = true) {
+            for (completePinyin in listOf(false, true)) {
+                for (prefix in listOf("", "ni")) {
+                    setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                        getOrCreate("PartialSpLength").value = "2"
+                        getOrCreate("PinyinInPreedit").value = if (completePinyin) "True" else "False"
+                        getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+                    })
+                    reset()
+                    typeCode(prefix + "bd")
+                    val before = if (prefix.isEmpty()) "b d" else "ni b d"
+                    awaitPanel("the distinct b and d syllables at the endpoint") {
+                        clientPreeditCached.toString() == before && it.syllables != null
+                    }
+                    val bai = inputPanelCached.syllables!!.singleOrNull { it.text == "bai" }
+                    assertTrue("Separate b d syllables must keep bai as an alternative", bai != null)
+                    assertFalse(bai!!.isCheckable)
+                    nextPanel { triggerCandidateListTabAction(bai.id) }
+                    val confirmed = (if (prefix.isEmpty()) "" else "ni ") +
+                        (if (completePinyin) "bai" else "bd")
+                    awaitPanel("only the endpoint confirmed as bai") { panel ->
+                        clientPreeditCached.toString() == confirmed &&
+                            if (prefix.isEmpty()) panel.syllables?.isEmpty() == true
+                            else panel.syllables?.any { it.text == "ni" } == true &&
+                                panel.syllables.none { it.text == "bai" }
+                    }
+                    if (prefix.isNotEmpty()) {
+                        val head = inputPanelCached.syllables!!.single { it.text == "ni" }
+                        nextPanel { triggerCandidateListTabAction(head.id) }
+                        awaitPanel("the already displayed prefix explicitly confirmed") {
+                            clientPreeditCached.toString() == confirmed && it.syllables?.isEmpty() == true
+                        }
+                        nextPanel { press("BackSpace") }
+                        awaitPanel("only the explicit prefix confirmation undone") { panel ->
+                            clientPreeditCached.toString() == confirmed &&
+                                panel.syllables?.any { it.text == "ni" } == true &&
+                                panel.syllables.none { it.text == "bai" }
+                        }
+                    }
+                    nextPanel { press("BackSpace") }
+                    awaitPanel("the distinct b d segmentation restored after undo") {
+                        clientPreeditCached.toString() == before &&
+                            it.syllables?.any { action -> action.text == "bai" } == true
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun repeatedBaiAlternativesKeepSeparateEndpointsForLongPreedit() = withIme(boundaryDictionary = true) {
+        for (completePinyin in listOf(false, true)) {
+            setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                getOrCreate("PartialSpLength").value = "2"
+                getOrCreate("PinyinInPreedit").value = if (completePinyin) "True" else "False"
+                getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+            })
+            val confirmed = if (completePinyin) "bai" else "bd"
+            for (tailFirst in listOf(false, true)) {
+                reset()
+                typeCode("bdbd")
+                awaitPanel("four displayed initials with separate bai endpoints") {
+                    clientPreeditCached.toString() == "b d b d" &&
+                        it.syllables?.count { action -> action.text == "bai" } == 2
+                }
+                val actions = inputPanelCached.syllables!!
+                val choices = actions.filter { it.text == "bai" }
+                assertNotEquals(choices.first().id, choices.last().id)
+                assertEquals(1, actions.count { it.isSeparator })
+                val divider = actions.indexOfFirst { it.isSeparator }
+                assertTrue(actions.indexOf(choices.first()) < divider)
+                assertTrue(actions.indexOf(choices.last()) > divider)
+                val first = if (tailFirst) choices.last() else choices.first()
+                nextPanel { triggerCandidateListTabAction(first.id) }
+                val partial = if (tailFirst) "b d $confirmed" else "$confirmed b d"
+                awaitPanel("only the clicked endpoint confirmed") {
+                    clientPreeditCached.toString() == partial &&
+                        it.syllables?.count { action -> action.text == "bai" } == 1
+                }
+                assertFalse(inputPanelCached.syllables!!.any { it.isSeparator })
+                val remaining = inputPanelCached.syllables!!.single { it.text == "bai" }
+                nextPanel { triggerCandidateListTabAction(remaining.id) }
+                awaitPanel("both bai endpoints confirmed independently") {
+                    clientPreeditCached.toString() == "$confirmed $confirmed" &&
+                        it.syllables?.isEmpty() == true
+                }
+                nextPanel { press("BackSpace") }
+                awaitPanel("the most recent bai confirmation undone") {
+                    clientPreeditCached.toString() == partial &&
+                        it.syllables?.count { action -> action.text == "bai" } == 1
+                }
+                nextPanel { press("BackSpace") }
+                awaitPanel("both independent bai choices restored") {
+                    clientPreeditCached.toString() == "b d b d" &&
+                        it.syllables?.count { action -> action.text == "bai" } == 2 &&
+                        it.syllables.count { action -> action.isSeparator } == 1
+                }
+            }
+        }
+    }
+
+    @Test
+    fun xiaoheVtPreeditChoicesMatchTheExpandedSyllableActions() = withIme(XIAOHE) {
+        for (partialLength in listOf(0, 2)) {
+            for (completePinyin in listOf(false, true)) {
+                for (compact in listOf(false, true)) {
+                    setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                        getOrCreate("PartialSpLength").value = partialLength.toString()
+                        getOrCreate("PinyinInPreedit").value = if (completePinyin) "True" else "False"
+                    })
+                    reset()
+                    setCompact(compact)
+                    if (compact) {
+                        for (letter in "vt") {
+                            val index = Shuangpin18Keys.groups.indexOfFirst { letter in it }
+                            assertTrue(index >= 0)
+                            val action = Shuangpin18Keys.action(index)
+                            sendKey(action.sym, action.states)
+                            sendKey(action.sym, action.states, up = true)
+                        }
+                    } else {
+                        typeCode("vt")
+                    }
+                    val scenario = "compact=$compact; partialLength=$partialLength; completePinyin=$completePinyin"
+                    awaitPanel("the vt composition with $scenario") {
+                        clientPreeditCached.isNotEmpty() && it.tabs.any { action -> action.id >= 0 }
+                    }
+                    println("vt $scenario; input=vt; preedit=$clientPreeditCached; " +
+                        "tabs=${inputPanelCached.tabs.toList()}; syllables=${inputPanelCached.syllables?.toList()}")
+                    val originalPreedit = clientPreeditCached.toString()
+                    awaitPanel("the vt preedit choices match the expanded actions with $scenario") { panel ->
+                        val expanded = panel.tabs.filter { it.id >= 0 }.map { it.text }
+                        val projected = panel.syllables?.filterNot { it.isSeparator }?.map { it.text }
+                        projected != null && projected.size == expanded.size &&
+                            projected.toSet() == expanded.toSet()
+                    }
+                    val choice = inputPanelCached.syllables!!.first { !it.isSeparator }
+                    assertFalse("A preedit syllable choice must confirm its range", choice.isCheckable)
+                    nextPanel { triggerCandidateListTabAction(choice.id) }
+                    awaitPanel("the vt pair confirmed with $scenario") { it.syllables?.isEmpty() == true }
+                    nextPanel { press("BackSpace") }
+                    awaitPanel("the vt choices restored after undo with $scenario") { panel ->
+                        clientPreeditCached.toString() == originalPreedit &&
+                            panel.syllables?.any { it.text == choice.text } == true
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun ordinaryShuangpinEquivalentBaiRemainsAvailableUntilConfirmed() = withIme(XIAOHE) {
+        for (completePinyin in listOf(false, true)) {
+            setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                getOrCreate("PinyinInPreedit").value = if (completePinyin) "True" else "False"
+                getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+            })
+            reset()
+            typeCode("bd")
+            awaitCode(if (completePinyin) "bai" else "bd")
+            awaitPanel("the equivalent bai reading remains available for confirmation") { panel ->
+                panel.syllables?.count { it.text == "bai" } == 1
+            }
+            val choice = inputPanelCached.syllables!!.single { it.text == "bai" }
+            nextPanel { triggerCandidateListTabAction(choice.id) }
+            awaitPanel("bai removed only after its explicit confirmation") {
+                it.syllables?.isEmpty() == true
+            }
+            nextPanel { press("BackSpace") }
+            awaitPanel("the equivalent bai reading restored after undo") { panel ->
+                panel.syllables?.count { it.text == "bai" } == 1
+            }
+        }
+    }
+
+    @Test
+    fun fullPinyinKeepsDisplayedEndpointChoicesUntilExplicitlyConfirmed() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+        })
+        reset()
+        typeCode("nihao")
+        awaitCode("nihao")
+        awaitPanel("displayed ni and hao remain available for confirmation") { panel ->
+            panel.syllables?.map { it.text }?.containsAll(listOf("ni", "hao")) == true
+        }
+        val tail = inputPanelCached.syllables!!.single { it.text == "hao" }
+        assertFalse(tail.isCheckable)
+        nextPanel { triggerCandidateListTabAction(tail.id) }
+        awaitCode("nihao")
+        awaitPanel("only the explicitly confirmed displayed tail is removed") { panel ->
+            panel.syllables?.any { it.text == "ni" } == true &&
+                panel.syllables.none { it.text == "hao" }
+        }
+        val head = inputPanelCached.syllables!!.single { it.text == "ni" }
+        nextPanel { triggerCandidateListTabAction(head.id) }
+        awaitCode("nihao")
+        awaitPanel("both displayed endpoint readings explicitly confirmed") { it.syllables?.isEmpty() == true }
+        nextPanel { press("BackSpace") }
+        awaitCode("nihao")
+        awaitPanel("the last displayed head confirmation undone first") { panel ->
+            panel.syllables?.any { it.text == "ni" } == true &&
+                panel.syllables.none { it.text == "hao" }
+        }
+        nextPanel { press("BackSpace") }
+        awaitCode("nihao")
+        awaitPanel("both displayed endpoint readings restored after undo") { panel ->
+            panel.syllables?.map { it.text }?.containsAll(listOf("ni", "hao")) == true
+        }
+    }
+
+    @Test
+    fun fullPinyinOffersBothFuzzyEndpointsAndUndoFollowsClickOrder() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").apply {
+                getOrCreate("Correction").value = "None"
+                getOrCreate("L_N").value = "True"
+                getOrCreate("F_H").value = "True"
+            }
+        })
+        reset()
+        typeCode("nianhu")
+        awaitCode("nianhu")
+        awaitPanel("lian and fu alternatives for both full-pinyin endpoints") { panel ->
+            panel.syllables?.map { it.text }?.containsAll(listOf("nian", "lian", "hu", "fu")) == true
+        }
+        val choices = inputPanelCached.syllables!!
+        assertTrue("The displayed first full-pinyin syllable still needs confirmation", choices.any { it.text == "nian" })
+        assertTrue("The displayed last full-pinyin syllable still needs confirmation", choices.any { it.text == "hu" })
+        assertEquals(choices.size, choices.map { it.id }.distinct().size)
+        val tail = choices.single { it.text == "fu" }
+        assertFalse(tail.isCheckable)
+        nextPanel { triggerCandidateListTabAction(tail.id) }
+        awaitCode("nianhu")
+        awaitPanel("the full-pinyin head remains pending after confirming the tail") { panel ->
+            panel.syllables?.any { it.text == "lian" } == true &&
+                panel.syllables.any { it.text == "nian" } &&
+                panel.syllables.none { it.text == "fu" || it.text == "hu" }
+        }
+        val head = inputPanelCached.syllables!!.single { it.text == "lian" }
+        nextPanel { triggerCandidateListTabAction(head.id) }
+        awaitCode("nianhu")
+        awaitPanel("both full-pinyin endpoints confirmed") { it.syllables?.isEmpty() == true }
+
+        nextPanel { press("BackSpace") }
+        awaitCode("nianhu")
+        awaitPanel("the last full-pinyin head click undone while the tail stays confirmed") { panel ->
+            panel.syllables?.any { it.text == "lian" } == true &&
+                panel.syllables.any { it.text == "nian" } &&
+                panel.syllables.none { it.text == "fu" || it.text == "hu" }
+        }
+        nextPanel { press("BackSpace") }
+        awaitCode("nianhu")
+        awaitPanel("both full-pinyin endpoint alternatives restored") { panel ->
+            panel.syllables?.map { it.text }?.containsAll(listOf("nian", "lian", "hu", "fu")) == true
+        }
+        nextPanel { press("BackSpace") }
+        awaitCode("nianh")
+    }
+
+    @Test
+    fun fullPinyinDeduplicatesEndpointChoicesIncludingTheDisplayedSyllable() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").apply {
+                getOrCreate("Correction").value = "None"
+                getOrCreate("F_H").value = "True"
+            }
+        })
+        reset()
+        typeCode("huhu")
+        awaitCode("huhu")
+        awaitPanel("one fu choice shared by both endpoints") { it.syllables != null }
+        assertEquals(1, inputPanelCached.syllables!!.count { it.text == "fu" })
+        assertEquals(1, inputPanelCached.syllables!!.count { it.text == "hu" })
+        assertFalse(inputPanelCached.syllables!!.any { it.isSeparator })
+        repeat(2) { index ->
+            val choice = inputPanelCached.syllables!!.single { it.text == "fu" }
+            nextPanel { triggerCandidateListTabAction(choice.id) }
+            awaitCode("huhu")
+            awaitPanel("fu confirmed at position $index") { panel ->
+                panel.syllables?.count { it.text == "fu" } == 1 - index &&
+                    panel.syllables.count { it.text == "hu" } == 1 - index
+            }
+        }
+        repeat(2) {
+            nextPanel { press("BackSpace") }
+            awaitCode("huhu")
+            awaitPanel("one fu choice restored after undo") {
+                it.syllables?.count { action -> action.text == "fu" } == 1 &&
+                    it.syllables.count { action -> action.text == "hu" } == 1
+            }
+        }
+        reset()
+        typeCode("fuhu")
+        awaitCode("fuhu")
+        awaitPanel("displayed and alternate readings remain available at both endpoints") {
+            it.syllables?.filterNot { action -> action.isSeparator }
+                ?.map { action -> action.text }?.toSet() == setOf("fu", "hu")
+        }
+    }
+
+    @Test
+    fun fullPinyinKeepsSameEndpointChoicesSeparateAtThreeSyllables() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").apply {
+                getOrCreate("Correction").value = "None"
+                getOrCreate("F_H").value = "True"
+            }
+        })
+        reset()
+        typeCode("hu'hu'hu")
+        awaitPanel("three displayed hu syllables with separate fu alternatives") {
+            clientPreeditCached.toString().split(' ', '\'').filter { it.isNotEmpty() } == listOf("hu", "hu", "hu") &&
+                it.syllables?.count { action -> action.text == "fu" } == 2
+        }
+        val choices = inputPanelCached.syllables!!
+        assertEquals(1, choices.count { it.isSeparator })
+        val head = choices.first { it.text == "fu" }
+        val tail = choices.last { it.text == "fu" }
+        assertNotEquals(head.id, tail.id)
+        nextPanel { triggerCandidateListTabAction(tail.id) }
+        awaitPanel("the right fu action confirms only the tail") {
+            it.syllables?.count { action -> action.text == "fu" } == 1
+        }
+        val pendingHead = inputPanelCached.syllables!!.single { it.text == "fu" }
+        nextPanel { triggerCandidateListTabAction(pendingHead.id) }
+        awaitPanel("confirming the first hu exposes the middle syllable") {
+            it.syllables?.count { action -> action.text == "fu" } == 1
+        }
+        val middle = inputPanelCached.syllables!!.single { it.text == "fu" }
+        nextPanel { triggerCandidateListTabAction(middle.id) }
+        awaitPanel("all three hu readings explicitly confirmed") {
+            it.syllables?.isEmpty() == true
+        }
+        nextPanel { press("BackSpace") }
+        awaitPanel("the middle hu confirmation undone first") {
+            it.syllables?.count { action -> action.text == "fu" } == 1
+        }
+        nextPanel { press("BackSpace") }
+        awaitPanel("the first hu confirmation undone next") {
+            it.syllables?.count { action -> action.text == "fu" } == 1
+        }
+        nextPanel { press("BackSpace") }
+        awaitPanel("both endpoint hu actions restored after undo") {
+            clientPreeditCached.toString().split(' ', '\'').filter { it.isNotEmpty() } == listOf("hu", "hu", "hu") &&
+                it.syllables?.count { action -> action.text == "fu" } == 2
+        }
+    }
+
+    @Test
+    fun fullPinyinInnerSegmentationChoicesKeepTheirOwnRanges() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").apply {
+                getOrCreate("Correction").value = "None"
+                getOrCreate("Inner").value = "True"
+            }
+        })
+        reset()
+        typeCode("xian")
+        awaitCode("xian")
+        awaitPanel("an alternative full-pinyin segmentation") { panel ->
+            val labels = panel.syllables?.map { it.text }?.toSet().orEmpty()
+            labels.contains("xian") || labels.containsAll(listOf("xi", "an"))
+        }
+        val choices = inputPanelCached.syllables!!
+        val whole = choices.singleOrNull { it.text == "xian" }
+        if (whole != null) {
+            nextPanel { triggerCandidateListTabAction(whole.id) }
+            awaitCode("xian")
+            awaitPanel("the four-letter xian syllable confirmed") { it.syllables?.isEmpty() == true }
+            nextPanel { press("BackSpace") }
+            awaitCode("xian")
+            awaitPanel("the whole-syllable alternative restored") { panel ->
+                panel.syllables?.any { it.text == "xian" } == true
+            }
+        } else {
+            val tail = choices.single { it.text == "an" }
+            nextPanel { triggerCandidateListTabAction(tail.id) }
+            awaitCode("xian")
+            assertEquals("The confirmed suffix did not preserve the alternate xi/an boundary",
+                "xi an", clientPreeditCached.toString())
+            awaitPanel("displayed xi remains available after confirming the alternate an suffix") { panel ->
+                panel.syllables?.any { it.text == "xi" } == true &&
+                    panel.syllables.none { it.text == "an" }
+            }
+            val xi = inputPanelCached.syllables!!.single { it.text == "xi" }
+            nextPanel { triggerCandidateListTabAction(xi.id) }
+            awaitPanel("both explicitly selected xi and an readings are confirmed") {
+                it.syllables?.isEmpty() == true
+            }
+            nextPanel { press("BackSpace") }
+            awaitPanel("the xi confirmation is undone while an stays confirmed") { panel ->
+                panel.syllables?.any { it.text == "xi" } == true &&
+                    panel.syllables.none { it.text == "an" }
+            }
+            nextPanel { press("BackSpace") }
+            awaitCode("xian")
+            awaitPanel("the alternate xi and an ranges restored") { panel ->
+                panel.syllables?.map { it.text }?.containsAll(listOf("xi", "an")) == true
+            }
+        }
+    }
+
+    @Test
     fun backspaceUndoesEachConfirmationBeforeDeletingKeys() = withIme {
         typeCode("nihc")
         pickSyllable("ni")
@@ -365,6 +771,7 @@ class Shuangpin26PreeditTest {
     private fun withIme(
         uniqueName: String = XIAOHE,
         isolateCorrection: Boolean = false,
+        boundaryDictionary: Boolean = false,
         body: suspend FcitxAPI.() -> Unit,
     ) = runBlocking {
         val clientName = "Shuangpin26PreeditTest-$uniqueName"
@@ -372,19 +779,33 @@ class Shuangpin26PreeditTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
             .createDeviceProtectedStorageContext()
         val root = app.getExternalFilesDir(null) ?: app.filesDir
-        var originalCorrectionFiles: Map<File, ByteArray?>? = null
+        var originalDataFiles: Map<File, ByteArray?>? = null
         try {
-            if (isolateCorrection) {
+            if (isolateCorrection || boundaryDictionary) {
                 withTimeout(READY_TIMEOUT_MS) { connection.runOnReady { assertTrue(isReady) } }
                 FcitxDaemon.stopFcitx()
                 try {
-                    val files = listOf(
+                    val dictionary = File(root, "data/pinyin/dictionaries/preedit-boundaries-test.dict")
+                    val files = (if (isolateCorrection) listOf(
                         File(root, "data/pinyin/shuangpin.history"),
                         File(root, "data/pinyin/shuangpin-placement.conf"),
-                    )
-                    originalCorrectionFiles = files.associateWith { it.takeIf(File::isFile)?.readBytes() }
+                    ) else emptyList()) + if (boundaryDictionary) listOf(dictionary) else emptyList()
+                    originalDataFiles = files.associateWith { it.takeIf(File::isFile)?.readBytes() }
                     files.forEach { file ->
                         if (file.exists()) assertTrue("Could not isolate ${file.name}", file.delete())
+                    }
+                    if (boundaryDictionary) {
+                        val source = File.createTempFile("preedit-boundaries", ".txt", app.cacheDir)
+                        try {
+                            source.writeText("""
+                                不对 bu'dui 100
+                                你不对 ni'bu'dui 100
+                            """.trimIndent())
+                            dictionary.parentFile!!.mkdirs()
+                            TextDictionary(source).toLibIMEDictionary(dictionary)
+                        } finally {
+                            assertTrue("Could not remove the dictionary source", source.delete())
+                        }
                     }
                 } finally {
                     FcitxDaemon.startFcitx()
@@ -455,7 +876,7 @@ class Shuangpin26PreeditTest {
         } finally {
             withContext(NonCancellable) {
                 try {
-                    originalCorrectionFiles?.let { files ->
+                    originalDataFiles?.let { files ->
                         FcitxDaemon.stopFcitx()
                         try {
                             files.forEach { (file, bytes) ->
@@ -545,7 +966,9 @@ class Shuangpin26PreeditTest {
             while (!predicate(inputPanelCached)) delay(10)
             true
         }
-        assertTrue("Expected $description, observed ${inputPanelCached.tabs.toList()}", matched == true)
+        assertTrue("Expected $description, observed preedit '$clientPreeditCached', " +
+            "tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}",
+            matched == true)
     }
 
     private fun CandidateWord.annotationWithoutTone(): String {

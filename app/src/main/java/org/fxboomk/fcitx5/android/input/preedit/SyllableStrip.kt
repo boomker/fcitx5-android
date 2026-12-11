@@ -26,22 +26,39 @@ import org.fxboomk.fcitx5.android.input.font.FontProviders
 import splitties.dimensions.dp
 
 internal fun preeditSyllableActions(
-    tabs: Array<CandidateAction>,
+    panel: FcitxEvent.InputPanelEvent.Data,
     enabled: Boolean,
 ): List<CandidateAction> {
-    if (!enabled) return emptyList()
-    return tabs.filter { action ->
-        action.id >= 0 && !action.isSeparator &&
-            action.text.isNotEmpty() && action.text.all { it in 'a'..'z' || it == 'ü' || it == ':' }
+    if (!enabled || panel.preedit.isEmpty()) return emptyList()
+    // A supported but empty projection must not fall back to expanded-panel tabs.
+    val actions = panel.syllables ?: panel.tabs
+    val result = mutableListOf<CandidateAction>()
+    var separator: CandidateAction? = null
+    for (action in actions) {
+        if (action.isSeparator) {
+            if (panel.syllables != null && result.isNotEmpty()) separator = action
+            continue
+        }
+        if (action.id >= 0 &&
+            action.text.isNotEmpty() && action.text.all { it in 'a'..'z' || it == 'ü' || it == ':' }) {
+            separator?.let { result += it }
+            separator = null
+            result += action
+        }
     }
+    return result
 }
 
-/** The current native syllable actions, with the same IDs as the expanded candidate panel. */
+/** The current native syllable actions, preserving their positional action IDs. */
 @SuppressLint("ViewConstructor")
 internal class SyllableStrip(context: Context, private val theme: Theme) : HorizontalScrollView(context) {
     var onSelect: ((CandidateAction, FcitxEvent.InputPanelEvent.Data) -> Unit)? = null
 
-    private val items = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    private val items = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        // These groups describe input order, independently of the interface locale.
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+    }
     private var shownActions = emptyList<CandidateAction>()
     private var shownPanel: FcitxEvent.InputPanelEvent.Data? = null
 
@@ -53,7 +70,7 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
     }
 
     fun update(panel: FcitxEvent.InputPanelEvent.Data, enabled: Boolean, showItems: Boolean = true) {
-        val actions = preeditSyllableActions(panel.tabs, enabled && panel.preedit.isNotEmpty())
+        val actions = preeditSyllableActions(panel, enabled)
         val visible = showItems && actions.isNotEmpty()
         val sameItems = shownPanel === panel && shownActions == actions
         if (sameItems && isVisible == visible) return
@@ -73,8 +90,20 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
         }
         items.removeAllViews()
         // Keep hidden choices measurable so the row can adapt to width/font changes.
-        actions.forEach { action -> items.addView(item(action, panel)) }
+        actions.forEach { action ->
+            items.addView(if (action.isSeparator) divider() else item(action, panel))
+        }
         scrollTo(0, 0)
+    }
+
+    private fun divider() = View(context).apply {
+        setBackgroundColor(theme.dividerColor)
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(context.dp(1), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            setMargins(context.dp(4), context.dp(3), context.dp(4), context.dp(3))
+        }
     }
 
     private fun item(action: CandidateAction, panel: FcitxEvent.InputPanelEvent.Data) =
