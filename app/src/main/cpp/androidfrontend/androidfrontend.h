@@ -26,7 +26,9 @@ public:
     void updateCandidateList(const std::vector<CandidateEntity> &candidates, int total);
     void commitString(const std::string &str, int cursor, bool replacesPendingPreedit);
     void updateClientPreedit(const Text &clientPreedit);
-    void updateInputPanel(const Text &preedit, const Text &auxUp, const Text &auxDown, const std::vector<CandidateActionEntity> &tabs);
+    void updateInputPanel(const Text &preedit, const Text &auxUp, const Text &auxDown,
+                          const std::vector<CandidateActionEntity> &tabs,
+                          const std::optional<std::vector<CandidateActionEntity>> &syllables);
     void releaseInputContext(int uid);
     void notifyDeletingInputContext(AndroidInputContext *ic);
     void updatePagedCandidate(const PagedCandidateEntity &paged);
@@ -119,7 +121,7 @@ private:
     CandidateListCallback candidateListCallback = [](const std::vector<CandidateEntity> &, const int) {};
     CommitStringCallback commitStringCallback = [](const std::string &, const int, bool) {};
     ClientPreeditCallback preeditCallback = [](const Text &) {};
-    InputPanelCallback inputPanelCallback = [](const fcitx::Text &, const fcitx::Text &, const Text &, const std::vector<CandidateActionEntity> &) {};
+    InputPanelCallback inputPanelCallback = [](const fcitx::Text &, const fcitx::Text &, const Text &, const std::vector<CandidateActionEntity> &, const std::optional<std::vector<CandidateActionEntity>> &) {};
     KeyEventCallback keyEventCallback = [](const int, const uint32_t, const uint32_t, const bool, const int) {};
     InputMethodChangeCallback imChangeCallback = [](const InputMethodStatus &) {};
     StatusAreaUpdateCallback statusAreaUpdateCallback = [](const std::vector<ActionEntity> &, const InputMethodStatus &) {};

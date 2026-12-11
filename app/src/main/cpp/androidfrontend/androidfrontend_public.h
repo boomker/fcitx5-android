@@ -15,7 +15,7 @@
 typedef std::function<void(const std::vector<CandidateEntity> &, const int)> CandidateListCallback;
 typedef std::function<void(const std::string &, const int, bool)> CommitStringCallback;
 typedef std::function<void(const fcitx::Text &)> ClientPreeditCallback;
-typedef std::function<void(const fcitx::Text &, const fcitx::Text &, const fcitx::Text &, const std::vector<CandidateActionEntity> &)> InputPanelCallback;
+typedef std::function<void(const fcitx::Text &, const fcitx::Text &, const fcitx::Text &, const std::vector<CandidateActionEntity> &, const std::optional<std::vector<CandidateActionEntity>> &)> InputPanelCallback;
 typedef std::function<void(const int, const uint32_t, const uint32_t, const bool, const int)> KeyEventCallback;
 typedef std::function<void(const InputMethodStatus &)> InputMethodChangeCallback;
 typedef std::function<void(const std::vector<ActionEntity> &, const InputMethodStatus &)> StatusAreaUpdateCallback;

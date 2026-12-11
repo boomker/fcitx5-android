@@ -923,9 +923,9 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
         env->SetObjectArrayElement(vararg, 0, fcitxTextToJObject(env, clientPreedit));
         env->CallStaticVoidMethod(GlobalRef->Fcitx, GlobalRef->HandleFcitxEvent, 2, *vararg);
     };
-    auto inputPanelCallback = [](const fcitx::Text &preedit, const fcitx::Text &auxUp, const fcitx::Text &auxDown, const std::vector<CandidateActionEntity> &tabs) {
+    auto inputPanelCallback = [](const fcitx::Text &preedit, const fcitx::Text &auxUp, const fcitx::Text &auxDown, const std::vector<CandidateActionEntity> &tabs, const std::optional<std::vector<CandidateActionEntity>> &syllables) {
         auto env = GlobalRef->AttachEnv();
-        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(4, GlobalRef->Object, nullptr));
+        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(5, GlobalRef->Object, nullptr));
         env->SetObjectArrayElement(vararg, 0, fcitxTextToJObject(env, preedit));
         env->SetObjectArrayElement(vararg, 1, fcitxTextToJObject(env, auxUp));
         env->SetObjectArrayElement(vararg, 2, fcitxTextToJObject(env, auxDown));
@@ -935,6 +935,14 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
             env->SetObjectArrayElement(tabsArray, i++, fcitxCandidateActionToObject(env, tab));
         }
         env->SetObjectArrayElement(vararg, 3, *tabsArray);
+        if (syllables) {
+            auto syllablesArray = JRef<jobjectArray>(env, env->NewObjectArray(static_cast<int>(syllables->size()), GlobalRef->CandidateAction, nullptr));
+            int j = 0;
+            for (const auto &syllable : *syllables) {
+                env->SetObjectArrayElement(syllablesArray, j++, fcitxCandidateActionToObject(env, syllable));
+            }
+            env->SetObjectArrayElement(vararg, 4, *syllablesArray);
+        }
         env->CallStaticVoidMethod(GlobalRef->Fcitx, GlobalRef->HandleFcitxEvent, 3, *vararg);
     };
     auto readyCallback = []() {

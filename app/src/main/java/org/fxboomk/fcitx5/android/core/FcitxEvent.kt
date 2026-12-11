@@ -67,7 +67,9 @@ sealed class FcitxEvent<T>(open val data: T) {
             val preedit: FormattedText,
             val auxUp: FormattedText,
             val auxDown: FormattedText,
-            val tabs: Array<CandidateAction>
+            val tabs: Array<CandidateAction>,
+            // Null means the native addon has no separate preedit projection.
+            val syllables: Array<CandidateAction>? = null
         ) {
             constructor() : this(
                 FormattedText.Empty,
@@ -86,6 +88,7 @@ sealed class FcitxEvent<T>(open val data: T) {
                 if (auxUp != other.auxUp) return false
                 if (auxDown != other.auxDown) return false
                 if (!tabs.contentEquals(other.tabs)) return false
+                if (!syllables.contentEquals(other.syllables)) return false
 
                 return true
             }
@@ -95,6 +98,7 @@ sealed class FcitxEvent<T>(open val data: T) {
                 result = 31 * result + auxUp.hashCode()
                 result = 31 * result + auxDown.hashCode()
                 result = 31 * result + tabs.contentHashCode()
+                result = 31 * result + (syllables?.contentHashCode() ?: 0)
                 return result
             }
         }
@@ -296,7 +300,8 @@ sealed class FcitxEvent<T>(open val data: T) {
                         params[0] as FormattedText,
                         params[1] as FormattedText,
                         params[2] as FormattedText,
-                        params[3] as Array<CandidateAction>
+                        params[3] as Array<CandidateAction>,
+                        params.getOrNull(4) as? Array<CandidateAction>
                     )
                 )
                 EventType.Ready -> ReadyEvent()

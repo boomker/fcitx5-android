@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 #include <utility>
 
 class InputMethodStatus {

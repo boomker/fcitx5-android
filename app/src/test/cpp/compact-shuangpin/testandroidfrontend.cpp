@@ -10,6 +10,7 @@
 #include <fcitx-utils/testing.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,6 +76,7 @@ int main() {
 
     AndroidFrontend frontend(&instance);
     std::vector<std::string> commits;
+    std::optional<std::vector<CandidateActionEntity>> projectedSyllables;
     int forwardedKeys = 0;
     KeySym lastForwardedKey{};
     frontend.setCommitStringCallback(
@@ -86,6 +88,14 @@ int main() {
                                             int) {
           ++forwardedKeys;
           lastForwardedKey = static_cast<KeySym>(sym);
+        });
+    frontend.setInputPanelCallback(
+        [&projectedSyllables](const fcitx::Text &, const fcitx::Text &,
+                              const fcitx::Text &,
+                              const std::vector<CandidateActionEntity> &,
+                              const std::optional<
+                                  std::vector<CandidateActionEntity>> &syllables) {
+          projectedSyllables = syllables;
         });
     frontend.activateInputContext(18, "compact-shuangpin-host-test");
     auto *ic = frontend.activeInputContext();
@@ -114,6 +124,11 @@ int main() {
       instance.inputMethodEngine(ic)->getConfigForInputMethod(
           *instance.inputMethodEntry(ic))->save(result);
       return result;
+    };
+    const auto projected = [ic, &projectedSyllables]() {
+      static_cast<AndroidInputContext *>(ic)->updateInputPanel();
+      FCITX_ASSERT(projectedSyllables.has_value());
+      return *projectedSyllables;
     };
     FCITX_ASSERT(currentConfig().get("Fuzzy/NG_GN")->value() == "False");
     FCITX_ASSERT(currentConfig().get("CompactTypoDefaultApplied")->value() == "True");
@@ -168,7 +183,26 @@ int main() {
       FCITX_ASSERT(!action->isCheckable());
       frontend.triggerCandidateListTabAction(action->id());
     };
+    const auto confirmProjected = [&frontend, &projected](
+                                      const std::string &text) {
+      const auto actions = projected();
+      const auto action = std::find_if(
+          actions.begin(), actions.end(), [&text](const auto &item) {
+            return item.text == text;
+          });
+      FCITX_ASSERT(action != actions.end());
+      frontend.triggerCandidateListTabAction(action->id);
+    };
     typeNiHao();
+    const auto initialProjection = projected();
+    FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
+                             [](const auto &action) { return action.text == "bi"; }));
+    FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
+                             [](const auto &action) { return action.text == "hua"; }));
+    FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
+                             [](const auto &action) { return action.text == "ni"; }));
+    FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
+                             [](const auto &action) { return action.text == "hao"; }));
     confirm("bi");
     auto second = syllables();
     FCITX_ASSERT(std::none_of(second.begin(), second.end(), [](const auto &a) {
@@ -188,8 +222,95 @@ int main() {
       return a.text() == "bi";
     }));
     frontend.resetInputContext();
+
+    // Tail actions retain their input range. Confirming the last pair first
+    // must leave the first pair pending, and undo follows confirmation order.
+    typeNiHao();
+    const auto tailFirst = projected();
+    const auto tailAction = std::find_if(
+        tailFirst.begin(), tailFirst.end(), [](const auto &action) {
+          return action.text == "hua";
+        });
+    FCITX_ASSERT(tailAction != tailFirst.end());
+    frontend.triggerCandidateListTabAction(tailAction->id);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString().ends_with(" hx"))
+        << ic->inputPanel().clientPreedit().toString();
+    const auto afterTail = projected();
+    FCITX_ASSERT(!afterTail.empty());
+    FCITX_ASSERT(std::none_of(afterTail.begin(), afterTail.end(),
+                              [](const auto &action) { return action.text == "hua"; }));
+    const auto pendingHead = syllables();
+    FCITX_ASSERT(std::any_of(pendingHead.begin(), pendingHead.end(),
+                             [](const auto &action) { return action.text() == "bi"; }));
+    FCITX_ASSERT(std::any_of(pendingHead.begin(), pendingHead.end(),
+                             [](const auto &action) { return action.text() == "ni"; }));
+    confirm("bi");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bi hx");
+    FCITX_ASSERT(projected().empty());
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString().ends_with(" hx"))
+        << ic->inputPanel().clientPreedit().toString();
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "ni hc")
+        << ic->inputPanel().clientPreedit().toString();
+    FCITX_ASSERT(commits == std::vector<std::string>{"你好"});
+    frontend.resetInputContext();
+
+    // Direct full-pinyin syllables remain available until confirmed.
+    config.setValueByPath("PinyinInPreedit", "True");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+    frontend.resetInputContext();
+    typeNiHao();
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "ni hao");
+    const auto fullPinyinProjection = projected();
+    FCITX_ASSERT(std::any_of(fullPinyinProjection.begin(),
+                             fullPinyinProjection.end(), [](const auto &action) {
+                               return action.text == "ni";
+                             }));
+    FCITX_ASSERT(std::any_of(fullPinyinProjection.begin(),
+                             fullPinyinProjection.end(), [](const auto &action) {
+                               return action.text == "hao";
+                             }));
+    FCITX_ASSERT(std::any_of(fullPinyinProjection.begin(),
+                             fullPinyinProjection.end(), [](const auto &action) {
+                               return action.text == "bi";
+                             }));
+    FCITX_ASSERT(std::any_of(fullPinyinProjection.begin(),
+                             fullPinyinProjection.end(), [](const auto &action) {
+                               return action.text == "hua";
+                             }));
+    confirmProjected("ni");
+    const auto afterFullPinyinHead = syllables();
+    FCITX_ASSERT(std::any_of(afterFullPinyinHead.begin(), afterFullPinyinHead.end(),
+                             [](const auto &action) { return action.text() == "hao"; }));
+    confirmProjected("hao");
+    FCITX_ASSERT(syllables().empty());
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    const auto afterFullPinyinUndo = syllables();
+    FCITX_ASSERT(std::any_of(afterFullPinyinUndo.begin(), afterFullPinyinUndo.end(),
+                             [](const auto &action) { return action.text() == "hao"; }));
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    const auto restoredFullPinyin = projected();
+    FCITX_ASSERT(std::any_of(restoredFullPinyin.begin(), restoredFullPinyin.end(),
+                             [](const auto &action) { return action.text == "ni"; }));
+    FCITX_ASSERT(std::any_of(restoredFullPinyin.begin(), restoredFullPinyin.end(),
+                             [](const auto &action) { return action.text == "hao"; }));
+    frontend.resetInputContext();
+    config.setValueByPath("PinyinInPreedit", "False");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+    frontend.resetInputContext();
+
     for (int index : {16, 5, 16, 5}) {
       sendCompact(static_cast<KeySym>(0x0200e000 + index));
+    }
+    const auto repeatedProjection = projected();
+    FCITX_ASSERT(!repeatedProjection.empty());
+    for (const auto &action : repeatedProjection) {
+      FCITX_ASSERT(std::count_if(
+          repeatedProjection.begin(), repeatedProjection.end(),
+          [&action](const auto &other) { return other.text == action.text; }) == 1);
     }
     confirm("bi");
     confirm("ni");
@@ -209,6 +330,24 @@ int main() {
     const auto exactLetter = [&sendCompact](char letter) {
       sendCompact(static_cast<KeySym>(0x0200e500 + letter - 'a'));
     };
+    // A complete raw Shuangpin code and its full-pinyin equivalent remain
+    // available in the strip until explicitly confirmed.
+    exactLetter('b');
+    exactLetter('d');
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bd");
+    const auto bdProjection = projected();
+    FCITX_ASSERT(std::any_of(bdProjection.begin(), bdProjection.end(),
+                             [](const auto &action) { return action.text == "bai"; }));
+    const auto bdTabs = syllables();
+    FCITX_ASSERT(std::any_of(bdTabs.begin(), bdTabs.end(),
+                             [](const auto &action) { return action.text() == "bai"; }));
+    confirmProjected("bai");
+    FCITX_ASSERT(syllables().empty());
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    const auto restoredBdProjection = projected();
+    FCITX_ASSERT(std::any_of(restoredBdProjection.begin(), restoredBdProjection.end(),
+                             [](const auto &action) { return action.text == "bai"; }));
+    frontend.resetInputContext();
     const auto hasCandidate = [&frontend](const std::string &text) {
       const auto all = frontend.getCandidates(0, 256);
       return std::any_of(all.begin(), all.end(), [&text](const auto &candidate) {

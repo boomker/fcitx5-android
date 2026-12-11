@@ -23,6 +23,8 @@
 
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportPolicyEnabled,
                              bool(fcitx::InputContext *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, preeditSyllableActions,
+                             std::vector<fcitx::CandidateAction>(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportGeneration,
                              std::uint64_t(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
@@ -148,10 +150,11 @@ public:
           frontend_->updateInputPanel(/*preedit=*/{},
                                       /*auxUp=*/ip.overlayMessage(),
                                       /*auxDown=*/{},
-                                      /*tabs=*/{});
+                                      /*tabs=*/{}, /*syllables=*/std::nullopt);
           return;
         }
         std::vector<CandidateActionEntity> tabs;
+        std::optional<std::vector<CandidateActionEntity>> syllables;
         auto list = ip.candidateList();
         if (list) {
             auto tabbed = ip.candidateList()->toTabbed();
@@ -162,11 +165,28 @@ public:
                 }
             }
         }
+        if (auto *addon = candidateViewportAddon()) {
+            try {
+                const auto actions = addon->call<IPinyinEngine::preeditSyllableActions>(this);
+                std::vector<CandidateActionEntity> projected;
+                projected.reserve(actions.size());
+                for (const auto &action : actions) {
+                    projected.emplace_back(action);
+                }
+                syllables = std::move(projected);
+            } catch (const std::runtime_error &error) {
+                if (std::string_view(error.what()) !=
+                    IPinyinEngine::preeditSyllableActions::Name::data()) {
+                    throw;
+                }
+            }
+        }
         frontend_->updateInputPanel(
                 filterText(ip.preedit()),
                 filterText(ip.auxUp()),
                 filterText(ip.auxDown()),
-                tabs
+                tabs,
+                syllables
         );
     }
 
@@ -828,8 +848,10 @@ void AndroidFrontend::updateClientPreedit(const Text &clientPreedit) {
     preeditCallback(clientPreedit);
 }
 
-void AndroidFrontend::updateInputPanel(const Text &preedit, const Text &auxUp, const Text &auxDown, const std::vector<CandidateActionEntity> &tabs) {
-    inputPanelCallback(preedit, auxUp, auxDown, tabs);
+void AndroidFrontend::updateInputPanel(const Text &preedit, const Text &auxUp, const Text &auxDown,
+                                       const std::vector<CandidateActionEntity> &tabs,
+                                       const std::optional<std::vector<CandidateActionEntity>> &syllables) {
+    inputPanelCallback(preedit, auxUp, auxDown, tabs, syllables);
 }
 
 void AndroidFrontend::releaseInputContext(const int uid) {
