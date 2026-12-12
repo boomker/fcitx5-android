@@ -45,6 +45,55 @@ class CandidateViewportProbeTest {
     }
 
     @Test
+    fun quotaDeferredSymbolsLeaveAllFiveSlotsForOrdinaryCandidatesAndRemainOnLaterPages() {
+        val input = snapshot(
+            word(0, "不会"), word(1, "不"), word(2, "部"), word(3, "步"), word(4, "布"),
+            word(5, "🙅", 0, 2).copy(isDeferredFallback = true),
+            word(6, "🚫", 0, 2).copy(isDeferredFallback = true),
+        )
+
+        val result = probe(input, width = 120, maxCount = 5)
+
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4), result.firstPageIndices)
+        assertEquals(-1, result.firstSymbolIndex)
+        assertFalse(result.candidates.any { it.symbolSourceId >= 0 })
+        val continuation = nativeCandidateContinuation(0, result.candidates, emptySet())
+        val later = nativeCandidatesAfterConsumedFallbacks(
+            input.candidates.drop(continuation.nextOffset).toTypedArray(),
+            continuation.nextOffset, continuation.excludedIndices, isInitialRow = false,
+        )
+        assertArrayEquals(intArrayOf(5, 6), later.map { it.nativeIndex }.toIntArray())
+        assertEquals(listOf("🙅", "🚫"), later.map { it.text })
+    }
+
+    @Test
+    fun aWiderRowKeepsADeferredLaterSourceBehindAllExactCharacters() {
+        val result = probe(snapshot(
+            word(0, "不会"), word(1, "不"), word(2, "部"), word(3, "步"),
+            word(4, "布"), word(5, "补"), word(6, "簿"),
+            word(7, "📓", 5, 1).copy(isDeferredFallback = true),
+        ), width = 160, maxCount = 7)
+
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4, 5, 6), result.firstPageIndices)
+        assertEquals(-1, result.firstSymbolIndex)
+        assertFalse(result.candidates.any { it.symbolSourceId >= 0 })
+    }
+
+    @Test
+    fun aQuotaDeferredGroupDoesNotBlockAnEligibleLaterGroup() {
+        val result = probe(snapshot(
+            word(0, "不会"), word(1, "🙅", 0, 2).copy(isDeferredFallback = true),
+            word(2, "不"), word(3, "🚫", 0, 2).copy(isDeferredFallback = true),
+            word(4, "部"), word(5, "步"), word(6, "👣", 5, 1), word(7, "布"),
+        ), width = 120, maxCount = 5)
+
+        assertArrayEquals(intArrayOf(0, 2, 4, 5, 6), result.firstPageIndices)
+        assertEquals(6, result.firstSymbolIndex)
+        assertEquals(1, result.candidates.count { it.symbolSourceId >= 0 })
+        assertFalse(result.candidates.any { it.isDeferredFallback })
+    }
+
+    @Test
     fun aTooWideFirstGroupDoesNotBlockAFittingLaterHead() {
         val result = probe(snapshot(
             word(0, "叉"), word(1, "❌", 0, 2), word(2, "茶"),

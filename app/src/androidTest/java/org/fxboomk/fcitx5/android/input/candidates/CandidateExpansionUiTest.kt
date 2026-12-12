@@ -913,13 +913,12 @@ class CandidateExpansionUiTest {
                     page.candidates.map { it.nativeIndex } == snapshot.candidates.take(3).map { it.nativeIndex }
             }
             val snapshot = session.connection.runImmediately { getCandidateViewportSnapshot(128) }
-            val firstPage = session.floatingPage(floating)
+            val firstPage = assertFloatingPage(session, floating)
             onMain {
                 val symbols = snapshot.candidates.filter { it.symbolSourceId >= 0 }.map { it.nativeIndex }.toSet()
                 assertTrue("The fixed first page must contain at most one native symbol",
                     firstPage.candidates.count { it.nativeIndex in symbols } <= 1)
             }
-            assertFloatingPage(session, floating, firstPage)
             session.capture("emoji-floating-first-page-ui.png")
 
             val deferredNative = snapshot.candidates.drop(firstPage.candidates.size)
@@ -947,9 +946,8 @@ class CandidateExpansionUiTest {
             while (deferredPages.none { it.text == "❎" }) {
                 assertTrue("The fixed pages must retain the deferred 叉 group", page.hasNext)
                 session.nextFloatingPage(floating)
-                page = session.floatingPage(floating)
+                page = assertFloatingPage(session, floating)
                 pageNumber++
-                assertFloatingPage(session, floating, page)
                 assertTrue("Every later page must be marked as a continuation", page.hasPrev)
                 page.candidates.forEach { candidate ->
                     assertFalse("Only first-page symbols may retain fold markers", candidate.comment.contains("…"))
@@ -1039,17 +1037,15 @@ class CandidateExpansionUiTest {
                     instrumentation.waitForIdleSync()
                 }
 
-                fun typeFirstPage(keys: String, compact: Boolean): List<String> {
+                fun typeFirstPage(keys: String, compact: Boolean, capacity: Int = pageSize): List<String> {
                     typeKeys(keys, compact)
                     val floating = session.floatingView()
-                    lateinit var page: FcitxEvent.PagedCandidateEvent.Data
+                    val page = assertFloatingPage(session, floating, capacity = capacity)
                     onMain {
                         assertTrue(floating.handleEvents && floating.isShown)
                         assertFalse(session.row.isShown)
-                        page = session.floatingPage(floating)
                         assertFalse("Expected a first page for $keys (compact=$compact)", page.hasPrev)
                     }
-                    assertFloatingPage(session, floating, page, capacity = pageSize)
                     return page.candidates.map { it.text }
                 }
 
@@ -1119,9 +1115,70 @@ class CandidateExpansionUiTest {
                     keyPage = session.floatingPage(floating)
                     remainingPages--
                 }
+                keyPage = assertFloatingPage(session, floating, capacity = pageSize)
                 assertTrue("keyboard must appear on a later floating page",
                     keyPage.hasPrev && keyPage.candidates.any { it.text == "keyboard" })
-                assertFloatingPage(session, floating, keyPage, capacity = pageSize)
+
+                // bh spells one complete Xiaohe syllable. Keep its exact
+                // characters ahead of spare abbreviation words, and defer the
+                // symbol group when those characters fill the five-slot page.
+                session.connection.runImmediately {
+                    val config = getImConfig(ime)["cfg"].apply {
+                        getOrCreate("PageSize").value = "5"
+                    }
+                    setImConfig(ime, config)
+                }
+                typeFirstPage("bh", compact = true, capacity = 5)
+                val bhPage = session.floatingPage(floating).candidates.toList()
+                assertEquals("bh should fill the configured five-slot first page", 5, bhPage.size)
+                val bhCandidates = session.connection.runImmediately {
+                    val total = getCandidateViewportSnapshot(1).total
+                    getCandidateViewportSnapshot(total).candidates.toList()
+                }
+                val exactSingles = bhCandidates.filter { candidate ->
+                    candidate.text.codePointCount(0, candidate.text.length) == 1 &&
+                        !candidate.isAbbreviation && !candidate.isFallback &&
+                        !candidate.isDeferredFallback && candidate.symbolSourceId < 0
+                }
+                assertTrue("bh should expose enough exact syllable characters: $bhCandidates",
+                    exactSingles.size >= 4)
+                assertTrue("bh should keep at least four exact characters on page one: $bhPage",
+                    bhPage.count { candidate -> exactSingles.any { it.nativeIndex == candidate.nativeIndex } } >= 4)
+                val bhSymbolIds = bhCandidates.filter { it.symbolSourceId >= 0 }
+                    .map { it.nativeIndex }.toSet()
+                assertTrue("bh fixture should include a symbol choice: $bhCandidates", bhSymbolIds.isNotEmpty())
+                assertTrue("A symbol must wait while exact syllable characters fill the page: $bhPage",
+                    bhPage.none { it.nativeIndex in bhSymbolIds })
+                assertTrue("One Chinese word should keep the Chinese quota: $bhPage",
+                    bhPage.count { it.text.codePoints().allMatch { point -> Character.UnicodeScript.of(point) == Character.UnicodeScript.HAN } &&
+                        it.text.codePointCount(0, it.text.length) > 1 } == 1)
+
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                for (compact in listOf(false, true)) {
+                    typeKeys("bh", compact)
+                    await("bh exact characters and deferred symbols in the measured row", diagnostics = {
+                        session.rowDiagnostics()
+                    }) {
+                        val visible = session.visibleHolders().map { it.candidate }
+                        visible.size >= 4 && visible.none { it.symbolSourceId >= 0 } &&
+                            visible.count { it.text.codePointCount(0, it.text.length) == 1 &&
+                                !it.isFallback && !it.isDeferredFallback } >= visible.size - 1
+                    }
+                    val snapshot = session.connection.runImmediately {
+                        val total = getCandidateViewportSnapshot(1).total
+                        getCandidateViewportSnapshot(total)
+                    }
+                    val symbol = snapshot.candidates.first { it.symbolSourceId >= 0 && it.isDeferredFallback }
+                    val expanded = session.expand()
+                    session.expectCommit(symbol.text, session.expandedHolder(expanded, symbol.text).itemView)
+                }
+                onMain { mode.setValue(FloatingCandidatesMode.Always) }
+                session.connection.runImmediately {
+                    val config = getImConfig(ime)["cfg"].apply {
+                        getOrCreate("PageSize").value = pageSize.toString()
+                    }
+                    setImConfig(ime, config)
+                }
 
                 // Xiaohe encodes cha as ia. Both layouts use the existing 茶/叉/差 fixture.
                 for (compact in listOf(false, true)) {
@@ -1222,30 +1279,35 @@ class CandidateExpansionUiTest {
     private fun assertFloatingPage(
         session: UiSession,
         floating: CandidatesView,
-        page: FcitxEvent.PagedCandidateEvent.Data,
         capacity: Int = 3,
         requireNativeIndices: Boolean = true,
-    ) = onMain {
-        assertTrue("Every actual floating page must have one to $capacity candidates",
-            page.candidates.size in 1..capacity)
-        val root = session.floatingUi(floating).root
-        assertEquals(page.candidates.size,
-            (0 until root.childCount).count { root.getChildAt(it).tag is LabeledCandidateItemUi })
-        page.candidates.forEachIndexed { position, candidate ->
-            val item = root.getChildAt(position) as ViewGroup
-            assertTrue("The floating candidate must be visible", item.isShown)
-            if (requireNativeIndices) {
-                assertTrue("The floating candidate must retain a real native ID", candidate.nativeIndex >= 0)
+    ): FcitxEvent.PagedCandidateEvent.Data {
+        lateinit var page: FcitxEvent.PagedCandidateEvent.Data
+        onMain {
+            // Capture the model and its bound views in one main-thread turn.
+            page = session.floatingPage(floating)
+            assertTrue("Every actual floating page must have one to $capacity candidates",
+                page.candidates.size in 1..capacity)
+            val root = session.floatingUi(floating).root
+            assertEquals(page.candidates.size,
+                (0 until root.childCount).count { root.getChildAt(it).tag is LabeledCandidateItemUi })
+            page.candidates.forEachIndexed { position, candidate ->
+                val item = root.getChildAt(position) as ViewGroup
+                assertTrue("The floating candidate must be visible", item.isShown)
+                if (requireNativeIndices) {
+                    assertTrue("The floating candidate must retain a real native ID", candidate.nativeIndex >= 0)
+                }
+                val candidateUi = item.tag as LabeledCandidateItemUi
+                val label = item.allViews.filterIsInstance<TextView>()
+                    .single { it !== candidateUi.pinyinText }
+                val topPinyin = candidate.topPinyinAnnotation
+                val body = if (topPinyin == null) candidate.textWithComment() else candidate.text
+                assertEquals(candidate.label + body, label.text.toString())
+                assertEquals(if (topPinyin == null) View.GONE else View.VISIBLE, candidateUi.pinyinText.visibility)
+                assertEquals(topPinyin.orEmpty(), candidateUi.pinyinText.text.toString())
             }
-            val candidateUi = item.tag as LabeledCandidateItemUi
-            val label = item.allViews.filterIsInstance<TextView>()
-                .single { it !== candidateUi.pinyinText }
-            val topPinyin = candidate.topPinyinAnnotation
-            val body = if (topPinyin == null) candidate.textWithComment() else candidate.text
-            assertEquals(candidate.label + body, label.text.toString())
-            assertEquals(if (topPinyin == null) View.GONE else View.VISIBLE, candidateUi.pinyinText.visibility)
-            assertEquals(topPinyin.orEmpty(), candidateUi.pinyinText.text.toString())
         }
+        return page
     }
 
     private fun assertChaGroups(

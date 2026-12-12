@@ -309,6 +309,7 @@ class HorizontalCandidateComponent :
     private var viewportProbeGeometry: ViewportGeometry? = null
     private var completedViewportSource: NativeCandidateSnapshot? = null
     private var completedViewportGeometry: ViewportGeometry? = null
+    private var quotaViewportGeometry: ViewportGeometry? = null
     private var completedViewportInputVersion = -1L
     private var viewportApplying = false
     private var viewportPolicyActive = false
@@ -832,6 +833,13 @@ class HorizontalCandidateComponent :
                 if (!snapshot.foldingEnabled) {
                     rememberCompletedProbe()
                     return@launch
+                }
+                if (quotaViewportGeometry != geometry) {
+                    quotaViewportGeometry = geometry
+                    fcitx.runOnReady {
+                        setCandidateViewportIfCurrent(snapshot.revision, 0, intArrayOf(), -2)
+                    }
+                    snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(limit) }
                 }
                 while (isActive && version == viewportProbeVersion) {
                     if (!ownsInitialViewport() || nativeCandidateSnapshot !== source ||

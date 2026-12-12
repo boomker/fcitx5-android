@@ -42,6 +42,7 @@ internal fun probeCandidateViewport(
             .count { it.symbolSourceId < 0 }
     }
     for (group in orderedGroups) {
+        if (group.any { it.isDeferredFallback }) continue
         val originalHead = group.first()
         val source = ordinary.indexOfFirst { it.nativeIndex == originalHead.symbolSourceId }
         if (source >= 0 && originalHead.symbolSourceId !in visibleSources) continue
