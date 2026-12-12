@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.isVisible
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CandidateAction
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.data.theme.Theme
@@ -28,10 +29,11 @@ import splitties.dimensions.dp
 internal fun preeditSyllableActions(
     panel: FcitxEvent.InputPanelEvent.Data,
     enabled: Boolean,
+    legacyTabFallback: Boolean = false,
 ): List<CandidateAction> {
     if (!enabled || panel.preedit.isEmpty()) return emptyList()
     // A supported but empty projection must not fall back to expanded-panel tabs.
-    val actions = panel.syllables ?: panel.tabs
+    val actions = panel.syllables ?: if (legacyTabFallback) panel.tabs else emptyArray()
     val result = mutableListOf<CandidateAction>()
     var separator: CandidateAction? = null
     for (action in actions) {
@@ -69,8 +71,13 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
         isVisible = false
     }
 
-    fun update(panel: FcitxEvent.InputPanelEvent.Data, enabled: Boolean, showItems: Boolean = true) {
-        val actions = preeditSyllableActions(panel, enabled)
+    fun update(
+        panel: FcitxEvent.InputPanelEvent.Data,
+        enabled: Boolean,
+        showItems: Boolean = true,
+        legacyTabFallback: Boolean = false,
+    ) {
+        val actions = preeditSyllableActions(panel, enabled, legacyTabFallback)
         val visible = showItems && actions.isNotEmpty()
         val sameItems = shownPanel === panel && shownActions == actions
         if (sameItems && isVisible == visible) return
@@ -90,8 +97,20 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
         }
         items.removeAllViews()
         // Keep hidden choices measurable so the row can adapt to width/font changes.
+        val hasPositionGroups = actions.any { it.isSeparator }
+        var lastGroup = false
         actions.forEach { action ->
-            items.addView(if (action.isSeparator) divider() else item(action, panel))
+            if (action.isSeparator) {
+                lastGroup = true
+                items.addView(divider())
+            } else {
+                val position = when {
+                    !hasPositionGroups -> null
+                    lastGroup -> R.string.preedit_syllable_last
+                    else -> R.string.preedit_syllable_first
+                }
+                items.addView(item(action, panel, position))
+            }
         }
         scrollTo(0, 0)
     }
@@ -106,7 +125,11 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
         }
     }
 
-    private fun item(action: CandidateAction, panel: FcitxEvent.InputPanelEvent.Data) =
+    private fun item(
+        action: CandidateAction,
+        panel: FcitxEvent.InputPanelEvent.Data,
+        positionDescription: Int?,
+    ) =
         object : AppCompatTextView(context) {
             override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(info)
@@ -130,7 +153,9 @@ internal class SyllableStrip(context: Context, private val theme: Theme) : Horiz
             isActivated = action.isChecked
             isSelected = action.isChecked
             isFocusable = true
-            contentDescription = action.text
+            contentDescription = positionDescription?.let {
+                context.getString(it, action.text)
+            } ?: action.text
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_pressed), ColorDrawable(theme.keyPressHighlightColor))
                 addState(intArrayOf(android.R.attr.state_activated), ColorDrawable(theme.genericActiveBackgroundColor))

@@ -65,6 +65,7 @@ internal class PreeditRowUi(
     private var expanded = false
     private var canExpand = false
     private var hasSyllables = false
+    private var legacyTabFallback = false
     private var currentPanel = FcitxEvent.InputPanelEvent.Data()
 
     val expandButton: ToolButton = ToolButton(ctx, R.drawable.ic_baseline_expand_less_24, theme).apply {
@@ -181,15 +182,20 @@ internal class PreeditRowUi(
         }
     }
 
-    fun update(panel: FcitxEvent.InputPanelEvent.Data, showSyllables: Boolean) {
+    fun update(
+        panel: FcitxEvent.InputPanelEvent.Data,
+        showSyllables: Boolean,
+        legacyTabFallback: Boolean = false,
+    ) {
         if (panel.preedit != currentPanel.preedit || panel.auxUp != currentPanel.auxUp ||
             panel.auxDown != currentPanel.auxDown) {
             followCursor = true
         }
         currentPanel = panel
+        this.legacyTabFallback = legacyTabFallback
         code.update(panel)
         hasSyllables = panel.preedit.isNotEmpty() &&
-            preeditSyllableActions(panel, showSyllables).isNotEmpty()
+            preeditSyllableActions(panel, showSyllables, legacyTabFallback).isNotEmpty()
         if (!hasSyllables) {
             canExpand = false
             expanded = false
@@ -207,7 +213,12 @@ internal class PreeditRowUi(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         // Updating the strip also invalidates any pending clicks when it is hidden.
-        syllables.update(currentPanel, hasSyllables, showItems = !canExpand || expanded)
+        syllables.update(
+            currentPanel,
+            hasSyllables,
+            showItems = !canExpand || expanded,
+            legacyTabFallback = legacyTabFallback,
+        )
         expandedSyllables.isVisible = expanded
         expandButton.isVisible = canExpand
         expandButton.setIcon(if (expanded) R.drawable.ic_baseline_expand_more_24

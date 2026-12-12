@@ -703,6 +703,8 @@
     <string name="grant_permission">Berechtigung erteilen</string>
     <string name="hide_candidates_list">Ausblenden</string>
     <string name="expand_syllables">Silben aufklappen</string>
+    <string name="preedit_syllable_first">Erste Silbe %1$s</string>
+    <string name="preedit_syllable_last">Letzte Silbe %1$s</string>
     <string name="hide_syllables">Silben einklappen</string>
     <string name="hide_keyboard">Tastatur ausblenden</string>
     <string name="return_to_toolbar">Zurück zur Werkzeugleiste</string>

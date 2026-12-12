@@ -58,7 +58,11 @@ class PreeditSyllableStripTest {
         val data = panel("fm", arrayOf(action(7, "fen"), action(11, "feng")))
         val picks = mutableListOf<Int>()
         row.syllables.onSelect = { action, _ -> picks += action.id }
-        row.update(data, supportsPreeditSyllables(entry("shuangpin-xiaohe")))
+        row.update(
+            data,
+            supportsPreeditSyllables(entry("shuangpin-xiaohe")),
+            legacyTabFallback = true,
+        )
         measureAndLayout(row)
         keyboardWidth = naturalInlineWidth(row)
         measureAndLayout(row)
@@ -95,9 +99,15 @@ class PreeditSyllableStripTest {
         val bi = action(11, "bi")
         val unrelated = arrayOf(action(-1, "单字"), action(-2, "笔画"),
             action(-9, "", separator = true), action(12, "W"), action(-13, "return"))
-        assertEquals(listOf(ni, bi), preeditSyllableActions(panel("code", arrayOf(ni, bi) + unrelated), true))
+        val legacyPanel = panel("code", arrayOf(ni, bi) + unrelated)
+        assertTrue(preeditSyllableActions(legacyPanel, true).isEmpty())
+        assertEquals(listOf(ni, bi), preeditSyllableActions(
+            legacyPanel, true, legacyTabFallback = true,
+        ))
         assertTrue(preeditSyllableActions(panel("code", arrayOf(ni, bi)), false).isEmpty())
-        assertEquals(listOf(ni), preeditSyllableActions(panel("code", arrayOf(ni)), true))
+        assertEquals(listOf(ni), preeditSyllableActions(
+            panel("code", arrayOf(ni)), true, legacyTabFallback = true,
+        ))
     }
 
     @Test
@@ -106,13 +116,13 @@ class PreeditSyllableStripTest {
         val picks = mutableListOf<Pair<CandidateAction, FcitxEvent.InputPanelEvent.Data>>()
         strip.onSelect = { action, panel -> picks += action to panel }
         val original = panel("ni hc", arrayOf(action(7, "ni"), action(11, "bi")))
-        strip.update(original, true)
+        strip.update(original, true, legacyTabFallback = true)
         assertTrue(labels(strip).single { it.text.toString() == "bi" }.performClick())
         assertEquals(11, picks.single().first.id)
         assertEquals(original, picks.single().second)
 
         val next = panel("bi hc", arrayOf(action(7, "hao"), action(11, "hua")))
-        strip.update(next, true)
+        strip.update(next, true, legacyTabFallback = true)
         val hua = labels(strip).single { it.text.toString() == "hua" }
         assertFalse(hua.isActivated)
         assertFalse(hua.isSelected)
@@ -128,7 +138,7 @@ class PreeditSyllableStripTest {
         assertTrue(hua.performClick())
         assertEquals(11, picks.last().first.id)
         assertEquals(next, picks.last().second)
-        strip.update(panel("bi hx", emptyArray()), true)
+        strip.update(panel("bi hx", emptyArray()), true, legacyTabFallback = true)
         assertEquals(View.GONE, strip.visibility)
     }
 
@@ -137,7 +147,7 @@ class PreeditSyllableStripTest {
         val strip = SyllableStrip(context, ThemePreset.MaterialLight)
         val picks = mutableListOf<Int>()
         strip.onSelect = { action, _ -> picks += action.id }
-        strip.update(panel("ni", arrayOf(action(7, "ni"))), true)
+        strip.update(panel("ni", arrayOf(action(7, "ni"))), true, legacyTabFallback = true)
         assertEquals(View.VISIBLE, strip.visibility)
         assertEquals(listOf("ni"), labels(strip).map { it.text.toString() })
         labels(strip).single().performClick()
@@ -155,6 +165,10 @@ class PreeditSyllableStripTest {
             arrayOf(first, action(-9, "", separator = true), last)), true)
         val choices = labels(strip)
         assertEquals(listOf("bi", "bi"), choices.map { it.text.toString() })
+        assertEquals(context.getString(R.string.preedit_syllable_first, "bi"),
+            choices.first().contentDescription)
+        assertEquals(context.getString(R.string.preedit_syllable_last, "bi"),
+            choices.last().contentDescription)
         val items = strip.getChildAt(0) as ViewGroup
         assertEquals(3, items.childCount)
         val divider = items.getChildAt(1)
@@ -177,12 +191,13 @@ class PreeditSyllableStripTest {
             invalid, separator, last, separator, invalid)
         val data = panel("ni hc ma", emptyArray(), projected)
         assertEquals(listOf(first, separator, last), preeditSyllableActions(data, true))
-        assertEquals(listOf(first, last), preeditSyllableActions(data.copy(
-            tabs = projected, syllables = null), true))
+        assertEquals(listOf(first, last), preeditSyllableActions(
+            data.copy(tabs = projected, syllables = null), true, legacyTabFallback = true,
+        ))
         for (choices in listOf(arrayOf(separator, invalid, separator),
             arrayOf(separator, first, separator, invalid), arrayOf(invalid, separator, last, separator))) {
             val strip = SyllableStrip(context, ThemePreset.MaterialLight)
-            strip.update(data.copy(syllables = choices), true)
+            strip.update(data.copy(syllables = choices), true, legacyTabFallback = true)
             val items = strip.getChildAt(0) as ViewGroup
             assertEquals(labels(strip).size, items.childCount)
         }
@@ -198,7 +213,7 @@ class PreeditSyllableStripTest {
             val projected = arrayOf(action(7, "bi"), action(-9, "", separator = true),
                 action(0x10000, "bi"))
             val data = panel("ni hc ma", emptyArray(), projected)
-            row.update(data, true)
+            row.update(data, true, legacyTabFallback = true)
             measureAndLayout(row)
             keyboardWidth = naturalInlineWidth(row)
             measureAndLayout(row)
@@ -234,7 +249,7 @@ class PreeditSyllableStripTest {
             tail.performClick()
             assertEquals(listOf(7, 0x10000, 0x10000), picks)
 
-            row.update(data.copy(syllables = emptyArray()), true)
+            row.update(data.copy(syllables = emptyArray()), true, legacyTabFallback = true)
             measureAndLayout(row)
             head.performClick()
             tail.performClick()
@@ -250,9 +265,9 @@ class PreeditSyllableStripTest {
         val picks = mutableListOf<Int>()
         strip.onSelect = { action, _ -> picks += action.id }
         val tabs = arrayOf(action(7, "bi"))
-        strip.update(panel("ni", tabs, tabs), true)
+        strip.update(panel("ni", tabs, tabs), true, legacyTabFallback = true)
         val oldChoice = labels(strip).single()
-        strip.update(panel("ni", tabs, emptyArray()), true)
+        strip.update(panel("ni", tabs, emptyArray()), true, legacyTabFallback = true)
         assertEquals(View.GONE, strip.visibility)
         assertTrue(labels(strip).isEmpty())
         oldChoice.performClick()
@@ -264,14 +279,14 @@ class PreeditSyllableStripTest {
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { context.dp(240) })
         val choices = Array(20) { action(it, "bi") }
-        row.update(panel("ni hc", choices, choices), true)
+        row.update(panel("ni hc", choices, choices), true, legacyTabFallback = true)
         measureAndLayout(row)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         row.expandButton.performClick()
         measureAndLayout(row)
         assertEquals(View.VISIBLE, row.expandedSyllables.visibility)
 
-        row.update(panel("ni hc", choices, emptyArray()), true)
+        row.update(panel("ni hc", choices, emptyArray()), true, legacyTabFallback = true)
         measureAndLayout(row)
         assertEquals(View.GONE, row.syllables.visibility)
         assertEquals(View.GONE, row.expandButton.visibility)
@@ -297,7 +312,11 @@ class PreeditSyllableStripTest {
     @Test
     fun legacyCheckableActionsKeepTheirAccessibilityState() = onMain {
         val strip = SyllableStrip(context, ThemePreset.MaterialLight)
-        strip.update(panel("bi hc", arrayOf(action(11, "bi", checkable = true, checked = true))), true)
+        strip.update(
+            panel("bi hc", arrayOf(action(11, "bi", checkable = true, checked = true))),
+            true,
+            legacyTabFallback = true,
+        )
         val bi = labels(strip).single()
         assertTrue(bi.isActivated)
         assertTrue(bi.isSelected)
@@ -317,13 +336,25 @@ class PreeditSyllableStripTest {
         val strip = SyllableStrip(context, ThemePreset.MaterialLight)
         val ids = mutableListOf<Int>()
         strip.onSelect = { action, _ -> ids += action.id }
-        strip.update(panel("ni", arrayOf(action(7, "ni"), action(11, "bi"))), true)
+        strip.update(
+            panel("ni", arrayOf(action(7, "ni"), action(11, "bi"))),
+            true,
+            legacyTabFallback = true,
+        )
         val oldBi = labels(strip).single { it.text.toString() == "bi" }
-        strip.update(panel("hc", arrayOf(action(7, "hao"), action(11, "hua"))), true)
+        strip.update(
+            panel("hc", arrayOf(action(7, "hao"), action(11, "hua"))),
+            true,
+            legacyTabFallback = true,
+        )
         oldBi.performClick()
         assertTrue(ids.isEmpty())
         val hua = labels(strip).single { it.text.toString() == "hua" }
-        strip.update(panel("", arrayOf(action(7, "hao"), action(11, "hua"))), true)
+        strip.update(
+            panel("", arrayOf(action(7, "hao"), action(11, "hua"))),
+            true,
+            legacyTabFallback = true,
+        )
         hua.performClick()
         assertEquals(View.GONE, strip.visibility)
         assertTrue(ids.isEmpty())
@@ -338,9 +369,9 @@ class PreeditSyllableStripTest {
         val next = panel("ni ni", arrayOf(action(7, "ni"), action(11, "bi")))
         assertEquals(first, next)
         assertNotSame(first, next)
-        strip.update(first, true)
+        strip.update(first, true, legacyTabFallback = true)
         val oldBi = labels(strip).single { it.text.toString() == "bi" }
-        strip.update(next, true)
+        strip.update(next, true, legacyTabFallback = true)
         oldBi.performClick()
         assertTrue("The previous pair dispatched after an identical new panel", picks.isEmpty())
         labels(strip).single { it.text.toString() == "bi" }.performClick()
@@ -390,7 +421,8 @@ class PreeditSyllableStripTest {
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
         val code = "j'j'k'k"
-        row.update(panel(code, arrayOf(action(7, "ji"), action(11, "ju"))), true)
+        row.update(panel(code, arrayOf(action(7, "ji"), action(11, "ju"))), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         keyboardWidth = naturalInlineWidth(row) + context.dp(8)
         measureAndLayout(row)
@@ -407,7 +439,8 @@ class PreeditSyllableStripTest {
         val keyboardWidth = context.dp(240)
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
-        row.update(panel("ni", Array(20) { action(it, "bi") }), true)
+        row.update(panel("ni", Array(20) { action(it, "bi") }), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         assertTrue(naturalInlineWidth(row) > keyboardWidth)
         assertEquals(View.GONE, row.syllables.visibility)
@@ -422,7 +455,8 @@ class PreeditSyllableStripTest {
         var keyboardWidth = context.dp(1000)
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
-        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true)
+        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         val requiredWidth = naturalInlineWidth(row)
         keyboardWidth = requiredWidth
@@ -445,7 +479,7 @@ class PreeditSyllableStripTest {
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
         val choice = "zhuang".repeat(40)
-        row.update(panel("ni", arrayOf(action(7, choice))), true)
+        row.update(panel("ni", arrayOf(action(7, choice))), true, legacyTabFallback = true)
         measureAndLayout(row)
         assertTrue(row.syllables.getChildAt(0).measuredWidth > keyboardWidth)
         assertEquals(View.GONE, row.syllables.visibility)
@@ -464,7 +498,8 @@ class PreeditSyllableStripTest {
             val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
                 availableWidth = { keyboardWidth })
             val code = "j'j'k'k"
-            row.update(panel(code, arrayOf(action(7, "zhuang"))), true)
+            row.update(panel(code, arrayOf(action(7, "zhuang"))), true,
+                legacyTabFallback = true)
             measureAndLayout(row)
             keyboardWidth = naturalInlineWidth(row)
             measureAndLayout(row)
@@ -486,7 +521,8 @@ class PreeditSyllableStripTest {
         var keyboardWidth = context.dp(1000)
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { keyboardWidth })
-        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true)
+        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         val requiredWidth = naturalInlineWidth(row)
         assertEquals(View.VISIBLE, row.syllables.visibility)
@@ -520,7 +556,8 @@ class PreeditSyllableStripTest {
         val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
             availableWidth = { context.dp(240) })
         val code = "ni hc ".repeat(40).trimEnd()
-        row.update(panel(code, arrayOf(action(7, "ni"), action(11, "bi"))), true)
+        row.update(panel(code, arrayOf(action(7, "ni"), action(11, "bi"))), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         val collapsedHeight = row.root.height
 
@@ -559,12 +596,12 @@ class PreeditSyllableStripTest {
                 availableWidth = { context.dp(240) })
             val picks = mutableListOf<Int>()
             row.syllables.onSelect = { action, _ -> picks += action.id }
-            row.update(longPanel, true)
+            row.update(longPanel, true, legacyTabFallback = true)
             measureAndLayout(row)
             row.expandButton.performClick()
             measureAndLayout(row)
             val oldBi = labels(row.syllables).single { it.text.toString() == "bi" }
-            row.update(resetPanel, enabled)
+            row.update(resetPanel, enabled, legacyTabFallback = enabled)
             measureAndLayout(row)
             assertEquals(View.GONE, row.expandedSyllables.visibility)
             assertEquals(View.GONE, row.expandButton.visibility)
@@ -577,7 +614,7 @@ class PreeditSyllableStripTest {
             assertTrue("A hidden choice dispatched its old ID", picks.isEmpty())
             assertEquals(View.GONE, row.expandedSyllables.visibility)
 
-            row.update(longPanel, true)
+            row.update(longPanel, true, legacyTabFallback = true)
             measureAndLayout(row)
             assertEquals(View.VISIBLE, row.expandButton.visibility)
             assertEquals(View.GONE, row.expandedSyllables.visibility)
@@ -592,7 +629,7 @@ class PreeditSyllableStripTest {
         val picks = mutableListOf<Pair<CandidateAction, FcitxEvent.InputPanelEvent.Data>>()
         row.syllables.onSelect = { action, panel -> picks += action to panel }
         val first = panel("ni hc ".repeat(40).trimEnd(), arrayOf(action(7, "ni"), action(11, "bi")))
-        row.update(first, true)
+        row.update(first, true, legacyTabFallback = true)
         measureAndLayout(row)
         row.expandButton.performClick()
         measureAndLayout(row)
@@ -602,7 +639,7 @@ class PreeditSyllableStripTest {
         assertSame(first, picks.single().second)
 
         val next = panel("bi hc ".repeat(40).trimEnd(), arrayOf(action(7, "hao"), action(11, "hua")))
-        row.update(next, true)
+        row.update(next, true, legacyTabFallback = true)
         measureAndLayout(row)
         assertEquals(View.VISIBLE, row.expandedSyllables.visibility)
         assertSame(row.expandedSyllables, row.syllables.parent)
@@ -627,7 +664,7 @@ class PreeditSyllableStripTest {
         val code = "ni hc ".repeat(40).trimEnd()
         val data = panel(code, arrayOf(action(7, "ni"), action(11, "bi"), action(12, "nuo"),
             action(13, "bo"), action(14, "bu"), action(15, "bing")))
-        row.update(data, true)
+        row.update(data, true, legacyTabFallback = true)
         measureAndLayout(row)
         assertTrue(row.root.width <= keyboardWidth)
         assertEquals(View.GONE, row.syllables.visibility)
@@ -662,7 +699,7 @@ class PreeditSyllableStripTest {
             availableWidth = { keyboardWidth })
         row.root.layoutDirection = View.LAYOUT_DIRECTION_RTL
         val choices = arrayOf(action(7, "ni"), action(11, "bi"))
-        row.update(panel("j'j'k'k", choices), true)
+        row.update(panel("j'j'k'k", choices), true, legacyTabFallback = true)
         measureAndLayout(row)
         keyboardWidth = naturalInlineWidth(row) + 1
         measureAndLayout(row)
@@ -670,7 +707,8 @@ class PreeditSyllableStripTest {
         assertTrue(row.syllables.right <= row.codeRow.width)
         assertTrue(row.root.width <= keyboardWidth)
 
-        row.update(panel("ni hc ".repeat(40).trimEnd(), choices), true)
+        row.update(panel("ni hc ".repeat(40).trimEnd(), choices), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         assertEquals(0, row.expandButton.left)
         assertTrue(row.expandButton.right <= row.codeRow.width)
@@ -692,7 +730,7 @@ class PreeditSyllableStripTest {
             val code = if (overflow) "ni hc ".repeat(40).trimEnd() else "j'j'k'k"
             val choices = if (overflow) Array(20) { action(it, "bi") }
                 else arrayOf(action(7, "ji"), action(11, "ju"))
-            row.update(panel(code, choices), true)
+            row.update(panel(code, choices), true, legacyTabFallback = true)
             measureAndLayout(row)
             keyboardWidth = if (overflow) context.dp(240) else naturalInlineWidth(row) + context.dp(8)
             measureAndLayout(row)
@@ -739,7 +777,8 @@ class PreeditSyllableStripTest {
             availableWidth = { keyboardWidth })
         row.root.setPadding(7, 0, 11, 0)
         row.codeRow.setPadding(13, 0, 17, 0)
-        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true)
+        row.update(panel("j'j'k'k", arrayOf(action(7, "ji"), action(11, "ju"))), true,
+            legacyTabFallback = true)
         measureAndLayout(row)
         val requiredWidth = naturalInlineWidth(row) + row.root.paddingLeft + row.root.paddingRight +
             row.codeRow.paddingLeft + row.codeRow.paddingRight

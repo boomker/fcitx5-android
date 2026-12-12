@@ -835,6 +835,8 @@
     <string name="expand_candidates_list">Expand candidates list</string>
     <string name="hide_candidates_list">Hide candidates list</string>
     <string name="expand_syllables">Expand syllables</string>
+    <string name="preedit_syllable_first">First syllable %1$s</string>
+    <string name="preedit_syllable_last">Last syllable %1$s</string>
     <string name="hide_syllables">Hide syllables</string>
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="private_mode">Private mode (tap to open status area)</string>

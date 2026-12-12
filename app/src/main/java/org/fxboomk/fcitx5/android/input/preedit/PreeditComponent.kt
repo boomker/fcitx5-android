@@ -27,6 +27,10 @@ internal fun supportsPreeditSyllables(entry: InputMethodEntry?): Boolean =
     entry?.addon == "pinyin" &&
         (entry.uniqueName == "pinyin" || ShuangpinKeyboardLayouts.supports(entry.uniqueName))
 
+private fun supportsLegacySyllableTabFallback(entry: InputMethodEntry?): Boolean =
+    entry?.addon == "pinyin" && entry.uniqueName != "pinyin" &&
+        ShuangpinKeyboardLayouts.supports(entry.uniqueName)
+
 class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBroadcastReceiver,
     ManagedHandler by managedHandler() {
 
@@ -56,7 +60,11 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
                     val actualIme = currentIme()
                     if (actualIme.uniqueName == expectedIme &&
                         supportsPreeditSyllables(actualIme) && inputPanelCached === panel &&
-                        preeditSyllableActions(inputPanelCached, true).any { it == action }
+                        preeditSyllableActions(
+                            inputPanelCached,
+                            true,
+                            supportsLegacySyllableTabFallback(actualIme),
+                        ).any { it == action }
                     ) {
                         triggerCandidateListTabAction(action.id)
                     }
@@ -87,7 +95,11 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
 
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
         currentPanel = data
-        ui.update(data, supportsPreeditSyllables(currentIme))
+        ui.update(
+            data,
+            supportsPreeditSyllables(currentIme),
+            supportsLegacySyllableTabFallback(currentIme),
+        )
         // Only show if shouldDisplay is true
         ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
     }
@@ -98,7 +110,11 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
             currentPanel = FcitxEvent.InputPanelEvent.Data()
         }
         currentIme = ime
-        ui.update(currentPanel, supportsPreeditSyllables(ime))
+        ui.update(
+            currentPanel,
+            supportsPreeditSyllables(ime),
+            supportsLegacySyllableTabFallback(ime),
+        )
         ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
     }
 }
