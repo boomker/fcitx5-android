@@ -194,6 +194,22 @@ int main() {
       frontend.triggerCandidateListTabAction(action->id);
     };
     typeNiHao();
+    // Composing pinyin lives in the application editor, so the keyboard's
+    // panel and its syllable strip are hidden. No projection is needed.
+    FCITX_ASSERT(!ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().empty());
+    FCITX_ASSERT(projected().empty());
+    frontend.resetInputContext();
+
+    // Projection tests need composing text in the keyboard panel. Disabling
+    // client preedit keeps that panel visible, as on Android.
+    config.setValueByPath("PreeditMode", "Do not show");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+    frontend.resetInputContext();
+    typeNiHao();
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(!ic->inputPanel().preedit().empty());
     const auto initialProjection = projected();
     FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
                              [](const auto &action) { return action.text == "bi"; }));
@@ -203,6 +219,37 @@ int main() {
                              [](const auto &action) { return action.text == "ni"; }));
     FCITX_ASSERT(std::any_of(initialProjection.begin(), initialProjection.end(),
                              [](const auto &action) { return action.text == "hao"; }));
+
+    // Hiding the panel must clear the existing projection IDs, even when the
+    // candidate list survives. An old click cannot confirm a hidden syllable.
+    const auto projectedBi = std::find_if(
+        initialProjection.begin(), initialProjection.end(),
+        [](const auto &action) { return action.text == "bi"; });
+    FCITX_ASSERT(projectedBi != initialProjection.end());
+    const auto projectionList = ic->inputPanel().candidateList();
+    const auto visiblePanelPreedit = ic->inputPanel().preedit();
+    // Change only panel visibility so this exercises invalidation on the same
+    // live list without a configuration reload resetting the decoder.
+    ic->inputPanel().setPreedit({});
+    FCITX_ASSERT(ic->inputPanel().candidateList() == projectionList);
+    FCITX_ASSERT(ic->inputPanel().preedit().empty());
+    FCITX_ASSERT(projected().empty());
+    const auto hiddenPreedit = ic->inputPanel().clientPreedit().toString();
+    frontend.triggerCandidateListTabAction(projectedBi->id);
+    FCITX_ASSERT(ic->inputPanel().candidateList() == projectionList);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == hiddenPreedit);
+    FCITX_ASSERT(ic->inputPanel().preedit().empty());
+    FCITX_ASSERT(projected().empty());
+    FCITX_ASSERT(commits == std::vector<std::string>{"你好"});
+
+    ic->inputPanel().setPreedit(visiblePanelPreedit);
+    FCITX_ASSERT(ic->inputPanel().candidateList() == projectionList);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(!ic->inputPanel().preedit().empty());
+    const auto restoredProjection = projected();
+    FCITX_ASSERT(restoredProjection.size() == initialProjection.size());
+    FCITX_ASSERT(std::any_of(restoredProjection.begin(), restoredProjection.end(),
+                             [](const auto &action) { return action.text == "bi"; }));
     confirm("bi");
     auto second = syllables();
     FCITX_ASSERT(std::none_of(second.begin(), second.end(), [](const auto &a) {
@@ -210,12 +257,12 @@ int main() {
     }));
     confirm("hua");
     FCITX_ASSERT(syllables().empty());
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bi hx")
-        << ic->inputPanel().clientPreedit().toString();
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx")
+        << ic->inputPanel().preedit().toString();
     FCITX_ASSERT(commits == std::vector<std::string>{"你好"});
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
     FCITX_ASSERT(!syllables().empty());
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString().starts_with("bi "));
+    FCITX_ASSERT(ic->inputPanel().preedit().toString().starts_with("bi "));
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
     auto first = syllables();
     FCITX_ASSERT(std::any_of(first.begin(), first.end(), [](const auto &a) {
@@ -233,8 +280,8 @@ int main() {
         });
     FCITX_ASSERT(tailAction != tailFirst.end());
     frontend.triggerCandidateListTabAction(tailAction->id);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString().ends_with(" hx"))
-        << ic->inputPanel().clientPreedit().toString();
+    FCITX_ASSERT(ic->inputPanel().preedit().toString().ends_with(" hx"))
+        << ic->inputPanel().preedit().toString();
     const auto afterTail = projected();
     FCITX_ASSERT(!afterTail.empty());
     FCITX_ASSERT(std::none_of(afterTail.begin(), afterTail.end(),
@@ -245,14 +292,14 @@ int main() {
     FCITX_ASSERT(std::any_of(pendingHead.begin(), pendingHead.end(),
                              [](const auto &action) { return action.text() == "ni"; }));
     confirm("bi");
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bi hx");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx");
     FCITX_ASSERT(projected().empty());
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString().ends_with(" hx"))
-        << ic->inputPanel().clientPreedit().toString();
+    FCITX_ASSERT(ic->inputPanel().preedit().toString().ends_with(" hx"))
+        << ic->inputPanel().preedit().toString();
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "ni hc")
-        << ic->inputPanel().clientPreedit().toString();
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "ni hc")
+        << ic->inputPanel().preedit().toString();
     FCITX_ASSERT(commits == std::vector<std::string>{"你好"});
     frontend.resetInputContext();
 
@@ -262,7 +309,7 @@ int main() {
         *instance.inputMethodEntry(ic), config);
     frontend.resetInputContext();
     typeNiHao();
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "ni hao");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "ni hao");
     const auto fullPinyinProjection = projected();
     FCITX_ASSERT(std::any_of(fullPinyinProjection.begin(),
                              fullPinyinProjection.end(), [](const auto &action) {
@@ -315,7 +362,7 @@ int main() {
     confirm("bi");
     confirm("ni");
     FCITX_ASSERT(syllables().empty());
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bi ni");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi ni");
     frontend.resetInputContext();
     // An invalid two-key pair still offers the parser's first single key.
     sendCompact(static_cast<KeySym>(0x0200e001)); // WE
@@ -334,7 +381,7 @@ int main() {
     // available in the strip until explicitly confirmed.
     exactLetter('b');
     exactLetter('d');
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "bd");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bd");
     const auto bdProjection = projected();
     FCITX_ASSERT(std::any_of(bdProjection.begin(), bdProjection.end(),
                              [](const auto &action) { return action.text == "bai"; }));
@@ -347,6 +394,11 @@ int main() {
     const auto restoredBdProjection = projected();
     FCITX_ASSERT(std::any_of(restoredBdProjection.begin(), restoredBdProjection.end(),
                              [](const auto &action) { return action.text == "bai"; }));
+    frontend.resetInputContext();
+    // The remaining protocol checks exercise composing text in the editor.
+    config.setValueByPath("PreeditMode", "Composing pinyin");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
     frontend.resetInputContext();
     const auto hasCandidate = [&frontend](const std::string &text) {
       const auto all = frontend.getCandidates(0, 256);
