@@ -21,7 +21,7 @@ import org.fxboomk.fcitx5.android.input.bar.ui.ToolButton
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 
-/** Share a row only when the complete code and all syllable choices fit together. */
+/** Share a row when possible, previewing tail choices before expanding the full strip. */
 internal class PreeditRowUi(
     override val ctx: Context,
     theme: Theme,
@@ -65,6 +65,7 @@ internal class PreeditRowUi(
     private var expanded = false
     private var canExpand = false
     private var hasSyllables = false
+    private var collapsedPreviewWidth = 0
     private var legacyTabFallback = false
     private var currentPanel = FcitxEvent.InputPanelEvent.Data()
 
@@ -99,13 +100,13 @@ internal class PreeditRowUi(
             val widthLimit = MeasureSpec.getSize(widthMeasureSpec)
             val contentWidth = (widthLimit - paddingLeft - paddingRight).coerceAtLeast(0)
             val heightSpec = getChildMeasureSpec(heightMeasureSpec, paddingTop + paddingBottom, LayoutParams.WRAP_CONTENT)
+            val buttonWidth = if (expandButton.isVisible) minOf(ctx.dp(32), contentWidth) else 0
             val inlineSyllables = syllables.parent === this && syllables.isVisible
             val stripWidth = if (inlineSyllables) {
-                syllables.measure(MeasureSpec.makeMeasureSpec(contentWidth, MeasureSpec.AT_MOST), heightSpec)
+                syllables.measure(MeasureSpec.makeMeasureSpec(contentWidth - buttonWidth, MeasureSpec.AT_MOST), heightSpec)
                 syllables.measuredWidth
             } else 0
-            val buttonWidth = if (expandButton.isVisible) minOf(ctx.dp(32), contentWidth) else 0
-            codeScroll.measure(MeasureSpec.makeMeasureSpec(contentWidth - stripWidth - buttonWidth, MeasureSpec.AT_MOST), heightSpec)
+            codeScroll.measure(MeasureSpec.makeMeasureSpec((contentWidth - stripWidth - buttonWidth).coerceAtLeast(0), MeasureSpec.AT_MOST), heightSpec)
             val contentHeight = maxOf(codeScroll.measuredHeight,
                 if (inlineSyllables) syllables.measuredHeight else 0,
                 if (expandButton.isVisible) ctx.dp(32) else 0)
@@ -121,19 +122,22 @@ internal class PreeditRowUi(
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             val contentHeight = height - paddingTop - paddingBottom
             val codeY = paddingTop + (contentHeight - codeScroll.measuredHeight) / 2
-            val trailing = if (expandButton.isVisible) expandButton else syllables
-            val showTrailing = trailing.parent === this && trailing.isVisible
-            val trailingY = paddingTop + (contentHeight - trailing.measuredHeight) / 2
-            if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+            var trailingEdge: Int
+            if (rtl) {
                 val codeRight = width - paddingRight
                 codeScroll.layout(codeRight - codeScroll.measuredWidth, codeY, codeRight, codeY + codeScroll.measuredHeight)
-                if (showTrailing) trailing.layout(paddingLeft, trailingY, paddingLeft + trailing.measuredWidth, trailingY + trailing.measuredHeight)
+                trailingEdge = codeScroll.left
             } else {
                 codeScroll.layout(paddingLeft, codeY, paddingLeft + codeScroll.measuredWidth, codeY + codeScroll.measuredHeight)
-                if (showTrailing) {
-                    val start = paddingLeft + codeScroll.measuredWidth
-                    trailing.layout(start, trailingY, start + trailing.measuredWidth, trailingY + trailing.measuredHeight)
-                }
+                trailingEdge = codeScroll.right
+            }
+            for (trailing in listOf(syllables, expandButton)) {
+                if (trailing.parent !== this || !trailing.isVisible) continue
+                val trailingY = paddingTop + (contentHeight - trailing.measuredHeight) / 2
+                val start = if (rtl) trailingEdge - trailing.measuredWidth else trailingEdge
+                trailing.layout(start, trailingY, start + trailing.measuredWidth, trailingY + trailing.measuredHeight)
+                trailingEdge = if (rtl) start else trailing.right
             }
         }
     }
@@ -165,18 +169,19 @@ internal class PreeditRowUi(
                 // This includes font metrics, preedit spans, padding and every choice.
                 val naturalSize = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 codeScroll.measure(naturalSize, naturalSize)
-                syllables.measure(naturalSize, naturalSize)
+                val syllableWidth = syllables.measureNaturalWidth()
+                collapsedPreviewWidth = (contentWidth - codeScroll.measuredWidth - ctx.dp(32)).coerceAtLeast(0)
                 // The probe changes child measurements even if the parent's specs
                 // stay unchanged. Always restore constrained viewport measurements.
                 codeRow.forceLayout()
                 expandedSyllables.forceLayout()
-                codeScroll.measuredWidth + syllables.measuredWidth > contentWidth
+                codeScroll.measuredWidth + syllableWidth > contentWidth
             } else false
             if (canExpand != needsExpand) {
                 canExpand = needsExpand
                 if (!canExpand) expanded = false
-                updateSyllablePresentation()
             }
+            updateSyllablePresentation()
             // Constrain both surfaces to the actual (possibly floating) keyboard width.
             super.onMeasure(MeasureSpec.makeMeasureSpec(widthLimit, MeasureSpec.AT_MOST), heightMeasureSpec)
         }
@@ -216,9 +221,9 @@ internal class PreeditRowUi(
         syllables.update(
             currentPanel,
             hasSyllables,
-            showItems = !canExpand || expanded,
             legacyTabFallback = legacyTabFallback,
         )
+        syllables.setPreviewWidth(if (canExpand && !expanded) collapsedPreviewWidth else null)
         expandedSyllables.isVisible = expanded
         expandButton.isVisible = canExpand
         expandButton.setIcon(if (expanded) R.drawable.ic_baseline_expand_more_24

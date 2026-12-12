@@ -390,6 +390,7 @@
     <string name="expand_candidates_list">Развернуть список кандидатов</string>
     <string name="hide_candidates_list">Скрыть список кандидатов</string>
     <string name="expand_syllables">Развернуть слоги</string>
+    <string name="show_preedit_syllable_strip">Показывать варианты слогов в строке ввода</string>
     <string name="preedit_syllable_first">Начальный слог %1$s</string>
     <string name="preedit_syllable_last">Последний слог %1$s</string>
     <string name="hide_syllables">Свернуть слоги</string>

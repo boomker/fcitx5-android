@@ -2990,6 +2990,9 @@ class InputView(
         if (key == physicalKeyboardHorizontalCandidateBar.key) {
             service.inputDeviceManager.onPhysicalKeyboardHorizontalCandidateBarChanged()
         }
+        if (key == keyboardPrefs.showPreeditSyllableStrip.key) {
+            preedit.refreshSyllableStrip()
+        }
     }
 
     // toolbar_height moved to ThemePrefs (theme appearance page)

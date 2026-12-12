@@ -20,10 +20,12 @@ import org.fxboomk.fcitx5.android.core.CandidateAction
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.FormattedText
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
+import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.ThemePreset
 import org.fxboomk.fcitx5.android.input.candidates.expanded.CandidateTabActionsAdapter
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayout
 import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayouts
+import org.fxboomk.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsSupport
 import org.junit.Assert.*
 import org.junit.Test
 import splitties.dimensions.dp
@@ -74,7 +76,8 @@ class PreeditSyllableStripTest {
 
         keyboardWidth--
         measureAndLayout(row)
-        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.VISIBLE, row.syllables.visibility)
+        assertEquals(1, visibleLabels(row.syllables).size)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         row.expandButton.performClick()
         measureAndLayout(row)
@@ -237,7 +240,10 @@ class PreeditSyllableStripTest {
             keyboardWidth--
             measureAndLayout(row)
             assertEquals(View.VISIBLE, row.expandButton.visibility)
-            assertEquals(View.GONE, row.syllables.visibility)
+            assertEquals(View.VISIBLE, row.syllables.visibility)
+            assertEquals(View.GONE, head.visibility)
+            assertEquals(View.GONE, divider.visibility)
+            assertEquals(View.VISIBLE, tail.visibility)
             row.expandButton.performClick()
             measureAndLayout(row)
             assertSame(row.expandedSyllables, row.syllables.parent)
@@ -443,7 +449,8 @@ class PreeditSyllableStripTest {
             legacyTabFallback = true)
         measureAndLayout(row)
         assertTrue(naturalInlineWidth(row) > keyboardWidth)
-        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.VISIBLE, row.syllables.visibility)
+        assertTrue(visibleLabels(row.syllables).size in 1 until 20)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         assertEquals(context.getString(R.string.expand_syllables), row.expandButton.contentDescription)
         assertEquals(View.GONE, row.expandedSyllables.visibility)
@@ -468,7 +475,8 @@ class PreeditSyllableStripTest {
         keyboardWidth = requiredWidth - 1
         row.root.requestLayout()
         measureAndLayout(row)
-        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.VISIBLE, row.syllables.visibility)
+        assertEquals(1, visibleLabels(row.syllables).size)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         assertTrue(row.root.width <= keyboardWidth)
     }
@@ -481,7 +489,7 @@ class PreeditSyllableStripTest {
         val choice = "zhuang".repeat(40)
         row.update(panel("ni", arrayOf(action(7, choice))), true, legacyTabFallback = true)
         measureAndLayout(row)
-        assertTrue(row.syllables.getChildAt(0).measuredWidth > keyboardWidth)
+        assertTrue(row.syllables.measureNaturalWidth() > keyboardWidth)
         assertEquals(View.GONE, row.syllables.visibility)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         row.expandButton.performClick()
@@ -548,7 +556,8 @@ class PreeditSyllableStripTest {
         measureAndLayout(row)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         assertEquals(View.GONE, row.expandedSyllables.visibility)
-        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.VISIBLE, row.syllables.visibility)
+        assertEquals(1, visibleLabels(row.syllables).size)
     }
 
     @Test
@@ -793,9 +802,146 @@ class PreeditSyllableStripTest {
 
         keyboardWidth = requiredWidth - 1
         measureAndLayout(row)
-        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.VISIBLE, row.syllables.visibility)
+        assertEquals(1, visibleLabels(row.syllables).size)
         assertEquals(View.VISIBLE, row.expandButton.visibility)
         assertTrue(row.root.width <= keyboardWidth)
+    }
+
+    @Test
+    fun syllableStripPreferenceDefaultsOffAndDisablingRejectsVisibleChoices() = onMain {
+        val preference = AppPrefs.getInstance().keyboard.showPreeditSyllableStrip
+        assertFalse(preference.defaultValue)
+        assertTrue(preference.key in KeyboardSettingsSupport.basicBehaviorKeys)
+        val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
+            availableWidth = { context.dp(240) })
+        val data = panel("ni", emptyArray(), Array(20) { action(it, "bi") })
+        val picks = mutableListOf<Int>()
+        row.syllables.onSelect = { action, _ -> picks += action.id }
+        row.update(data, preference.defaultValue)
+        measureAndLayout(row)
+        assertTrue(row.visible)
+        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.GONE, row.expandButton.visibility)
+
+        row.update(data, true)
+        measureAndLayout(row)
+        val choice = visibleLabels(row.syllables).first()
+        choice.performClick()
+        assertEquals(1, picks.size)
+        row.expandButton.performClick()
+        measureAndLayout(row)
+        row.update(data, false)
+        measureAndLayout(row)
+        assertEquals(View.GONE, row.syllables.visibility)
+        assertEquals(View.GONE, row.expandButton.visibility)
+        assertEquals(View.GONE, row.expandedSyllables.visibility)
+        choice.performClick()
+        assertEquals(1, picks.size)
+    }
+
+    @Test
+    fun overflowPreviewsTailChoicesThenHeadChoicesAndExpandsAllInBothDirections() = onMain {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            var keyboardWidth = context.dp(1000)
+            val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
+                availableWidth = { keyboardWidth })
+            row.root.layoutDirection = direction
+            val data = panel("ni hc ma", emptyArray(), arrayOf(
+                action(7, "bi"), action(11, "bu"), action(-9, "", separator = true),
+                action(0x10000, "bi"), action(0x10001, "hua")))
+            val picks = mutableListOf<Int>()
+            row.syllables.onSelect = { action, _ -> picks += action.id }
+            row.update(data, true)
+            measureAndLayout(row)
+            val items = row.syllables.getChildAt(0) as ViewGroup
+            val head = items.getChildAt(0)
+            val divider = items.getChildAt(2)
+            val dividerParams = divider.layoutParams as ViewGroup.MarginLayoutParams
+            val firstTail = items.getChildAt(3)
+            val secondTail = items.getChildAt(4)
+            val codeWidth = codeViewport(row).width
+            val firstTailWidth = firstTail.width
+            val tailWidth = firstTail.width + secondTail.width
+            val headWidth = head.width
+            val dividerWidth = divider.width + dividerParams.leftMargin + dividerParams.rightMargin
+
+            keyboardWidth = codeWidth + context.dp(32) + firstTailWidth
+            repeat(3) {
+                measureAndLayout(row)
+                assertEquals(listOf(firstTail), visibleLabels(row.syllables))
+                assertEquals(View.VISIBLE, row.expandButton.visibility)
+                assertEquals(View.GONE, divider.visibility)
+                assertEquals(codeWidth, codeViewport(row).width)
+                assertEquals(firstTailWidth, row.syllables.width)
+                assertTrue(row.root.width <= keyboardWidth)
+                if (direction == View.LAYOUT_DIRECTION_RTL) {
+                    assertTrue(row.expandButton.right <= row.syllables.left)
+                    assertTrue(row.syllables.right <= codeViewport(row).left)
+                } else {
+                    assertTrue(codeViewport(row).right <= row.syllables.left)
+                    assertTrue(row.syllables.right <= row.expandButton.left)
+                }
+            }
+            head.performClick()
+            secondTail.performClick()
+            assertTrue(picks.isEmpty())
+            firstTail.performClick()
+            assertEquals(listOf(0x10000), picks)
+            assertEquals(context.getString(R.string.preedit_syllable_last, "bi"),
+                firstTail.contentDescription)
+
+            keyboardWidth = codeWidth + context.dp(32) + tailWidth + dividerWidth + headWidth
+            measureAndLayout(row)
+            assertEquals(listOf("bi", "bi", "hua"), visibleLabels(row.syllables).map { it.text.toString() })
+            assertEquals(View.VISIBLE, divider.visibility)
+            assertTrue(head.right < divider.left)
+            assertTrue(divider.right < firstTail.left)
+            row.expandButton.performClick()
+            measureAndLayout(row)
+            assertEquals(listOf("bi", "bu", "bi", "hua"),
+                visibleLabels(row.syllables).map { it.text.toString() })
+            assertSame(row.expandedSyllables, row.syllables.parent)
+            secondTail.performClick()
+            assertEquals(listOf(0x10000, 0x10001), picks)
+
+            row.update(data.copy(syllables = data.syllables?.copyOf()), true)
+            measureAndLayout(row)
+            firstTail.performClick()
+            secondTail.performClick()
+            assertEquals(listOf(0x10000, 0x10001), picks)
+        }
+    }
+
+    @Test
+    fun previewAdaptsToFontChangesAndSkipsChoicesThatCannotFitWhole() = onMain {
+        var keyboardWidth = context.dp(1000)
+        val row = PreeditRowUi(context, ThemePreset.MaterialLight, setupTextView = {},
+            availableWidth = { keyboardWidth })
+        row.update(panel("ni hc ma", emptyArray(), arrayOf(
+            action(7, "bu"), action(-9, "", separator = true),
+            action(0x10000, "bi"), action(0x10001, "bi"))), true)
+        measureAndLayout(row)
+        val choices = labels(row.syllables)
+        val firstTail = choices[1]
+        val secondTail = choices[2]
+        keyboardWidth = codeViewport(row).width + context.dp(32) + firstTail.width
+        measureAndLayout(row)
+        assertEquals(listOf(firstTail), visibleLabels(row.syllables))
+
+        val originalSize = firstTail.textSize
+        firstTail.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize * 4)
+        measureAndLayout(row)
+        assertEquals(listOf(secondTail), visibleLabels(row.syllables))
+        assertEquals(secondTail.width, row.syllables.width)
+        assertEquals(View.VISIBLE, row.expandButton.visibility)
+
+        firstTail.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize)
+        measureAndLayout(row)
+        assertEquals(listOf(firstTail), visibleLabels(row.syllables))
+        row.expandButton.performClick()
+        measureAndLayout(row)
+        assertEquals(3, visibleLabels(row.syllables).size)
     }
 
     private fun measureAndLayout(row: PreeditRowUi) {
@@ -811,13 +957,13 @@ class PreeditSyllableStripTest {
     private fun naturalInlineWidth(row: PreeditRowUi): Int {
         val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         val code = codeViewport(row).getChildAt(0)
-        val choices = row.syllables.getChildAt(0)
         code.measure(unspecified, unspecified)
-        choices.measure(unspecified, unspecified)
-        return code.measuredWidth + choices.measuredWidth
+        return code.measuredWidth + row.syllables.measureNaturalWidth()
     }
 
     private fun labels(view: View): List<TextView> = view.allViews.filterIsInstance<TextView>().toList()
+
+    private fun visibleLabels(view: View) = labels(view).filter { it.visibility == View.VISIBLE }
 
     private fun panel(text: String, tabs: Array<CandidateAction>, syllables: Array<CandidateAction>? = null) = FcitxEvent.InputPanelEvent.Data(
         FormattedText(arrayOf(text), intArrayOf(0), text.length), FormattedText.Empty,

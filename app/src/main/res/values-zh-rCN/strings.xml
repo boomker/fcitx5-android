@@ -663,6 +663,7 @@
     <string name="expand_candidates_list">展开候选词列表</string>
     <string name="hide_candidates_list">隐藏</string>
     <string name="expand_syllables">展开音节</string>
+    <string name="show_preedit_syllable_strip">显示预编辑音节条</string>
     <string name="preedit_syllable_first">首音节 %1$s</string>
     <string name="preedit_syllable_last">尾音节 %1$s</string>
     <string name="hide_syllables">收起音节</string>

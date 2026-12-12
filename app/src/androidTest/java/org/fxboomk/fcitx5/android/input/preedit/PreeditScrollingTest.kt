@@ -30,7 +30,7 @@ class PreeditScrollingTest {
     fun longCodeShowsTheNewestCharactersInBothLayouts() = onMain {
         for (compact in listOf(false, true)) {
             val row = row()
-            row.update(panel(longCode, compact), compact)
+            row.update(panel(longCode, compact), compact, legacyTabFallback = compact)
             layout(row)
             val viewport = viewport(row)
             assertEquals(1, codeText(row).lineCount)

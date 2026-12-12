@@ -661,6 +661,7 @@
     <string name="grant_permission">Conceder permiso</string>
     <string name="hide_candidates_list">Ocultar lista de candidatos</string>
     <string name="expand_syllables">Expandir sílabas</string>
+    <string name="show_preedit_syllable_strip">Mostrar sílabas en el texto de preedición</string>
     <string name="preedit_syllable_first">Sílaba inicial %1$s</string>
     <string name="preedit_syllable_last">Sílaba final %1$s</string>
     <string name="hide_syllables">Contraer sílabas</string>

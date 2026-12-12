@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
+import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.input.broadcast.InputBroadcastReceiver
@@ -59,6 +60,7 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
                 service.postFcitxJob {
                     val actualIme = currentIme()
                     if (actualIme.uniqueName == expectedIme &&
+                        AppPrefs.getInstance().keyboard.showPreeditSyllableStrip.getValue() &&
                         supportsPreeditSyllables(actualIme) && inputPanelCached === panel &&
                         preeditSyllableActions(
                             inputPanelCached,
@@ -95,13 +97,7 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
 
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
         currentPanel = data
-        ui.update(
-            data,
-            supportsPreeditSyllables(currentIme),
-            supportsLegacySyllableTabFallback(currentIme),
-        )
-        // Only show if shouldDisplay is true
-        ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
+        refreshSyllableStrip()
     }
 
     override fun onImeUpdate(ime: InputMethodEntry) {
@@ -110,10 +106,15 @@ class PreeditComponent : UniqueComponent<PreeditComponent>(), Dependent, InputBr
             currentPanel = FcitxEvent.InputPanelEvent.Data()
         }
         currentIme = ime
+        refreshSyllableStrip()
+    }
+
+    internal fun refreshSyllableStrip() {
         ui.update(
             currentPanel,
-            supportsPreeditSyllables(ime),
-            supportsLegacySyllableTabFallback(ime),
+            AppPrefs.getInstance().keyboard.showPreeditSyllableStrip.getValue() &&
+                supportsPreeditSyllables(currentIme),
+            supportsLegacySyllableTabFallback(currentIme),
         )
         ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
     }

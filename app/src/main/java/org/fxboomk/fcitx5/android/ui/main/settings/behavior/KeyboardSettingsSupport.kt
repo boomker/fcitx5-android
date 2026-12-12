@@ -41,6 +41,7 @@ internal object KeyboardSettingsSupport {
     val basicBehaviorKeys = listOf(
         "reset_keyboard_on_focus_change",
         "inline_suggestions",
+        "show_preedit_syllable_strip",
         "auto_close_brackets",
         "insert_space_between_chinese_and_english",
         "expand_keypress_area"

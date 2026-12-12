@@ -814,6 +814,7 @@
     <!-- Previously missing strings (now translated) -->
     <string name="hide_candidates_list">非表示</string>
     <string name="expand_syllables">音節を展開</string>
+    <string name="show_preedit_syllable_strip">未確定文字列の音節候補を表示</string>
     <string name="preedit_syllable_first">先頭の音節 %1$s</string>
     <string name="preedit_syllable_last">末尾の音節 %1$s</string>
     <string name="hide_syllables">音節を折りたたむ</string>
