@@ -29,6 +29,7 @@ class LuaPluginStoreTest {
         if ("invalid" in bytes.decodeToString()) "registration failed" else ""
     }
     private val date = LuaPlugin.Date.id
+    private val displayIds = listOf("pinyin.date", "pinyin.time", "pinyin.timestamp", "pinyin.symbol")
     private fun source(id: String, version: String = "1", body: String = "return 1") = LuaSource.read(
         "-- @id $id\n-- @name 调试\n-- @api 1\n-- @version $version\n-- @author A\n-- @description B\n$body".byteInputStream()
     )
@@ -100,6 +101,7 @@ class LuaPluginStoreTest {
         val b = source("Beta")
         store.install(a, null, ::readback)
         store.install(b, null, ::readback)
+        assertEquals(displayIds + listOf("Beta", "alpha"), store.entries(::asset).map { it.id })
         assertThrows(IllegalArgumentException::class.java) { store.install(a, null, ::readback) }
         assertThrows(IllegalArgumentException::class.java) { store.install(a, b.id, ::readback) }
         assertThrows(IllegalArgumentException::class.java) { store.install(a, "Alpha", ::readback) }
@@ -120,7 +122,7 @@ class LuaPluginStoreTest {
         store.uninstall(a.id, ::readback)
         store.uninstall(b.id, ::readback)
         assertEquals(1, manifest.readLines().size)
-        assertEquals(LuaPlugin.entries.map { it.id }, store.entries(::asset).map { it.id })
+        assertEquals(displayIds, store.entries(::asset).map { it.id })
     }
 
     @Test
@@ -210,14 +212,14 @@ class LuaPluginStoreTest {
         assertFalse(dir.exists())
         val states = mutableListOf<String>()
         assertThrows(IllegalStateException::class.java) {
-            store.install(custom, date) { states += it; it == "111" }
+            store.install(custom, date) { states += it; it == "1111" }
         }
-        assertEquals("111", states.last())
+        assertEquals("1111", states.last())
         assertFalse(manifest.exists())
         assertFalse(dir.resolve(custom.fileName).exists())
         store.install(custom, date, ::readback)
         val original = manifest.readText()
-        val oldToken = "111:" + original.substringBefore('\n')
+        val oldToken = "1111:" + original.substringBefore('\n')
         val upgrade = source(date, "2")
         assertThrows(IllegalStateException::class.java) {
             store.install(upgrade, date) { states += it; it == oldToken }
@@ -302,10 +304,10 @@ class LuaPluginStoreTest {
         val before = manifest.readText()
         val states = mutableListOf<String>()
         assertThrows(IllegalStateException::class.java) {
-            store.restore(root, { states += it; it.startsWith("011:") }) { error("Unexpected live copy") }
+            store.restore(root, { states += it; it.startsWith("0111:") }) { error("Unexpected live copy") }
         }
         assertEquals(2, states.size)
-        assertEquals("011:" + before.substringBefore('\n'), states.last())
+        assertEquals("0111:" + before.substringBefore('\n'), states.last())
         assertThrows(IOException::class.java) { store.restore(root, ::readback) { throw IOException() } }
         assertEquals(before, manifest.readText())
         assertFalse(entry(date).enabled)
@@ -332,5 +334,155 @@ class LuaPluginStoreTest {
         store.restore(root, ::readback) { assertFalse(root.resolve("external/config/lua").exists()) }
         assertFalse(entry(date).enabled)
         assertFalse(manifest.exists())
+    }
+
+    @Test
+    fun oldThreeBuiltinCatalogAndBackupKeepSwitchesAndOverrides() {
+        val custom = source(date)
+        store.install(custom, date, ::readback)
+        store.setEnabled(date, false, ::readback)
+        val index = dir.resolve("installed.tsv")
+        val legacy = index.readText().replace("pinyin.timestamp\t-\t1\n", "")
+        index.writeText(legacy)
+        assertTrue(entry(date).imported)
+        assertFalse(entry(date).enabled)
+        assertTrue(entry("pinyin.timestamp").enabled)
+        val root = snapshot()
+        root.resolve("lua-plugins/installed.tsv").writeText(legacy)
+        root.resolve("lua-plugins/datetime.tsv").delete()
+        store.restoreBuiltin(date, ::readback)
+        store.restore(root, ::readback) {}
+        assertArrayEquals(custom.bytes, store.export(date, ::asset))
+        assertFalse(entry(date).enabled)
+        assertTrue(index.readText().contains("pinyin.timestamp\t-\t1\n"))
+        index.writeText(legacy.replace("pinyin.time\t-\t1\n", ""))
+        assertThrows(IllegalArgumentException::class.java) { store.entries(::asset) }
+    }
+
+    @Test
+    fun dateTimeChangesReloadUnderFreshTokenAndRollbackEvenWithoutScripts() {
+        val file = dir.resolve("datetime.tsv")
+        val defaults = LuaDateTime()
+        val custom = defaults.copy(dateCode = "", timeCode = "abc", timePrefix = true)
+        assertEquals(defaults, store.dateTime())
+        assertThrows(IllegalStateException::class.java) {
+            store.setDateTime(custom) { it == "1111" }
+        }
+        assertFalse(file.exists())
+        assertFalse(manifest.exists())
+        assertFalse(dir.resolve("installed.tsv").exists())
+        store.setDateTime(custom) {
+            assertEquals(custom, store.dateTime())
+            assertTrue(it.startsWith("1111:"))
+            readback(it)
+        }
+        val before = manifest.readText()
+        store.setDateTime(custom) { error("Unchanged settings") }
+        assertThrows(IOException::class.java) {
+            store.setDateTime(defaults) {
+                if (manifest.readText() != before) throw IOException()
+                readback(it)
+            }
+        }
+        assertEquals(custom, store.dateTime())
+        assertEquals(before, manifest.readText())
+        store.setDateTime(defaults, ::readback)
+        assertNotEquals(before, manifest.readText())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun orderOnlyChangesReloadAndRejectedOrderRestoresPreviousTokenAndDisk() {
+        store.setEnabled(LuaPlugin.Symbol, false, ::readback)
+        val ordered = LuaDateTime(dateOrder = "b0123456789a")
+        store.setDateTime(ordered) {
+            assertTrue(it.startsWith("1101:"))
+            assertEquals(ordered, store.dateTime())
+            readback(it)
+        }
+        val before = manifest.readText()
+        val next = ordered.copy(timeOrder = "801234567")
+        val seen = mutableListOf<LuaDateTime>()
+        assertThrows(IllegalStateException::class.java) {
+            store.setDateTime(next) {
+                seen += store.dateTime()
+                readback(it) && manifest.readText() == before
+            }
+        }
+        assertEquals(listOf(next, ordered), seen)
+        assertEquals(before, manifest.readText())
+        assertEquals(ordered, store.dateTime())
+        store.setDateTime(ordered) { error("Unchanged order") }
+    }
+
+    @Test
+    fun dateTimeBackupRestoresSettingsAndRollsBackOnInvalidDataOrCopyFailure() {
+        val custom = LuaDateTime(
+            timestampCode = "", dateMask = "000000000001", timeMask = "001000000",
+            dateOrder = "b0123456789a", timeOrder = "801234567",
+        )
+        store.setDateTime(custom, ::readback)
+        val root = snapshot()
+        val file = root.resolve("lua-plugins/datetime.tsv")
+        assertEquals(custom.encode(), file.readText())
+        store.setDateTime(LuaDateTime(), ::readback)
+        val before = manifest.readText()
+        assertThrows(IOException::class.java) { store.restore(root, ::readback) { throw IOException() } }
+        assertEquals(before, manifest.readText())
+        assertEquals(LuaDateTime(), store.dateTime())
+        store.restore(root, ::readback) {}
+        assertEquals(custom, store.dateTime())
+        file.writeText(custom.encode().replace("801234567", "001234567"))
+        assertThrows(IllegalArgumentException::class.java) {
+            store.restore(root, { error("Unexpected reload") }) { error("Unexpected copy") }
+        }
+        assertEquals(custom, store.dateTime())
+    }
+
+    @Test
+    fun corruptedDateTimeKeepsCatalogAvailableUntilExplicitReset() {
+        val settings = dir.resolve("datetime.tsv")
+        settings.parentFile!!.mkdirs()
+        val corrupt = "date\torq\t111000000000\ntime\tosj\tbad\t0\ntimestamp\tots\n"
+            .toByteArray()
+        settings.writeBytes(corrupt)
+
+        val entries = store.entries(::asset)
+        assertEquals(displayIds, entries.map { it.id })
+        assertTrue(entries.none { it.dateTimeValid || it.shortcut != null })
+        assertThrows(IllegalArgumentException::class.java) { store.dateTime() }
+        assertThrows(IllegalArgumentException::class.java) {
+            ZipOutputStream(ByteArrayOutputStream()).use(store::backup)
+        }
+
+        val calls = mutableListOf<String>()
+        assertThrows(IllegalStateException::class.java) {
+            store.resetDateTime { calls += it; false }
+        }
+        assertEquals(corrupt.toList(), settings.readBytes().toList())
+        assertTrue(entries.none { it.dateTimeValid })
+
+        store.resetDateTime(::readback)
+        assertFalse(settings.exists())
+        assertTrue(store.entries(::asset).all { it.dateTimeValid })
+        assertEquals(LuaDateTime(), store.dateTime())
+    }
+
+    @Test
+    fun corruptDateTimeBackupIsRejectedBeforeLiveConfigurationChanges() {
+        val snapshot = temp.newFolder()
+        val directory = snapshot.resolve("lua-plugins")
+        directory.mkdirs()
+        directory.resolve("installed.tsv").writeText(
+            "pinyin.date\t-\t1\npinyin.symbol\t-\t1\npinyin.time\t-\t1\npinyin.timestamp\t-\t1\n"
+        )
+        directory.resolve("datetime.tsv").writeText("invalid\n")
+        assertThrows(IllegalArgumentException::class.java) {
+            store.restore(snapshot, { error("Invalid backup reached reload") }) {
+                error("Invalid backup reached live copy")
+            }
+        }
+        assertFalse(manifest.exists())
+        assertFalse(dir.resolve("installed.tsv").exists())
     }
 }

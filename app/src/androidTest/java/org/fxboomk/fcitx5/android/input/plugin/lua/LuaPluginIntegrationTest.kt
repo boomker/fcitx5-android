@@ -110,7 +110,7 @@ class LuaPluginIntegrationTest {
                 plugin.export(output, context.assets::open)
                 assertArrayEquals(installed.resolve(plugin.fileName).readBytes(), output.toByteArray())
             }
-            for (mask in listOf(7, 6, 4, 5, 1, 0, 2, 3, 7)) {
+            for (mask in listOf(15, 14, 12, 13, 9, 8, 10, 11, 3, 2, 0, 1, 5, 4, 6, 7, 15)) {
                 apply(LuaPlugin.entries.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.toSet())
             }
             try {
@@ -121,7 +121,7 @@ class LuaPluginIntegrationTest {
                 assertSerialized(FcitxDaemon::startFcitx)
             }
             val manifest = DataManager.dataDir.resolve("lua-plugins/active.tsv")
-            val expected = if (manifest.isFile) "010:" + manifest.readLines().first() else "010"
+            val expected = if (manifest.isFile) "0100:" + manifest.readLines().first() else "0100"
             assertSerialized { assertTrue(FcitxDaemon.reloadLuaPlugins(expected)) }
             ready()
             assertTrue(FcitxDaemon.reloadLuaPlugins(expected))

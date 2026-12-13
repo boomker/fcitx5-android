@@ -23,14 +23,17 @@ class LuaPluginTest {
         val plugins = LuaPlugin.entries
         val states = mutableListOf<String>()
         assertEquals(plugins.toSet(), newStore().enabled())
-        for (mask in listOf(6, 4, 5, 1, 0, 2, 3, 7, 7)) {
+        for (mask in listOf(14, 12, 13, 9, 8, 10, 11, 3, 2, 0, 1, 5, 4, 6, 7, 15, 15)) {
             val expected = plugins.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.toSet()
             for (plugin in plugins) {
                 newStore().setEnabled(plugin, plugin in expected) { states.add(it) }
             }
             assertEquals(expected, newStore().enabled())
         }
-        assertEquals(listOf("011", "001", "101", "100", "000", "010", "110", "111"), states)
+        assertEquals(listOf(
+            "0111", "0011", "1011", "1001", "0001", "0101", "1101", "1100",
+            "0100", "0000", "1000", "1010", "0010", "0110", "1110", "1111",
+        ), states)
     }
 
     @Test
@@ -39,17 +42,17 @@ class LuaPluginTest {
         val states = mutableListOf<String>()
         store.setEnabled(LuaPlugin.Symbol, false) { states.add(it) }
         assertThrows(IllegalStateException::class.java) {
-            store.setEnabled(LuaPlugin.Time, false) { states.add(it); it == "110" }
+            store.setEnabled(LuaPlugin.Time, false) { states.add(it); it == "1101" }
         }
         assertThrows(IOException::class.java) {
             store.setEnabled(LuaPlugin.Symbol, true) {
                 states.add(it)
-                if (it == "111") throw IOException()
+                if (it == "1111") throw IOException()
                 true
             }
         }
-        assertEquals(listOf("110", "100", "110", "111", "110"), states)
-        assertEquals(setOf(LuaPlugin.Date, LuaPlugin.Time), newStore().enabled())
+        assertEquals(listOf("1101", "1001", "1101", "1111", "1101"), states)
+        assertEquals(setOf(LuaPlugin.Date, LuaPlugin.Time, LuaPlugin.Timestamp), newStore().enabled())
     }
 
     @Test
@@ -64,7 +67,7 @@ class LuaPluginTest {
     fun exportsExactStandaloneScriptsWithLicenseEvenWhenDisabled() {
         val root = File("../lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin")
         val store = newStore()
-        assertEquals(listOf("pinyin.date", "pinyin.time", "pinyin.symbol"), LuaPlugin.entries.map { it.id })
+        assertEquals(listOf("pinyin.date", "pinyin.time", "pinyin.symbol", "pinyin.timestamp"), LuaPlugin.entries.map { it.id })
         for (plugin in LuaPlugin.entries) {
             store.setEnabled(plugin, false) { true }
             val bytes = root.resolve(plugin.fileName).readBytes()
@@ -76,7 +79,11 @@ class LuaPluginTest {
             assertArrayEquals(bytes, output.toByteArray())
             val source = output.toString("UTF-8")
             assertTrue(source.contains("SPDX-License-Identifier: GPL-2.0-or-later"))
-            assertTrue(source.contains("ime.register_command(\"${plugin.command}\""))
+            if (plugin == LuaPlugin.Timestamp) {
+                assertEquals(null, plugin.command)
+                assertTrue("ime.register_command(" !in source)
+                assertTrue("ime.register_trigger(" in source)
+            } else assertTrue(source.contains("ime.register_command(\"${plugin.command}\""))
             assertTrue(source.contains("${plugin.id}.disabled"))
             plugin.trigger?.let { assertTrue(source.contains(it)) }
         }

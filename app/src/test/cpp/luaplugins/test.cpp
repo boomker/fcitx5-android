@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
     auto config = data / "config";
     auto markers = config / "lua/disabled";
     for (auto dir : {users, assets, markers}) fs::create_directories(dir);
-    for (std::string id : {"pinyin.date", "pinyin.time", "pinyin.symbol"}) {
+    for (std::string id : {"pinyin.date", "pinyin.time", "pinyin.symbol", "pinyin.timestamp"}) {
         auto name = id + ".lua";
         auto error = validate(id, read(builtin / name));
         if (!error.empty()) std::cerr << error << '\n';
@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
         return sha == std::string(64, 'b') && source != "corrupted";
     };
     Runtime runtime(data, config, verify);
-    assert(runtime.reload() == "111");
+    assert(runtime.reload() == "1111");
     assert(runtime.candidate("日期", "pinyin").items.size() == 3);
     assert(runtime.candidate("日期", "rime").items.empty());
     assert(runtime.candidate("时间", "shuangpin-custom").items.size() == 3);
@@ -60,10 +60,25 @@ int main(int argc, char **argv) {
     assert(runtime.quickPhrase("fhjt", "shuangpin").items.size() == 8);
     assert(runtime.quickPhrase("sj09:05", "pinyin").items[0].text == "09:05");
     assert(runtime.quickPhrase("rq2024-02-29", "pinyin").items[0].text == "2024-02-29");
-    for (int mask = 0; mask < 8; ++mask) {
+    for (auto method : {"pinyin", "shuangpin", "shuangpin-xiaohe", "shuangpin-ziranma"}) {
+        assert(runtime.codeTrigger("orq", method).items.size() == 3);
+        assert(runtime.codeTrigger("osj", method).items.size() == 3);
+        const auto timestamp = runtime.codeTrigger("ots", method).items;
+        assert(timestamp.size() == 1 && !timestamp[0].text.empty());
+        assert(timestamp[0].text.find_first_not_of("0123456789") == std::string::npos);
+    }
+    for (auto code : {"", "o", "or", "orqq", "xOrq", "οrq", "x orq", "xorq", "Orq", "ORQ", "orq ",
+                      "orq'", "o'rq", "or*", "*rq", "rq", "sj", "fh", "ts", "日期", "时间", "时间戳"})
+        assert(runtime.codeTrigger(code, "pinyin").items.empty());
+    assert(runtime.codeTrigger(std::string_view("orq\0", 4), "pinyin").items.empty());
+    assert(runtime.codeTrigger("orq", "rime").items.empty());
+    assert(runtime.quickPhrase("orq", "pinyin").items.empty());
+    assert(runtime.quickPhrase("ots", "pinyin").items.empty());
+    assert(!runtime.quickPhrase("ts", "pinyin").command);
+    for (int mask = 0; mask < 16; ++mask) {
         std::string bits;
         int bit = 1;
-        for (std::string id : {"pinyin.date", "pinyin.time", "pinyin.symbol"}) {
+        for (std::string id : {"pinyin.date", "pinyin.time", "pinyin.symbol", "pinyin.timestamp"}) {
             auto marker = markers / (id + ".disabled");
             if (mask & bit)
                 fs::remove(marker);
@@ -76,19 +91,145 @@ int main(int argc, char **argv) {
         assert(runtime.quickPhrase("rq", "pinyin").command == bool(mask & 1));
         assert(runtime.quickPhrase("sj", "pinyin").command == bool(mask & 2));
         assert(runtime.quickPhrase("fh", "pinyin").command == bool(mask & 4));
+        assert(!runtime.codeTrigger("orq", "pinyin").items.empty() == bool(mask & 1));
+        assert(!runtime.codeTrigger("osj", "pinyin").items.empty() == bool(mask & 2));
+        assert(!runtime.codeTrigger("ots", "pinyin").items.empty() == bool(mask & 8));
+        assert(!runtime.candidate("时间戳", "pinyin").items.empty() == bool(mask & 8));
     }
+    // Old manifests only list the three original overrides. The fourth stays bundled.
     install({{"pinyin.date", read(builtin / "pinyin.date.lua")},
              {"pinyin.time", read(builtin / "pinyin.time.lua")},
              {"pinyin.symbol", read(builtin / "pinyin.symbol.lua")}});
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     assert(runtime.candidate("日期", "pinyin").items.size() == 3);
     assert(runtime.quickPhrase("fhjt", "shuangpin").items.size() == 8);
     assert(runtime.quickPhrase("sj09:05", "pinyin").items[0].text == "09:05");
+    assert(runtime.codeTrigger("ots", "pinyin").items.size() == 1);
+    const auto settings = users / "datetime.tsv";
+    const std::string configured = "date\tday\t000010000000\ntime\tclock\t100100000\t1\ntimestamp\t\n";
+    std::ofstream(settings) << configured;
+    assert(runtime.reload() == "1111:" + token);
+    assert(runtime.codeTrigger("orq", "pinyin").items.empty());
+    assert(runtime.codeTrigger("ots", "pinyin").items.empty());
+    assert(runtime.candidate("时间戳", "pinyin").items.size() == 1);
+    assert(runtime.candidate("日期", "pinyin").items.size() == 1);
+    assert(runtime.quickPhrase("rq", "pinyin").items.size() == 1);
+    assert(runtime.quickPhrase("rq2024-02-29", "pinyin").items.size() == 3);
+    assert(runtime.quickPhrase("sj09:05", "pinyin").items.size() == 3);
+    auto times = runtime.codeTrigger("clock", "shuangpin-xiaohe").items;
+    assert(times.size() == 2 && times[0].text.find(' ') == 6);
+    assert(times[1].text.ends_with(" AM") || times[1].text.ends_with(" PM"));
+    // Maximum-length codes plus a single custom order exceed the old 160-byte limit.
+    const std::string longDay(32, 'd'), longTime(32, 't');
+    std::ofstream(settings) << "date\t" << longDay << "\t100000000001\ntime\t" << longTime
+                            << "\t110000000\t0\ntimestamp\t" << std::string(32, 'x')
+                            << "\norder\tb0123456789a\t012345678\n";
+    assert(runtime.reload() == "1111:" + token);
+    assert(runtime.codeTrigger(longDay, "pinyin").items.at(0).text.ends_with("秒"));
+    assert(runtime.codeTrigger(longTime, "pinyin").items.at(0).text.at(2) == ':');
+    const std::string selected = "date\tday\t110000000000\ntime\tclock\t110000000\t0\ntimestamp\t\n";
+    install({});
+    std::ofstream(settings) << selected << "order\t0123456789ab\t102345678\n";
+    std::ofstream(markers / "pinyin.date.disabled").close();
+    assert(runtime.reload() == "0111:" + token);
+    assert(runtime.codeTrigger("day", "pinyin").items.empty());
+    assert(runtime.candidate("日期", "pinyin").items.empty());
+    assert(runtime.codeTrigger("clock", "pinyin").items.at(0).text.ends_with("分"));
+    fs::remove(markers / "pinyin.date.disabled");
+    const std::string ordered = selected + "order\t1023456789ab\t102345678\n";
+    std::ofstream(settings) << ordered;
+    assert(runtime.reload() == "1111:" + token);
+    auto checkSettings = [&] {
+        for (const auto &result : {runtime.codeTrigger("day", "shuangpin-xiaohe"),
+                                   runtime.candidate("日期", "pinyin"), runtime.quickPhrase("rq", "pinyin")}) {
+            assert(result.items.size() == 2 && result.items[0].text.ends_with("日") &&
+                   result.items[1].text.at(4) == '-');
+        }
+        for (const auto &result : {runtime.codeTrigger("clock", "pinyin"),
+                                   runtime.candidate("时间", "shuangpin"), runtime.quickPhrase("sj", "pinyin")}) {
+            assert(result.items.size() == 2 && result.items[0].text.ends_with("分") &&
+                   result.items[1].text.at(2) == ':');
+        }
+        assert(runtime.codeTrigger("orq", "pinyin").items.empty());
+    };
+    checkSettings();
+    assert(runtime.quickPhrase("rq2024-02-29", "pinyin").items.at(0).text == "2024-02-29");
+    assert(runtime.quickPhrase("sj09:05", "pinyin").items.at(0).text == "09:05");
+    for (const auto &invalid : std::vector<std::string>{
+             "", "\xef\xbb\xbf" + configured, configured + "\n", configured.substr(0, configured.size() - 1),
+             "date\tday\t000010000000\ntime\tday\t100100000\t1\ntimestamp\t\n",
+             "date\tday\t000010000000\ntime\tclock\t100100000\t1\ntimestamp\tday\n",
+             "date\tday\t000010000000\ntime\tclock\t100100000\t1\ntimestamp\tclock\n",
+             "date\tDAY\t000010000000\ntime\tclock\t100100000\t1\ntimestamp\t\n",
+             "date\td*y\t000010000000\ntime\tclock\t100100000\t1\ntimestamp\t\n",
+             "date\tday\t000000000000\ntime\tclock\t100100000\t1\ntimestamp\t\n",
+             "date\tday\t10000000000\ntime\tclock\t100100000\t1\ntimestamp\t\n",
+             "date\tday\t100000000000\ntime\tclock\t000000000\t1\ntimestamp\t\n",
+             "date\tday\t100000000000\ntime\tclock\t100000002\t1\ntimestamp\t\n",
+             "date\tday\t100000000000\ntime\tclock\t100000000\t2\ntimestamp\t\n",
+             selected + "order\t0123456789ab\t012345678\n", // redundant default row
+             selected + "order\t0123456789aa\t012345678\n",
+             selected + "order\t0123456789AB\t012345678\n",
+             selected + "order\t0123456789a\t102345678\n",
+             selected + "order\t1023456789ab\t012345677\n",
+             selected + "order\t0123456789ab\t012345679\n",
+             selected + "order\t1023456789ab\t01234567\n",
+             ordered.substr(0, ordered.size() - 1), ordered + "\n", ordered + "order\t1023456789ab\t102345678\n",
+             ordered + std::string(257 - ordered.size(), 'x'),
+             "date\tday\t100000000000\ntime\tclock\t100000000\t1\ntimestamp\t" + std::string(33, 'x') + "\n"}) {
+        std::ofstream(settings) << invalid;
+        checkSettings(); // dispatch does not re-read the edited file
+        assert(runtime.reload().empty());
+        checkSettings();
+    }
+    Runtime malformed(data, config, verify);
+    assert(malformed.reload().empty());
+    assert(malformed.codeTrigger("day", "pinyin").items.empty());
+    assert(malformed.codeTrigger("orq", "pinyin").items.empty());
+    assert(malformed.candidate("日期", "pinyin").items.size() == 3);
+    std::ofstream(settings) << "date\t\t111111111111\ntime\t\t111111111\t0\ntimestamp\t" << std::string(32, 'x') << '\n';
+    install({{"A", "error('failed')"}});
+    assert(runtime.reload().empty());
+    checkSettings();
+    install({{"pinyin.timestamp", read(builtin / "pinyin.timestamp.lua")}});
+    assert(runtime.reload() == "1111:" + token);
+    assert(runtime.codeTrigger("day", "pinyin").items.empty());
+    assert(runtime.codeTrigger("osj", "pinyin").items.empty());
+    assert(runtime.codeTrigger(std::string(32, 'x'), "pinyin").items.size() == 1);
+    assert(runtime.candidate("时间", "pinyin").items.size() == 9);
+    // The two numeric Chinese variants coincide for two-digit months and days.
+    const auto count = runtime.candidate("日期", "pinyin").items.size();
+    assert(count >= 10 && count <= 12); // May also has identical short and long names
+    fs::remove(settings);
+    const std::string unrelated = R"(
+        assert(ime.datetime_options == nil)
+        local calls = 0
+        function other(s) calls = calls + 1 return {s, calls} end
+        ime.register_trigger('other', '', {}, {'日期','时间','时间戳','*'})
+        ime.register_command('ts', 'other')
+    )";
+    install({{"other", unrelated}, {"pinyin.date", R"(
+        local mask, prefix = ime.datetime_options()
+        assert(mask == '111000000000' and not prefix)
+        function exact(s) return {s, 'custom', 'custom', {suggest='skip'}} end
+        function pattern(s) return 'pattern' end
+        ime.register_trigger('exact', '', {}, {'日期', '日期'})
+        ime.register_trigger('pattern', '', {}, {'日*', '*期'})
+    )"}});
+    assert(runtime.reload() == "1111:" + token);
+    auto direct = runtime.codeTrigger("orq", "pinyin").items;
+    assert(direct.size() == 2 && direct[0].text == "日期" && direct[1].text == "custom");
+    assert(runtime.codeTrigger("ots", "pinyin").items.size() == 1);
+    assert(runtime.quickPhrase("tsok", "pinyin").items.back().text == "1");
+    assert(runtime.candidate("日期", "pinyin").items.size() == 4);
+    install({{"other", unrelated}, {"pinyin.date", "function f() return 'no' end ime.register_trigger('f','',{}, {'日*'})"}});
+    assert(runtime.reload() == "1111:" + token);
+    assert(runtime.codeTrigger("orq", "pinyin").items.empty());
     // The guide's minimal example must work verbatim in the restricted state.
     auto guide = read(root / "docs/LUA_PLUGINS.md");
     const auto begin = guide.find("```lua\n") + 7;
     install({{"my.example.weekday", guide.substr(begin, guide.find("```", begin) - begin)}});
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     assert(runtime.candidate("星期", "pinyin").items.size() == 1);
     // Replace a builtin, then disable it and restore the original asset.
     const std::string custom = R"(
@@ -97,7 +238,7 @@ int main(int argc, char **argv) {
         ime.register_trigger("date", "", {}, {"日期"})
     )";
     install({{"pinyin.date", custom}});
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     auto dates = runtime.candidate("日期", "pinyin").items;
     assert(dates.size() == 1 && dates.front().text == "custom date");
     assert(runtime.quickPhrase("rq", "pinyin").items.front().text == "custom date");
@@ -125,16 +266,16 @@ int main(int argc, char **argv) {
         assert(cold.quickPhrase("hi", "pinyin").command);
 
         install({{"example.greeting", sample}});
-        assert(runtime.reload() == "111:" + token);
+        assert(runtime.reload() == "1111:" + token);
         assert(runtime.candidate("日期", "pinyin").items.size() == 3);
         assert(runtime.quickPhrase("rq2024-02-29", "pinyin").items.front().text == "2024-02-29");
         assert(runtime.candidate("你好", "pinyin").items.size() == 2);
         assert(runtime.quickPhrase("hi", "pinyin").command);
         install({{"pinyin.date", custom}});
-        assert(cold.reload() == "111:" + token);
+        assert(cold.reload() == "1111:" + token);
         assert(!cold.quickPhrase("hi", "pinyin").command);
         assert(cold.quickPhrase("rq", "pinyin").items.front().text == "custom date");
-        assert(runtime.reload() == "111:" + token);
+        assert(runtime.reload() == "1111:" + token);
     }
     std::ofstream(markers / "pinyin.date.disabled").close();
     assert(runtime.reload().empty()); // marker and manifest must agree before switching
@@ -143,11 +284,11 @@ int main(int argc, char **argv) {
     assert(disabled.reload().empty());
     assert(disabled.candidate("日期", "pinyin").items.empty());
     install({});
-    assert(runtime.reload() == "011:" + token);
+    assert(runtime.reload() == "0111:" + token);
     assert(runtime.candidate("日期", "pinyin").items.empty());
     assert(!runtime.quickPhrase("rq", "pinyin").command);
     fs::remove(markers / "pinyin.date.disabled");
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     assert(runtime.candidate("日期", "pinyin").items.size() == 3);
 
     const std::string second = R"(
@@ -156,7 +297,7 @@ int main(int argc, char **argv) {
         ime.register_trigger("greeting", "", {"z", "hello"}, {"*好", "你好", "您好"})
     )";
     install({{"example.greeting", sample}, {"z.last", second}});
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     for (auto word : {"你好", "您好"}) {
         auto values = runtime.candidate(word, "shuangpin-shoudao").items;
         assert(values.size() == 3 && values[0].text == std::string(word) + "！");
@@ -181,7 +322,7 @@ int main(int argc, char **argv) {
     assert(runtime.reload().empty());
     assert(runtime.quickPhrase("hi", "pinyin").command);
     fs::remove(manifest);
-    assert(runtime.reload() == "111");
+    assert(runtime.reload() == "1111");
     assert(!runtime.quickPhrase("hi", "pinyin").command);
 
     assert(validate("../a", sample).size());
@@ -227,7 +368,7 @@ int main(int argc, char **argv) {
                              "ime.register_command('xy','f')", "return os.getenv('HOME')"}) {
         auto broken = "function f() " + body + " end ime.register_trigger('f', '', {}, {'你好'})";
         install({{"A", broken}, {"B", sample}});
-        assert(runtime.reload() == "111:" + token);
+        assert(runtime.reload() == "1111:" + token);
         assert(runtime.candidate("你好", "pinyin").items.size() == 2);
         assert(runtime.candidate("你好", "pinyin").items.size() == 2);
         assert(runtime.candidate("日期", "pinyin").items.size() == 3);
@@ -240,7 +381,7 @@ int main(int argc, char **argv) {
         end
         ime.register_trigger('f', '', {}, {'many'})
     )"}});
-    assert(runtime.reload() == "111:" + token);
+    assert(runtime.reload() == "1111:" + token);
     assert(runtime.candidate("many", "pinyin").items.size() == 64);
     fs::remove_all(data);
     std::cout << "Lua runtime tests passed\n";

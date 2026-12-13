@@ -12,12 +12,13 @@ internal enum class LuaPlugin(
     @StringRes val title: Int,
     @StringRes val description: Int,
     val trigger: String?,
-    val command: String,
-    val example: String,
+    val command: String? = null,
+    val example: String? = null,
 ) {
     Date("pinyin.date", R.string.lua_date, R.string.lua_date_description, "日期", "rq", "rq2024-02-29"),
     Time("pinyin.time", R.string.lua_time, R.string.lua_time_description, "时间", "sj", "sj09:05"),
-    Symbol("pinyin.symbol", R.string.lua_symbol, R.string.lua_symbol_description, null, "fh", "fhjt");
+    Symbol("pinyin.symbol", R.string.lua_symbol, R.string.lua_symbol_description, null, "fh", "fhjt"),
+    Timestamp("pinyin.timestamp", R.string.lua_timestamp, R.string.lua_timestamp_description, "时间戳");
 
     val fileName get() = "$id.lua"
 

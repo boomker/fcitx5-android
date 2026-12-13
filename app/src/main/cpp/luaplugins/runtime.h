@@ -31,6 +31,7 @@ class Runtime {
     // publish a partial registry. Later failures keep the live registry intact.
     std::string reload();
     Result candidate(std::string_view text, std::string_view inputMethod);
+    Result codeTrigger(std::string_view code, std::string_view inputMethod);
     Result quickPhrase(std::string_view input, std::string_view inputMethod);
 
   private:

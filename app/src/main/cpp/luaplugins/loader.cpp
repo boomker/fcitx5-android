@@ -54,8 +54,11 @@ class LuaAddon final : public AddonInstance {
         RawConfig result;
         if (!ic && name == "androidPluginSnapshot") {
             result.setValue(snapshot_);
-        } else if (ic && name == "candidateTrigger") {
-            const auto items = runtime_.candidate(config.value(), instance_->inputMethod(ic)).items;
+        } else if (ic && (name == "candidateTrigger" || name == "androidCodeTrigger")) {
+            const auto &method = instance_->inputMethod(ic);
+            const auto items = (name == "androidCodeTrigger"
+                                    ? runtime_.codeTrigger(config.value(), method)
+                                    : runtime_.candidate(config.value(), method)).items;
             if (!items.empty()) {
                 result["Length"].setValue(std::to_string(items.size()));
                 for (size_t i = 0; i < items.size(); ++i)

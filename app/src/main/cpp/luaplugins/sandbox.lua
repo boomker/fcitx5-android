@@ -1,9 +1,12 @@
 -- SPDX-License-Identifier: LGPL-2.1-or-later
 -- Compiled into native-lib. Keep the VM globals and all registry state private.
-local currentInputMethod = ...
+local currentInputMethod, formats, prefix, order = ...
 local registrations, sealed = {}, false
 local commands = {}
 local ime = {}
+if formats then
+    function ime.datetime_options() return formats, prefix, order end
+end
 local validUtf8 = utf8.len
 local function text(s, limit)
     assert(type(s) == 'string' and #s > 0 and #s <= limit and

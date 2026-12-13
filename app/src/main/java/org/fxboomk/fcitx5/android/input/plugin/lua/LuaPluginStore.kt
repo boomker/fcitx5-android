@@ -17,11 +17,13 @@ internal data class LuaEntry(
     val metadata: LuaMetadata?,
     val enabled: Boolean,
     val imported: Boolean,
+    val shortcut: String?,
+    val dateTimeValid: Boolean,
 ) {
     val builtin get() = LuaPlugin.entries.find { it.id == id }
 }
 
-/** Only active.tsv is consumed by imeapi. installed.tsv also retains disabled sources. */
+/** imeapi reads active.tsv and the optional datetime.tsv. installed.tsv also retains disabled sources. */
 internal class LuaPluginStore(
     private val configDir: File,
     private val directory: File,
@@ -29,12 +31,15 @@ internal class LuaPluginStore(
 ) {
     private val installed = directory.resolve(INDEX)
     private val active = directory.resolve("active.tsv")
+    private val settings = directory.resolve(DATETIME)
     private fun marker(id: String) = configDir.resolve("lua/disabled/$id.disabled")
 
     private data class State(val scripts: Map<String, String>, val disabled: Set<String>) {
         val ids get() = (builtinIds + scripts.keys).sorted()
         val bits get() = builtinIds.joinToString("") { if (it in disabled) "0" else "1" }
-        fun index() = ids.joinToString("", transform = { id ->
+        fun index(legacy: Boolean = false) = ids.filterNot {
+            legacy && it == LuaPlugin.Timestamp.id && it !in scripts
+        }.joinToString("", transform = { id ->
             "$id\t${scripts[id] ?: "-"}\t${if (id in disabled) 0 else 1}\n"
         })
 
@@ -62,12 +67,34 @@ internal class LuaPluginStore(
             }
             if (state == "0") disabled += id
         }
-        return State(scripts, disabled).also { require(it.index() == text) }
+        // A three-plugin installation could already own pinyin.timestamp as a user script.
+        return State(scripts, disabled).also { require(it.index() == text || it.index(legacy = true) == text) }
     }
 
     private fun current(): State {
         val scripts = if (installed.exists()) readIndex(installed).scripts else emptyMap()
         return State(scripts, (builtinIds + scripts.keys).filterTo(mutableSetOf()) { marker(it).isFile })
+    }
+
+    private fun File.readSettings() = inputStream().use { it.readBounded(256) }
+
+    fun dateTime(): LuaDateTime = synchronized(lock) {
+        if (settings.exists()) LuaDateTime.decode(settings.readSettings()) else LuaDateTime()
+    }
+
+    fun setDateTime(value: LuaDateTime, reload: (String) -> Boolean) = synchronized(lock) {
+        if (dateTime() == value) return@synchronized
+        updateDateTime(value, reload)
+    }
+
+    /** Explicit recovery path; unlike normal edits, this may replace an invalid settings file. */
+    fun resetDateTime(reload: (String) -> Boolean) = synchronized(lock) {
+        updateDateTime(LuaDateTime(), reload)
+    }
+
+    private fun updateDateTime(value: LuaDateTime, reload: (String) -> Boolean) {
+        val state = current()
+        apply(state, state, reload, value)
     }
 
     fun contains(id: String): Boolean = synchronized(lock) { id in current().ids }
@@ -93,7 +120,8 @@ internal class LuaPluginStore(
 
     fun entries(openAsset: (String) -> InputStream): List<LuaEntry> = synchronized(lock) {
         val state = current()
-        (builtinIds + state.scripts.keys.sorted()).map { id ->
+        val dateTime = runCatching { dateTime() }.getOrNull()
+        (displayBuiltinIds + state.scripts.keys.filterNot { it in builtinIds }.sorted()).map { id ->
             val digest = state.scripts[id]
             // Only the catalog can show a damaged installation by its indexed ID.
             // Never substitute the APK's metadata for an unreadable override.
@@ -108,7 +136,9 @@ internal class LuaPluginStore(
             } catch (_: NoSuchElementException) {
                 null // Missing required header field.
             }
-            LuaEntry(id, metadata, id !in state.disabled, digest != null)
+            LuaEntry(id, metadata, id !in state.disabled, digest != null,
+                dateTime?.let { config -> LuaPlugin.entries.find { it.id == id }?.let(config::shortcut) },
+                dateTime != null)
         }
     }
 
@@ -184,10 +214,14 @@ internal class LuaPluginStore(
     }
 
     /** Keep old immutable bodies until both the native readback and any restore work succeed. */
-    private fun apply(old: State, next: State, reload: (String) -> Boolean, after: () -> Unit = {}) {
+    private fun apply(
+        old: State, next: State, reload: (String) -> Boolean,
+        dateTime: LuaDateTime? = null, after: () -> Unit = {},
+    ) {
         val previous = active.takeIf { it.isFile }?.readBytes()
         val previousIndex = installed.takeIf { it.isFile }?.readBytes()
-        val token = if (previous != null || next.scripts.isNotEmpty()) {
+        val previousSettings = if (dateTime != null && settings.exists()) settings.readSettings() else null
+        val token = if (previous != null || next.scripts.isNotEmpty() || dateTime != null) {
             UUID.randomUUID().toString().replace("-", "")
         } else null
         val ids = (old.ids + next.ids).toSet()
@@ -195,6 +229,10 @@ internal class LuaPluginStore(
         var reloading = false
         try {
             writeMarkers(ids, next.disabled)
+            if (dateTime != null) {
+                settings.replace(dateTime.takeUnless { it == LuaDateTime() }?.encode()?.toByteArray())
+                check(this.dateTime() == dateTime)
+            }
             if (token != null) {
                 val index = next.index().toByteArray()
                 require(index.size <= LuaSource.MAX_BYTES)
@@ -207,6 +245,7 @@ internal class LuaPluginStore(
         } catch (failure: Throwable) {
             fun rollback(action: () -> Unit) = runCatching(action).onFailure(failure::addSuppressed)
             rollback { writeMarkers(ids, previousDisabled) }
+            if (dateTime != null) rollback { settings.replace(previousSettings) }
             if (token != null) {
                 rollback { installed.replace(previousIndex) }
                 rollback { active.replace(previous) }
@@ -225,6 +264,8 @@ internal class LuaPluginStore(
         val state = current()
         zip.putNextEntry(ZipEntry("$DIR/$INDEX"))
         zip.write(state.index().toByteArray())
+        zip.putNextEntry(ZipEntry("$DIR/$DATETIME"))
+        zip.write(dateTime().encode().toByteArray())
         for ((id, hash) in state.scripts) {
             val source = readScript(directory, id, hash)
             zip.putNextEntry(ZipEntry("$DIR/${source.fileName}"))
@@ -249,11 +290,13 @@ internal class LuaPluginStore(
             require(!isLuaPath(path) || path == "config/lua" || path.startsWith("config/lua/"))
         }
         val old = current()
+        val snapshot = dir.resolve(DATETIME)
+        val dateTime = if (snapshot.exists()) LuaDateTime.decode(snapshot.readSettings()) else null
         val next = if (dir.exists()) {
             require(!config.exists())
             val state = readIndex(dir.resolve(INDEX))
             val expected = state.scripts.map { (id, hash) -> "$id.$hash.lua" }.toSet() + INDEX
-            require(dir.list()?.toSet() == expected)
+            require(dir.list()?.toSet() == if (dateTime == null) expected else expected + DATETIME)
             for ((id, hash) in state.scripts) verify(readScript(dir, id, hash))
             state
         } else {
@@ -267,7 +310,7 @@ internal class LuaPluginStore(
                 require(file.isFile && file.length() == 0L && file.name == "$id.disabled" && id in builtinIds)
                 id
             }
-            if (config.exists()) old.copy(disabled = old.disabled - builtinIds + disabled) else old
+            if (config.exists()) old.copy(disabled = old.disabled - legacyIds + disabled) else old
         }
         // The generic merge must never copy marker files over the just-restored state.
         if (config.exists()) check(config.deleteRecursively())
@@ -282,13 +325,18 @@ internal class LuaPluginStore(
                 throw failure
             }
         }
-        apply(old, next, reload, copyOtherData)
+        apply(old, next, reload, dateTime = dateTime, after = copyOtherData)
     }
 
     companion object {
         private val lock = Any()
         val builtinIds = LuaPlugin.entries.map { it.id }.toSet()
+        val displayBuiltinIds = listOf(
+            LuaPlugin.Date.id, LuaPlugin.Time.id, LuaPlugin.Timestamp.id, LuaPlugin.Symbol.id,
+        )
         private val digestPattern = Regex("[0-9a-f]{64}")
+        private val legacyIds = builtinIds - LuaPlugin.Timestamp.id
+        private const val DATETIME = "datetime.tsv"
         private const val INDEX = "installed.tsv"
         private const val DIR = "lua-plugins"
 

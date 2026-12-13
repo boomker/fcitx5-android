@@ -20,7 +20,29 @@ using namespace std::chrono_literals;
 constexpr size_t MaxResults = 64;
 constexpr size_t MemoryLimit = 2 * 1024 * 1024;
 constexpr size_t MaxPlugins = 32;
-constexpr std::string_view Builtins[] = {"pinyin.date", "pinyin.time", "pinyin.symbol"};
+constexpr std::string_view Builtins[] = {"pinyin.date", "pinyin.time", "pinyin.symbol", "pinyin.timestamp"};
+
+struct Shortcut {
+    std::string code;
+    std::string_view trigger;
+    std::string formats;
+    std::string order;
+    bool prefix = false;
+};
+
+struct DateTimeConfig {
+    Shortcut date{"orq", "日期", "111000000000", "0123456789ab"};
+    Shortcut time{"osj", "时间", "111000000", "012345678"};
+    Shortcut timestamp{"ots", "时间戳", {}, {}};
+
+    const Shortcut *forPlugin(std::string_view id) const {
+        if (id == "pinyin.date") return &date;
+        if (id == "pinyin.time") return &time;
+        if (id == "pinyin.timestamp") return &timestamp;
+        return nullptr;
+    }
+    bool read(const fs::path &path);
+};
 
 bool validId(std::string_view id) {
     constexpr std::string_view chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -42,7 +64,7 @@ class Plugin {
     };
     std::vector<Entry> entries;
 
-    std::string init(std::string_view source) {
+    std::string init(std::string_view source, const Shortcut *options) {
         if (source.empty() || source.size() > MaxBytes || source.find('\0') != source.npos)
             return "Invalid Lua source size or content";
         if (source.starts_with("\xef\xbb\xbf")) source.remove_prefix(3);
@@ -54,11 +76,13 @@ class Plugin {
         auto *L = state_.get();
         if (!L) return "Lua memory limit";
         input_ = source;
+        options_ = options;
         deadline_ = Clock::now() + 50ms;
         remaining_ = 500000;
         lua_sethook(L, hook, LUA_MASKCOUNT, 250);
         lua_pushcfunction(L, initialize);
         const int status = lua_pcall(L, 0, 2, 0);
+        options_ = nullptr;
         input_ = {};
         if (status != LUA_OK || Clock::now() > deadline_) {
             if (status == LUA_ERRMEM) return "Lua memory limit";
@@ -131,6 +155,7 @@ class Plugin {
     int remaining_ = 0;
     bool expired_ = false;
     std::string_view input_, method_;
+    const Shortcut *options_ = nullptr; // only during protected initialization
     std::unique_ptr<lua_State, decltype(&lua_close)> state_{nullptr, lua_close};
 
     std::string field(int index) {
@@ -181,7 +206,16 @@ class Plugin {
         if (luaL_loadbufferx(L, LuaSandbox, sizeof(LuaSandbox) - 1, "=sandbox", "t"))
             return lua_error(L);
         lua_pushcfunction(L, method);
-        lua_call(L, 1, 3); // env, finish, invoke
+        const auto *options = self(L).options_;
+        if (options && !options->formats.empty()) {
+            lua_pushlstring(L, options->formats.data(), options->formats.size());
+            lua_pushboolean(L, options->prefix);
+            lua_pushlstring(L, options->order.data(), options->order.size());
+            lua_call(L, 4, 3);
+        } else {
+            lua_call(L, 1, 3);
+        }
+        // The sandbox returned env, finish, invoke.
         auto source = self(L).input_;
         if (luaL_loadbufferx(L, source.data(), source.size(), "=plugin", "t")) return lua_error(L);
         lua_pushvalue(L, 1);
@@ -208,6 +242,56 @@ std::optional<std::string> readFile(const fs::path &path, size_t limit) {
     std::string bytes(size, '\0');
     if (!file.read(bytes.data(), size) || file.peek() != EOF) return {};
     return bytes;
+}
+
+bool DateTimeConfig::read(const fs::path &path) {
+    std::error_code ec;
+    if (fs::symlink_status(path, ec).type() == fs::file_type::not_found) return true;
+    const auto bytes = readFile(path, 256);
+    if (!bytes) return false;
+    std::string_view data(*bytes);
+    auto consume = [&](std::string_view value) {
+        if (!data.starts_with(value)) return false;
+        data.remove_prefix(value.size());
+        return true;
+    };
+    std::set<std::string_view> codes;
+    auto code = [&](Shortcut &entry, char separator) {
+        auto end = data.find(separator);
+        if (end > 32) return false;
+        auto value = data.substr(0, end);
+        if (value.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != value.npos ||
+            (!value.empty() && !codes.insert(value).second)) return false;
+        entry.code = value;
+        data.remove_prefix(end + 1);
+        return true;
+    };
+    auto mask = [&](Shortcut &entry) {
+        auto value = data.substr(0, entry.formats.size());
+        if (value.size() != entry.formats.size() || value.find_first_not_of("01") != value.npos ||
+            value.find('1') == value.npos) return false;
+        entry.formats = value;
+        data.remove_prefix(value.size());
+        return true;
+    };
+    if (!consume("date\t") || !code(date, '\t') || !mask(date) || !consume("\ntime\t") ||
+        !code(time, '\t') || !mask(time) || !consume("\t")) return false;
+    time.prefix = consume("1");
+    if (!time.prefix && !consume("0")) return false;
+    if (!consume("\ntimestamp\t") || !code(timestamp, '\n')) return false;
+    if (data.empty()) return true;
+    bool changed = false;
+    auto order = [&](Shortcut &entry) {
+        auto value = data.substr(0, entry.order.size());
+        if (!std::is_permutation(value.begin(), value.end(), entry.order.begin(), entry.order.end()))
+            return false;
+        changed |= value != entry.order;
+        entry.order = value;
+        data.remove_prefix(value.size());
+        return true;
+    };
+    return consume("order\t") && order(date) && consume("\t") && order(time) &&
+           consume("\n") && data.empty() && changed;
 }
 
 struct Manifest {
@@ -241,7 +325,7 @@ struct Manifest {
 
 std::string validate(std::string_view id, std::string_view source) {
     if (!validId(id)) return "Invalid Lua plugin ID";
-    return Plugin().init(source);
+    return Plugin().init(source, DateTimeConfig{}.forPlugin(id));
 }
 
 struct Runtime::Registry {
@@ -258,10 +342,9 @@ struct Runtime::Registry {
         }
 
         Result match(std::string_view text, std::string_view method, bool quick) const {
-            Result result;
-            if (text.empty() || text.size() > 512) return result;
+            if (text.empty() || text.size() > 512) return {};
             const auto found = exact.find(text);
-            if (found == exact.end() && patterns.empty()) return result;
+            if (found == exact.end() && patterns.empty()) return {};
             std::vector<const Entry *> matches;
             if (found != exact.end()) matches = found->second;
             for (const auto *entry : patterns) {
@@ -274,6 +357,12 @@ struct Runtime::Registry {
                 std::sort(matches.begin(), matches.end(),
                           [](auto *a, auto *b) { return a->order < b->order; });
             }
+            return dispatch(matches, text, method, quick);
+        }
+
+        static Result dispatch(const std::vector<const Entry *> &matches, std::string_view text,
+                               std::string_view method, bool quick) {
+            Result result;
             // A plugin cannot multiply its budget by registering more callbacks.
             // Entries belonging to one plugin are adjacent in registration order.
             Plugin *owner = nullptr;
@@ -293,11 +382,12 @@ struct Runtime::Registry {
     } inputs, candidates;
     std::vector<std::unique_ptr<Plugin>> plugins;
     std::map<std::string, const Entry *, std::less<>> commands;
+    std::map<std::string, std::vector<const Entry *>, std::less<>> codes;
     int order = 0;
 
-    bool add(std::string_view source) {
+    bool add(std::string_view source, const Shortcut *shortcut) {
         auto plugin = std::make_unique<Plugin>();
-        if (!plugin->init(source).empty()) return false;
+        if (!plugin->init(source, shortcut).empty()) return false;
         for (const auto &entry : plugin->entries) {
             if (entry.kind == "command" && commands.contains(entry.key)) return false;
         }
@@ -307,6 +397,9 @@ struct Runtime::Registry {
                 commands.emplace(entry.key, &entry);
             else
                 (entry.kind == "input" ? inputs : candidates).add(entry);
+            if (shortcut && !shortcut->code.empty() && entry.kind == "candidate" &&
+                entry.key == shortcut->trigger)
+                codes[shortcut->code].push_back(&entry);
         }
         plugins.push_back(std::move(plugin));
         return true;
@@ -325,6 +418,17 @@ std::string Runtime::reload() {
     Manifest manifest;
     bool complete = manifest.read(users / "active.tsv");
     if (!complete) manifest = {};
+    DateTimeConfig settings;
+    if (!settings.read(users / "datetime.tsv")) {
+        if (!coldStart) return {};
+        // A partial cold start keeps ordinary triggers with default formats,
+        // but must not dispatch any unverified shortcut, even a default one.
+        complete = false;
+        settings = {};
+        settings.date.code.clear();
+        settings.time.code.clear();
+        settings.timestamp.code.clear();
+    }
     std::string bits;
     auto next = std::make_unique<Registry>();
     auto load = [&](const std::string &id, bool builtin) {
@@ -340,7 +444,7 @@ std::string Runtime::reload() {
             readFile(imported ? users / (id + "." + active->second + ".lua") : builtins / (id + ".lua"),
                      MaxBytes);
         if (!source || (imported && !verify_(*source, active->second))) return false;
-        return next->add(*source);
+        return next->add(*source, settings.forPlugin(id));
     };
     for (auto builtin : Builtins) complete &= load(std::string(builtin), true);
     for (const auto &[id, digest] : manifest.active) {
@@ -356,6 +460,13 @@ std::string Runtime::reload() {
 
 Result Runtime::candidate(std::string_view text, std::string_view method) {
     return registry_->candidates.match(text, method, false);
+}
+
+Result Runtime::codeTrigger(std::string_view code, std::string_view method) {
+    const auto it = registry_->codes.find(code);
+    if (it == registry_->codes.end()) return {};
+    // Only the selected plugin's literal registration sees the Chinese trigger.
+    return Registry::Index::dispatch(it->second, it->second.front()->key, method, false);
 }
 
 Result Runtime::quickPhrase(std::string_view input, std::string_view method) {
