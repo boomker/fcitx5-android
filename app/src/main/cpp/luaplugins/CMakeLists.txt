@@ -1,0 +1,7 @@
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS sandbox.lua)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/sandbox.lua" LUA_SANDBOX)
+configure_file(sandbox.h.in sandbox.h @ONLY)
+add_library(lua-plugins STATIC runtime.cpp)
+target_include_directories(lua-plugins PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(lua-plugins PUBLIC cxx_std_20)
+target_link_libraries(lua-plugins PRIVATE Lua::Library)

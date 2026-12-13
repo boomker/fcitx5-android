@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.data.DataManager
@@ -60,7 +59,8 @@ import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginCatalog
 import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginStore
-import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPlugin
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaEntry
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaSource
 import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPluginStore
 import org.fxboomk.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fxboomk.fcitx5.android.ui.common.withDeterminateProgressDialog
@@ -68,6 +68,7 @@ import org.fxboomk.fcitx5.android.ui.main.settings.plugin.js.JsPluginsActivity
 import org.fxboomk.fcitx5.android.utils.LongClickPreference
 import org.fxboomk.fcitx5.android.utils.addCategory
 import org.fxboomk.fcitx5.android.utils.addPreference
+import org.fxboomk.fcitx5.android.utils.queryFileName
 import org.fxboomk.fcitx5.android.utils.toast
 import splitties.resources.styledColor
 import timber.log.Timber
@@ -123,24 +124,25 @@ class PluginFragment : PaddingPreferenceFragment() {
     }
 
     private var pendingLuaExportId: String? = null
-    private val luaStore by lazy {
-        val context = FcitxApplication.getInstance().directBootAwareContext
-        LuaPluginStore(File(context.getExternalFilesDir(null) ?: context.filesDir, "config"))
+    private val luaStore by lazy { LuaPluginStore.appStore() }
+    private var luaEntries = emptyList<LuaEntry>()
+    private var pendingLuaTarget: String? = null
+    private val importLuaLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = pendingLuaTarget.also { pendingLuaTarget = null } ?: return@registerForActivityResult
+        if (uri != null) previewLuaImport(uri, target.ifEmpty { null })
     }
     private var changingLua = false
     private val exportLuaLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         val id = pendingLuaExportId.also { pendingLuaExportId = null }
-        val plugin = LuaPlugin.entries.find { it.id == id } ?: return@registerForActivityResult
-        if (uri == null) return@registerForActivityResult
+        if (uri == null || id == null) return@registerForActivityResult
         val context = requireContext()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    checkNotNull(context.contentResolver.openOutputStream(uri)).use {
-                        plugin.export(it, context.assets::open)
-                    }
+                    val bytes = luaStore.export(id, context.assets::open)
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                 }
             }
             if (!isAdded) return@launch
@@ -162,6 +164,7 @@ class PluginFragment : PaddingPreferenceFragment() {
         selectedTab = savedInstanceState?.getInt(STATE_SELECTED_TAB, TAB_FCITX)
             ?.takeIf { it in TAB_FCITX..TAB_LUA } ?: TAB_FCITX
         pendingJsExportId = savedInstanceState?.getString(STATE_PENDING_JS_EXPORT_ID)
+        pendingLuaTarget = savedInstanceState?.getString(STATE_PENDING_LUA_TARGET)
         pendingLuaExportId = savedInstanceState?.getString(STATE_PENDING_LUA_EXPORT_ID)
         super.onCreate(savedInstanceState)
     }
@@ -208,6 +211,7 @@ class PluginFragment : PaddingPreferenceFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt(STATE_SELECTED_TAB, selectedTab)
         pendingJsExportId?.let { outState.putString(STATE_PENDING_JS_EXPORT_ID, it) }
+        pendingLuaTarget?.let { outState.putString(STATE_PENDING_LUA_TARGET, it) }
         pendingLuaExportId?.let { outState.putString(STATE_PENDING_LUA_EXPORT_ID, it) }
         super.onSaveInstanceState(outState)
     }
@@ -249,7 +253,8 @@ class PluginFragment : PaddingPreferenceFragment() {
         super.onResume()
         (requireActivity() as MainActivity).findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.js_voice_add_fab)
             .setOnClickListener {
-                startActivity(JsPluginsActivity.intent(requireContext()))
+                if (selectedTab == TAB_LUA) pickLuaSource(null)
+                else startActivity(JsPluginsActivity.intent(requireContext()))
             }
         updateJsPluginFabVisibility()
         requireContext().registerReceiver(packageChangeReceiver, IntentFilter().apply {
@@ -264,7 +269,7 @@ class PluginFragment : PaddingPreferenceFragment() {
         ) { trigger ->
             if (trigger != null) {
                 DataManager.whenSynced {
-                    if (selectedTab != TAB_LUA) showManagePluginsDialog()
+                    if (selectedTab == TAB_LUA) showLuaManager() else showManagePluginsDialog()
                 }
                 (requireActivity() as MainActivity).viewModel.clearPluginMenuTrigger()
             }
@@ -302,8 +307,10 @@ class PluginFragment : PaddingPreferenceFragment() {
     private fun updateJsPluginFabVisibility() {
         if (!isAdded) return
         with((requireActivity() as MainActivity).viewModel) {
-            setPluginJsTabVisible(selectedTab == TAB_JS)
-            if (selectedTab == TAB_LUA) disablePluginMenu() else enablePluginMenu()
+            requireActivity().findViewById<View>(R.id.js_voice_add_fab).contentDescription =
+                getString(if (selectedTab == TAB_LUA) R.string.lua_add else R.string.js_voice_add)
+            setPluginJsTabVisible(selectedTab == TAB_JS || selectedTab == TAB_LUA)
+            enablePluginMenu()
         }
     }
 
@@ -422,21 +429,30 @@ class PluginFragment : PaddingPreferenceFragment() {
         }
 
     private fun loadLuaPlugins(screen: PreferenceScreen) {
+        luaEntries = emptyList()
+        val assets = requireContext().assets
         lifecycleScope.launch {
-            val enabled = withContext(Dispatchers.IO) { luaStore.enabled() }
+            val result = withContext(Dispatchers.IO) { runCatching { luaStore.entries(assets::open) } }
             if (!isAdded || preferenceScreen !== screen) return@launch
-            LuaPlugin.entries.forEach { plugin ->
-                val checked = plugin in enabled
+            luaEntries = result.getOrElse {
+                Timber.e(it, "Cannot read Lua catalog")
+                requireContext().toast(R.string.lua_update_failed)
+                return@launch
+            }
+            luaEntries.forEach { plugin ->
+                val checked = plugin.enabled
                 screen.addPreference(object : Preference(requireContext()) {
                     init {
-                        setTitle(plugin.title)
+                        title = luaTitle(plugin)
                         isIconSpaceReserved = false
                         isSingleLineTitle = false
-                        summary = getString(
+                        summary = if (plugin.metadata == null) {
+                            "${luaOrigin(plugin)} · ${getString(R.string._not_available_)}"
+                        } else getString(
                             R.string.js_plugin_row_summary,
-                            plugin.version,
-                            getString(R.string.js_plugin_source_builtin),
-                            plugin.command,
+                            plugin.metadata.version,
+                            luaOrigin(plugin),
+                            if (plugin.imported) plugin.id else requireNotNull(plugin.builtin).command,
                         )
                         widgetLayoutResource = R.layout.preference_lua_switch
                         setOnPreferenceClickListener {
@@ -451,12 +467,14 @@ class PluginFragment : PaddingPreferenceFragment() {
                         toggle.contentDescription = title
                         toggle.setOnCheckedChangeListener(null)
                         toggle.isChecked = checked
-                        toggle.isEnabled = !changingLua
+                        toggle.isEnabled = !changingLua && plugin.metadata != null
                         toggle.setOnCheckedChangeListener { button, requested ->
                             if (requested == checked) return@setOnCheckedChangeListener
                             // Keep the persisted value until reload succeeds and the screen rebinds.
                             button.isChecked = checked
-                            if (!changingLua) changeLuaPlugin(plugin, requested)
+                            changeLuaPlugin {
+                                luaStore.setEnabled(plugin.id, requested, FcitxDaemon::applyLuaPlugins)
+                            }
                         }
                     }
                 })
@@ -464,40 +482,158 @@ class PluginFragment : PaddingPreferenceFragment() {
         }
     }
 
-    private fun changeLuaPlugin(plugin: LuaPlugin, enabled: Boolean) {
+    private fun changeLuaPlugin(action: () -> Unit) {
+        if (changingLua) return
         changingLua = true
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { luaStore.setEnabled(plugin, enabled, FcitxDaemon::reloadLuaPlugins) }
+            val result = try {
+                withContext(Dispatchers.IO) { runCatching(action) }
+            } finally {
+                changingLua = false
             }
-            changingLua = false
             if (!isAdded) return@launch
             result.onFailure {
-                Timber.e(it, "Could not update %s", plugin.id)
+                Timber.e(it, "Could not update Lua plugins")
                 requireContext().toast(R.string.lua_update_failed)
             }
             if (selectedTab == TAB_LUA) preferenceScreen = createPreferenceScreen()
         }
     }
 
-    private fun showLuaDetails(plugin: LuaPlugin) {
-        val fields = listOf(
-            R.string.js_plugin_name to getString(plugin.title),
-            R.string.js_plugin_version to plugin.version,
-            R.string.js_plugin_source to getString(R.string.js_plugin_source_builtin),
-            R.string.lua_description to getString(plugin.description, plugin.example),
-            R.string.lua_trigger to (plugin.trigger ?: getString(R.string.js_plugin_tags_none)),
-            R.string.lua_command to plugin.command,
-        )
+    private fun luaTitle(plugin: LuaEntry): String = if (plugin.imported) plugin.metadata?.name ?: plugin.id
+        else getString(requireNotNull(plugin.builtin).title)
+
+    private fun luaOrigin(plugin: LuaEntry) = getString(when {
+        !plugin.imported -> R.string.js_plugin_source_builtin
+        plugin.builtin != null -> R.string.js_plugin_override
+        else -> R.string.js_plugin_source_imported
+    })
+
+    private fun pickLuaSource(target: String?) {
+        if (changingLua) return
+        // Empty string denotes Add. A missing restored target must never become Add.
+        pendingLuaTarget = target.orEmpty()
+        importLuaLauncher.launch("*/*")
+    }
+
+    private fun previewLuaImport(uri: Uri, target: String?) {
+        val resolver = requireContext().contentResolver
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    require(resolver.queryFileName(uri)?.endsWith(".lua", ignoreCase = true) == true)
+                    val source = checkNotNull(resolver.openInputStream(uri)).use(LuaSource::read)
+                    // The picker can return before the restored tab has loaded its rows.
+                    source to luaStore.contains(source.id)
+                }
+            }
+            if (!isAdded) return@launch
+            val (source, existing) = result.getOrElse {
+                requireContext().toast(R.string.lua_invalid_source)
+                return@launch
+            }
+            if (target != null && target != source.id) {
+                requireContext().toast(getString(R.string.js_plugin_upgrade_wrong_id, target))
+                return@launch
+            }
+            if (target == null && source.id in LuaPluginStore.builtinIds) {
+                requireContext().toast(getString(R.string.js_voice_import_failed_reserved_id, source.id))
+                return@launch
+            }
+            val message = buildList {
+                add(getString(R.string.js_voice_import_dialog_id, source.id))
+                add(getString(R.string.js_voice_import_dialog_name, source.metadata.name))
+                add(getString(R.string.js_voice_import_dialog_version, source.metadata.version))
+                if (existing || target != null) add(getString(R.string.js_voice_import_dialog_replace))
+            }
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.js_plugin_import_source)
+                .setMessage(message.joinToString("\n\n"))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.import_) { _, _ ->
+                    changeLuaPlugin {
+                        val confirmedId = target ?: source.id.takeIf { existing }
+                        luaStore.install(source, confirmedId, FcitxDaemon::applyLuaPlugins)
+                    }
+                }.show()
+        }
+    }
+
+    private fun showLuaManager() {
+        val entries = luaEntries
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.manage_plugins)
+            .setItems(entries.map {
+                val label = if (it.metadata == null) getString(R.string._not_available_) else luaTitle(it)
+                "$label · ${it.id}"
+            }.toTypedArray()) { _, i ->
+                showLuaActions(entries[i])
+            }
+            .setNeutralButton(R.string.lua_add) { _, _ -> pickLuaSource(null) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showLuaActions(plugin: LuaEntry) {
+        val builtin = plugin.builtin != null
+        val actions = buildList<Pair<Int, () -> Unit>> {
+            if (plugin.metadata != null) {
+                add(R.string.js_plugin_export_source to {
+                    pendingLuaExportId = plugin.id
+                    exportLuaLauncher.launch("${plugin.id}.lua")
+                })
+            }
+            add((if (builtin) R.string.js_plugin_import_source else R.string.llm_local_model_manage_upgrade) to {
+                pickLuaSource(plugin.id)
+            })
+            if (plugin.imported) {
+                val action = if (builtin) R.string.lua_restore_builtin else R.string.uninstall_plugin
+                add(action to {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle(action)
+                        .setMessage(getString(
+                            if (builtin) R.string.lua_restore_confirm else R.string.uninstall_plugin_confirm,
+                            plugin.id,
+                        ))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(action) { _, _ ->
+                            changeLuaPlugin {
+                                if (builtin) luaStore.restoreBuiltin(plugin.id, FcitxDaemon::applyLuaPlugins)
+                                else luaStore.uninstall(plugin.id, FcitxDaemon::applyLuaPlugins)
+                            }
+                        }.show()
+                })
+            }
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(plugin.id)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, i -> actions[i].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showLuaDetails(plugin: LuaEntry) {
+        val metadata = plugin.metadata ?: return showLuaActions(plugin)
+        val fields = buildList {
+            add(R.string.js_plugin_name to luaTitle(plugin))
+            add(R.string.js_plugin_version to metadata.version)
+            add(R.string.js_plugin_source to luaOrigin(plugin))
+            metadata.author?.let { add(R.string.lua_author to it) }
+            if (plugin.imported) {
+                metadata.description?.let { add(R.string.lua_description to it) }
+            } else {
+                val builtin = requireNotNull(plugin.builtin)
+                add(R.string.lua_description to getString(builtin.description, builtin.example))
+                add(R.string.lua_trigger to (builtin.trigger ?: getString(R.string.js_plugin_tags_none)))
+                add(R.string.lua_command to builtin.command)
+            }
+        }
         AlertDialog.Builder(requireContext())
             .setTitle(plugin.id)
             .setMessage(fields.joinToString("\n\n") { (label, value) ->
                 getString(label) + getString(R.string.js_plugin_colon) + value
             })
-            .setNeutralButton(R.string.js_plugin_export_source) { _, _ ->
-                pendingLuaExportId = plugin.id
-                exportLuaLauncher.launch(plugin.fileName)
-            }
+            .setNeutralButton(R.string.manage_plugins) { _, _ -> showLuaActions(plugin) }
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }
@@ -1021,6 +1157,7 @@ class PluginFragment : PaddingPreferenceFragment() {
         private const val TAB_FCITX = 0
         private const val TAB_JS = 1
         private const val TAB_LUA = 2
+        private const val STATE_PENDING_LUA_TARGET = "pending_lua_target"
         private const val STATE_PENDING_LUA_EXPORT_ID = "pending_lua_export_id"
     }
 

@@ -222,11 +222,18 @@ object FcitxDaemon {
      */
     fun isRunning(): Boolean = realFcitx.isReady
 
+    internal fun validateLuaPlugin(id: String, source: ByteArray) =
+        realFcitx.validateLuaPlugin(id, source)
+
     /** Called on IO. Serialize with restart so a queued reload cannot be lost on shutdown. */
-    internal fun reloadLuaPlugins(expected: String): Boolean = lock.withLock {
+    internal fun reloadLuaPlugins(expected: String): Boolean = reloadLuaPlugins(expected, allowStopped = true)
+
+    // Installing a script needs an actual readback to catch conflicts with other plugins.
+    internal fun applyLuaPlugins(expected: String): Boolean = reloadLuaPlugins(expected, allowStopped = false)
+
+    private fun reloadLuaPlugins(expected: String, allowStopped: Boolean): Boolean = lock.withLock {
         when (realFcitx.lifecycle.currentState) {
-            // The next startup reads the persisted markers before registering extensions.
-            FcitxLifecycle.State.STOPPED, FcitxLifecycle.State.STOPPING -> true
+            FcitxLifecycle.State.STOPPED, FcitxLifecycle.State.STOPPING -> allowStopped
             FcitxLifecycle.State.STARTING, FcitxLifecycle.State.READY -> runBlocking {
                 realFcitx.reloadLuaPlugins() == expected
             }

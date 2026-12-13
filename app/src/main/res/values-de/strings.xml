@@ -1350,6 +1350,11 @@
     <string name="lua_export_success">Lua-Quellcode exportiert.</string>
     <string name="lua_export_failed">Lua-Quellcode konnte nicht exportiert werden: %1$s</string>
     <string name="lua_update_failed">Einstellungen für Lua-Plugins konnten nicht angewendet werden.</string>
+    <string name="lua_add">Lua-Plugin hinzufügen</string>
+    <string name="lua_author">Autor</string>
+    <string name="lua_restore_builtin">Integrierte Version wiederherstellen</string>
+    <string name="lua_restore_confirm">Angepassten Quelltext für %1$s entfernen und die integrierte Version wiederherstellen? Der Schalter bleibt unverändert.</string>
+    <string name="lua_invalid_source">Wählen Sie eine UTF-8-Datei mit der Endung .lua und einem gültigen Plugin-Header (max. 256 KiB).</string>
     <string name="fcitx_plugins">Fcitx-Plugins</string>
     <string name="no_installed_js_plugins">Keine JS-Plugins installiert</string>
     <string name="js_plugin_builtin">Integriert</string>

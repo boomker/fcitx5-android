@@ -15,24 +15,27 @@ import org.junit.rules.TemporaryFolder
 class LuaPluginTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private fun newStore(config: File = folder.root) =
+        LuaPluginStore(config, folder.root.resolve("private")) { _, _ -> error("Unexpected validation") }
+
     @Test
     fun everyCombinationSurvivesReopeningAndOnlyChangesReload() {
         val plugins = LuaPlugin.entries
         val states = mutableListOf<String>()
-        assertEquals(plugins.toSet(), LuaPluginStore(folder.root).enabled())
+        assertEquals(plugins.toSet(), newStore().enabled())
         for (mask in listOf(6, 4, 5, 1, 0, 2, 3, 7, 7)) {
             val expected = plugins.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.toSet()
             for (plugin in plugins) {
-                LuaPluginStore(folder.root).setEnabled(plugin, plugin in expected) { states.add(it) }
+                newStore().setEnabled(plugin, plugin in expected) { states.add(it) }
             }
-            assertEquals(expected, LuaPluginStore(folder.root).enabled())
+            assertEquals(expected, newStore().enabled())
         }
         assertEquals(listOf("011", "001", "101", "100", "000", "010", "110", "111"), states)
     }
 
     @Test
     fun rejectedAndThrowingReloadRestoreBothDiskAndEngine() {
-        val store = LuaPluginStore(folder.root)
+        val store = newStore()
         val states = mutableListOf<String>()
         store.setEnabled(LuaPlugin.Symbol, false) { states.add(it) }
         assertThrows(IllegalStateException::class.java) {
@@ -46,12 +49,12 @@ class LuaPluginTest {
             }
         }
         assertEquals(listOf("110", "100", "110", "111", "110"), states)
-        assertEquals(setOf(LuaPlugin.Date, LuaPlugin.Time), LuaPluginStore(folder.root).enabled())
+        assertEquals(setOf(LuaPlugin.Date, LuaPlugin.Time), newStore().enabled())
     }
 
     @Test
     fun unwritableConfigDoesNotReload() {
-        val store = LuaPluginStore(folder.newFile())
+        val store = newStore(folder.newFile())
         assertThrows(IOException::class.java) {
             store.setEnabled(LuaPlugin.Date, false) { error("Unexpected reload") }
         }
@@ -60,7 +63,7 @@ class LuaPluginTest {
     @Test
     fun exportsExactStandaloneScriptsWithLicenseEvenWhenDisabled() {
         val root = File("../lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin")
-        val store = LuaPluginStore(folder.root)
+        val store = newStore()
         assertEquals(listOf("pinyin.date", "pinyin.time", "pinyin.symbol"), LuaPlugin.entries.map { it.id })
         for (plugin in LuaPlugin.entries) {
             store.setEnabled(plugin, false) { true }

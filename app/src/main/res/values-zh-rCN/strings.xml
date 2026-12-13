@@ -1254,6 +1254,11 @@
     <string name="lua_export_success">已导出 Lua 源码。</string>
     <string name="lua_export_failed">导出 Lua 源码失败：%1$s</string>
     <string name="lua_update_failed">未能应用 Lua 插件设置。</string>
+    <string name="lua_add">添加 Lua 插件</string>
+    <string name="lua_author">作者</string>
+    <string name="lua_restore_builtin">恢复内置</string>
+    <string name="lua_restore_confirm">删除 %1$s 的自定义源码，恢复应用内置版本？启用状态保持不变。</string>
+    <string name="lua_invalid_source">请选择具有有效插件头的 UTF-8 编码 .lua 文件，大小不超过 256 KiB。</string>
     <string name="fcitx_plugins">Fcitx 插件</string>
     <string name="no_installed_js_plugins">当前没有已安装的 JS 插件</string>
     <string name="js_plugin_builtin">内置</string>

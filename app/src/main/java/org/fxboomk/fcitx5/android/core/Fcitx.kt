@@ -103,6 +103,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun save() = withFcitxContext { saveFcitxState() }
     override suspend fun saveNonRimeState() =
         withFcitxContext { saveFcitxStateWithoutRime() }
+    internal fun validateLuaPlugin(id: String, source: ByteArray) = validateFcitxLuaPlugin(id, source)
+
     internal suspend fun reloadLuaPlugins() = withFcitxContext { reloadFcitxLuaPlugins() }
 
     override suspend fun reloadConfig() = withFcitxContext { reloadFcitxConfig() }
@@ -417,6 +419,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun reloadFcitxLuaPlugins(): String?
+
+        @JvmStatic
+        external fun validateFcitxLuaPlugin(id: String, source: ByteArray): String
 
         @JvmStatic
         external fun sendKeyToFcitxString(

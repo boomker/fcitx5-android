@@ -2,7 +2,7 @@
 package org.fxboomk.fcitx5.android.input.plugin.lua
 
 import java.io.ByteArrayOutputStream
-import java.io.File
+import java.util.UUID
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -40,10 +40,57 @@ class LuaPluginIntegrationTest {
     }
 
     @Test
+    fun restrictedValidationAndLiveCommandConflictRestorePreviousManifest() = runBlocking {
+        val prefix = "test.${UUID.randomUUID()}"
+        val client = "LuaPluginImportTest"
+        val store = LuaPluginStore.appStore()
+        val connection = FcitxDaemon.connect(client)
+        val reload = FcitxDaemon::applyLuaPlugins
+        val assets = FcitxApplication.getInstance().directBootAwareContext.assets
+        fun script(id: String, version: String) = LuaSource.read(
+            """
+            -- @id $id
+            -- @name Test
+            -- @api 1
+            -- @version $version
+            function greet(input) return "hello" end
+            ime.register_command("zq", "greet", "test", "none", "test")
+            """.trimIndent().byteInputStream()
+        )
+        val first = script(prefix, "1")
+        val collision = script("$prefix.b", "1")
+        try {
+            withTimeout(30_000) { connection.runOnReady {} }
+            assertTrue(FcitxDaemon.validateLuaPlugin(prefix, "return".toByteArray()).isNotEmpty())
+            assertEquals("", FcitxDaemon.validateLuaPlugin(collision.id, collision.bytes))
+            store.install(first, null, reload)
+            store.setEnabled(prefix, false, reload)
+            val upgrade = script(prefix, "2")
+            store.install(upgrade, prefix, reload)
+            assertFalse(store.entries(assets::open).single { it.id == prefix }.enabled)
+            store.setEnabled(prefix, true, reload)
+            val manifest = DataManager.dataDir.resolve("lua-plugins/active.tsv")
+            val previous = manifest.readBytes()
+            val failure = runCatching { store.install(collision, null, reload) }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertArrayEquals(previous, manifest.readBytes())
+            assertArrayEquals(upgrade.bytes, store.export(prefix, assets::open))
+            assertFalse(store.entries(assets::open).any { it.id == collision.id })
+        } finally {
+            try {
+                store.entries(assets::open).filter { it.id == prefix || it.id == collision.id }.forEach {
+                    store.uninstall(it.id, reload)
+                }
+            } finally {
+                FcitxDaemon.disconnect(client)
+            }
+        }
+    }
+
+    @Test
     fun packagedScriptsMatchInstalledSourcesAndReloadIndependently() = runBlocking {
         val context = FcitxApplication.getInstance().directBootAwareContext
-        val config = File(context.getExternalFilesDir(null) ?: context.filesDir, "config")
-        val store = LuaPluginStore(config)
+        val store = LuaPluginStore.appStore()
         val original = store.enabled()
         val client = "LuaPluginIntegrationTest"
         val connection = FcitxDaemon.connect(client)
@@ -52,7 +99,7 @@ class LuaPluginIntegrationTest {
             LuaPlugin.entries.forEach { plugin ->
                 store.setEnabled(plugin, plugin in plugins, FcitxDaemon::reloadLuaPlugins)
             }
-            assertEquals(plugins, LuaPluginStore(config).enabled())
+            assertEquals(plugins, LuaPluginStore.appStore().enabled())
         }
         try {
             ready()
@@ -73,9 +120,11 @@ class LuaPluginIntegrationTest {
             } finally {
                 assertSerialized(FcitxDaemon::startFcitx)
             }
-            assertSerialized { assertTrue(FcitxDaemon.reloadLuaPlugins("010")) }
+            val manifest = DataManager.dataDir.resolve("lua-plugins/active.tsv")
+            val expected = if (manifest.isFile) "010:" + manifest.readLines().first() else "010"
+            assertSerialized { assertTrue(FcitxDaemon.reloadLuaPlugins(expected)) }
             ready()
-            assertTrue(FcitxDaemon.reloadLuaPlugins("010"))
+            assertTrue(FcitxDaemon.reloadLuaPlugins(expected))
         } finally {
             try {
                 apply(original)

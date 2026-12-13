@@ -1350,6 +1350,11 @@
     <string name="lua_export_success">Lua ソースをエクスポートしました。</string>
     <string name="lua_export_failed">Lua ソースをエクスポートできませんでした：%1$s</string>
     <string name="lua_update_failed">Lua プラグインの設定を適用できませんでした。</string>
+    <string name="lua_add">Lua プラグインを追加</string>
+    <string name="lua_author">作者</string>
+    <string name="lua_restore_builtin">内蔵版に戻す</string>
+    <string name="lua_restore_confirm">%1$s のカスタムソースを削除して内蔵版に戻しますか？有効・無効の設定は維持されます。</string>
+    <string name="lua_invalid_source">有効なプラグインヘッダーを含む UTF-8 の .lua ファイル（256 KiB 以下）を選択してください。</string>
     <string name="fcitx_plugins">Fcitx プラグイン</string>
     <string name="no_installed_js_plugins">インストール済みの JS プラグインはありません</string>
     <string name="js_plugin_builtin">内蔵</string>

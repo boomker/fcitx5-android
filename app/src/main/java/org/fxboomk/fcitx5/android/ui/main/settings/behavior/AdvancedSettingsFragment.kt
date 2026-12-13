@@ -65,8 +65,6 @@ class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance(
                         return@withLoadingDialog
                     }
                     try {
-                        // stop fcitx before overwriting files
-                        FcitxDaemon.stopFcitx()
                         val metadata = withContext(Dispatchers.IO) {
                             val inputStream = cr.openInputStream(uri)!!
                             UserDataManager.import(inputStream).getOrThrow()
@@ -81,7 +79,7 @@ class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance(
                         }
                     } catch (e: Exception) {
                         // restart fcitx in case importing failed
-                        FcitxDaemon.startFcitx()
+                        if (!FcitxDaemon.isRunning()) FcitxDaemon.startFcitx()
                         ctx.importErrorDialog(e)
                     }
                 }

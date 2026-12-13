@@ -52,10 +52,45 @@
 #include "androidaddonloader/androidaddonloader.h"
 #include "androidfrontend/androidfrontend_public.h"
 #include "jni-utils.h"
+#include "luaplugins/loader.h"
 #include "nativestreambuf.h"
 #include "helper-types.h"
 #include "object-conversion.h"
 
+
+// Check the exact bytes compiled by the runtime, including the optional BOM.
+// Reuse Android's SHA-256 implementation only on startup/reload.
+static bool verifyLuaDigest(std::string_view source, std::string_view digest) {
+    auto env = GlobalRef->AttachEnv();
+    auto cls = JRef<jclass>(env, env->FindClass("java/security/MessageDigest"));
+    auto factory = env->GetStaticMethodID(cls, "getInstance", "(Ljava/lang/String;)Ljava/security/MessageDigest;");
+    auto compute = env->GetMethodID(cls, "digest", "([B)[B");
+    auto algorithm = JString(env, "SHA-256");
+    auto hasher = JRef(env, env->CallStaticObjectMethod(cls, factory, *algorithm));
+    if (env->ExceptionCheck() || !*hasher) {
+        env->ExceptionClear();
+        return false;
+    }
+    auto input = JRef<jbyteArray>(env, env->NewByteArray(source.size()));
+    if (!*input) {
+        env->ExceptionClear();
+        return false;
+    }
+    env->SetByteArrayRegion(input, 0, source.size(), reinterpret_cast<const jbyte *>(source.data()));
+    auto output = JRef<jbyteArray>(env, env->CallObjectMethod(hasher, compute, *input));
+    if (env->ExceptionCheck() || !*output || env->GetArrayLength(output) != 32) {
+        env->ExceptionClear();
+        return false;
+    }
+    jbyte bytes[32];
+    env->GetByteArrayRegion(output, 0, 32, bytes);
+    constexpr char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < 32; ++i) {
+        auto byte = static_cast<unsigned char>(bytes[i]);
+        if (digest[i * 2] != hex[byte >> 4] || digest[i * 2 + 1] != hex[byte & 15]) return false;
+    }
+    return true;
+}
 
 class Fcitx {
 public:
@@ -90,9 +125,12 @@ public:
         return uv_run(get_event_base(), UV_RUN_ONCE);
     }
 
-    void startup(const std::function<void(fcitx::AddonInstance *)> &setupCallback) {
+    void startup(const std::string &dataDir, const std::string &configDir,
+                 const std::function<void(fcitx::AddonInstance *)> &setupCallback) {
         p_instance = std::make_unique<fcitx::Instance>(0, nullptr);
         p_instance->addonManager().registerLoader(std::make_unique<fcitx::AndroidSharedLibraryLoader>());
+        p_instance->addonManager().registerLoader(
+                std::make_unique<androidlua::Loader>(dataDir, configDir, verifyLuaDigest));
         p_dispatcher = std::make_unique<fcitx::EventDispatcher>();
         p_dispatcher->attach(&p_instance->eventLoop());
         p_instance->initialize();
@@ -109,16 +147,9 @@ public:
         if (!imeapi) {
             return {};
         }
-        // reloadConfig() silently keeps the previous Lua state on error.
         imeapi->reloadConfig();
-        std::string snapshot;
-        for (const auto *probe : {"pinyin_date_enabled", "pinyin_time_enabled",
-                                  "pinyin_symbol_enabled"}) {
-            const auto value = imeapi->call<fcitx::ILuaAddon::invokeLuaFunction>(
-                    nullptr, probe, fcitx::RawConfig{});
-            snapshot += value.value();
-        }
-        return snapshot;
+        return imeapi->call<fcitx::ILuaAddon::invokeLuaFunction>(
+                nullptr, "androidPluginSnapshot", fcitx::RawConfig{}).value();
     }
 
     void reloadConfig() {
@@ -1048,7 +1079,7 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
     umask(007);
     fcitx::StandardPaths::global().syncUmask();
 
-    Fcitx::Instance().startup([&](auto *androidfrontend) {
+    Fcitx::Instance().startup(*appData_, config_home, [&](auto *androidfrontend) {
         FCITX_INFO() << "Setting up callback";
         readyCallback();
         androidfrontend->template call<fcitx::IAndroidFrontend::setCandidateListCallback>(candidateListCallback);
@@ -1099,6 +1130,23 @@ JNIEXPORT void JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_saveFcitxStateWithoutRime(JNIEnv *env, jclass clazz) {
     RETURN_IF_NOT_RUNNING
     Fcitx::Instance().saveWithoutRime();
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_validateFcitxLuaPlugin(
+        JNIEnv *env, jclass, jstring id, jbyteArray source) {
+    try {
+        if (!id || !source || env->GetArrayLength(source) > static_cast<jsize>(androidlua::MaxBytes))
+            return env->NewStringUTF("Invalid Lua plugin");
+        std::string bytes(env->GetArrayLength(source), '\0');
+        env->GetByteArrayRegion(source, 0, bytes.size(), reinterpret_cast<jbyte *>(bytes.data()));
+        if (env->ExceptionCheck()) return nullptr;
+        auto name = CString(env, id);
+        return env->NewStringUTF(androidlua::validate(*name, bytes).c_str());
+    } catch (const std::exception &) {
+        return env->NewStringUTF("Lua validation failed");
+    }
 }
 
 extern "C"

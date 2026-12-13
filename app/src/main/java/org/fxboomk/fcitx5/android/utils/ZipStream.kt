@@ -25,7 +25,11 @@ fun ZipInputStream.extract(destDir: File): List<File> {
             dest.mkdirs()
         } else {
             dest.parentFile?.mkdirs()
-            dest.outputStream().use { copyTo(it) }
+            require(!dest.exists()) { "Duplicate ZIP entry: ${entry.name}" }
+            dest.outputStream().use {
+                if (dest.parentFile?.name == "lua-plugins") copyBoundedTo(it, 256 * 1024L)
+                else copyTo(it)
+            }
         }
         entry = nextEntry
     }

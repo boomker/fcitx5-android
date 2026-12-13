@@ -5,6 +5,8 @@
 package org.fxboomk.fcitx5.android.data
 
 import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginStore
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPluginStore
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -33,7 +35,8 @@ object UserDataManager {
         val packageName: String,
         val versionCode: Long,
         val versionName: String,
-        val exportTime: Long
+        val exportTime: Long,
+        val luaPlugins: Boolean = false,
     )
 
     // Allow importing user data from any build variant of Fcitx5 Android
@@ -50,7 +53,7 @@ object UserDataManager {
         skip: (File) -> Boolean = { false },
     ) {
         dest.putNextEntry(ZipEntry("$destPrefix/"))
-        srcDir.walkTopDown().forEach { f ->
+        srcDir.walkTopDown().onEnter { it == srcDir || !skip(it) }.forEach { f ->
             val related = f.relativeTo(srcDir)
             if (related.path != "") {
                 if (f.isDirectory) {
@@ -74,12 +77,15 @@ object UserDataManager {
             // shared_prefs + imported JS plugins
             JsPluginStore.withSnapshot { scripts ->
                 writeFileTree(sharedPrefsDir, "shared_prefs", zipStream)
-                writeFileTree(scripts, "js-voice", zipStream) { !it.name.endsWith(".js") }
+                writeFileTree(scripts, "js-voice", zipStream) { it.isFile && !it.name.endsWith(".js") }
             }
             // databases
             writeFileTree(dataBasesDir, "databases", zipStream)
             // external
-            writeFileTree(externalDir, "external", zipStream)
+            writeFileTree(externalDir, "external", zipStream) {
+                LuaPluginStore.isLuaPath(it.relativeTo(externalDir).invariantSeparatorsPath)
+            }
+            LuaPluginStore.appStore().backup(zipStream)
             // recently_used moved to SharedPreference and should not be exported
             // metadata
             zipStream.putNextEntry(ZipEntry("metadata.json"))
@@ -88,7 +94,8 @@ object UserDataManager {
                 pkgInfo.packageName,
                 pkgInfo.versionCodeCompat,
                 Const.versionName,
-                timestamp
+                timestamp,
+                luaPlugins = true,
             )
             json.encodeToStream(metadata, zipStream)
             zipStream.closeEntry()
@@ -149,13 +156,20 @@ object UserDataManager {
                     errorRuntime(R.string.exception_user_data_package_name_mismatch, metadata.packageName)
                 }
                 JsPluginStore.validateBackup(importRoot)
-                // Copy shared_prefs with package name renaming
-                copySharedPrefs(File(importRoot, "shared_prefs"), sharedPrefsDir, metadata.packageName)
-                copyDir(File(importRoot, "js-voice"), File(appContext.filesDir, "js-voice"))
-                copyDir(File(importRoot, "databases"), dataBasesDir)
-                copyDir(File(importRoot, "external"), externalDir)
-                // keep importing recently_used for backwards compatibility
-                copyDir(File(importRoot, "recently_used"), recentlyUsedDir)
+                LuaPluginStore.appStore().restore(
+                    importRoot, FcitxDaemon::applyLuaPlugins, requireSnapshot = metadata.luaPlugins,
+                ) {
+                    // Resolve cross-plugin conflicts against the running engine first. Shut it
+                    // down before copying any generic settings, as in the legacy restore path.
+                    FcitxDaemon.stopFcitx()
+                    // Copy shared_prefs with package name renaming
+                    copySharedPrefs(File(importRoot, "shared_prefs"), sharedPrefsDir, metadata.packageName)
+                    copyDir(File(importRoot, "js-voice"), File(appContext.filesDir, "js-voice"))
+                    copyDir(File(importRoot, "databases"), dataBasesDir)
+                    copyDir(File(importRoot, "external"), externalDir)
+                    // keep importing recently_used for backwards compatibility
+                    copyDir(File(importRoot, "recently_used"), recentlyUsedDir)
+                }
                 metadata
             }
         }

@@ -1233,6 +1233,11 @@
     <string name="lua_export_success">Исходный код Lua экспортирован.</string>
     <string name="lua_export_failed">Не удалось экспортировать исходный код Lua: %1$s</string>
     <string name="lua_update_failed">Не удалось применить настройки плагинов Lua.</string>
+    <string name="lua_add">Добавить плагин Lua</string>
+    <string name="lua_author">Автор</string>
+    <string name="lua_restore_builtin">Восстановить встроенную версию</string>
+    <string name="lua_restore_confirm">Удалить изменённый код %1$s и восстановить встроенную версию? Состояние переключателя сохранится.</string>
+    <string name="lua_invalid_source">Выберите файл .lua в кодировке UTF-8 с корректным заголовком плагина (не более 256 КиБ).</string>
     <string name="fcitx_plugins">Плагины Fcitx</string>
     <string name="no_installed_js_plugins">Установленных JS-плагинов нет</string>
     <string name="js_plugin_builtin">Встроенный</string>

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Restore managed Lua scripts and markers only through the validated in-app archive. -->
+        <exclude domain="device_root" path="lua-plugins" />
+        <exclude domain="external" path="config/lua" />
+        <exclude domain="external" path="data/lua" />
+        <exclude domain="device_file" path="config/lua" />
         <exclude
             domain="file"
             path="usr" />
@@ -15,6 +20,11 @@
             path="README.md" />
     </cloud-backup>
     <device-transfer>
+        <!-- Restore managed Lua scripts and markers only through the validated in-app archive. -->
+        <exclude domain="device_root" path="lua-plugins" />
+        <exclude domain="external" path="config/lua" />
+        <exclude domain="external" path="data/lua" />
+        <exclude domain="device_file" path="config/lua" />
         <exclude
             domain="file"
             path="usr" />

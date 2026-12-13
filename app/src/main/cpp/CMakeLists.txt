@@ -49,12 +49,19 @@ add_library(pinyin-customphrase STATIC "${CHINESE_ADDONS_PINYIN_DIR}/customphras
 target_include_directories(pinyin-customphrase INTERFACE "${CHINESE_ADDONS_PINYIN_DIR}")
 target_link_libraries(pinyin-customphrase PRIVATE Fcitx5::Utils LibIME::Core)
 
+# Use the same prebuilt Lua as fcitx5-lua, with a restricted Android imeapi.
+set(Lua_DIR "${PREBUILT_DIR}/lua/${ANDROID_ABI}/share/cmake/Lua")
+find_package(Lua CONFIG REQUIRED)
+add_subdirectory(luaplugins)
+
 add_library(native-lib SHARED
         native-lib.cpp
+        luaplugins/loader.cpp
         androidaddonloader/androidaddonloader.cpp)
 target_include_directories(native-lib PRIVATE
         $<TARGET_PROPERTY:fcitx5-lua::luaaddonloader,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(native-lib
+        lua-plugins
         log
         libuv::uv_a
         LibIntl::LibIntl

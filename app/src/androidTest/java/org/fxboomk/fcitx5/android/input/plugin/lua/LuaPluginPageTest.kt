@@ -11,7 +11,6 @@ import androidx.fragment.app.Fragment
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.ActivityTestRule
 import com.google.android.material.tabs.TabLayout
-import java.io.File
 import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
@@ -58,8 +57,7 @@ class LuaPluginPageTest {
 
     private fun checkDateSwitch(drag: Boolean) {
         val context = FcitxApplication.getInstance().directBootAwareContext
-        val config = File(context.getExternalFilesDir(null) ?: context.filesDir, "config")
-        val store = LuaPluginStore(config)
+        val store = LuaPluginStore.appStore()
         val original = store.enabled()
         val checked = LuaPlugin.Date in original
         context.startActivity(Intent(context, MainActivity::class.java).apply {
@@ -85,7 +83,7 @@ class LuaPluginPageTest {
             }
             awaitPage { it.dateSwitch()?.isChecked == !checked }
             // The store holds its lock through native readback and rolls back a failed reload.
-            val persisted = LuaPluginStore(config).enabled()
+            val persisted = LuaPluginStore.appStore().enabled()
             assertEquals(original - LuaPlugin.Date, persisted - LuaPlugin.Date)
             assertEquals(!checked, LuaPlugin.Date in persisted)
             assertTrue(FcitxDaemon.isRunning())
@@ -95,7 +93,7 @@ class LuaPluginPageTest {
     }
 
     private fun PluginFragment.dateSwitch(): SwitchCompat? {
-        if (preferenceScreen.preferenceCount != 3) return null
+        if (preferenceScreen.preferenceCount < 3) return null
         val holder = listView.findViewHolderForAdapterPosition(0) ?: return null
         return holder.itemView.findViewById(R.id.lua_plugin_switch)
     }

@@ -1221,6 +1221,11 @@
     <string name="lua_export_success">已匯出 Lua 原始碼。</string>
     <string name="lua_export_failed">無法匯出 Lua 原始碼：%1$s</string>
     <string name="lua_update_failed">無法套用 Lua 外掛設定。</string>
+    <string name="lua_add">新增 Lua 外掛程式</string>
+    <string name="lua_author">作者</string>
+    <string name="lua_restore_builtin">還原內建版本</string>
+    <string name="lua_restore_confirm">刪除 %1$s 的自訂原始碼，還原為內建版本？啟用狀態會維持不變。</string>
+    <string name="lua_invalid_source">請選擇含有效外掛程式標頭的 UTF-8 編碼 .lua 檔案，大小不得超過 256 KiB。</string>
     <string name="fcitx_plugins">Fcitx 外掛</string>
     <string name="no_installed_js_plugins">目前沒有已安裝的 JS 外掛</string>
     <string name="js_plugin_builtin">內建</string>

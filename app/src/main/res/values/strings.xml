@@ -1375,6 +1375,11 @@
     <string name="lua_export_success">Lua source exported.</string>
     <string name="lua_export_failed">Could not export Lua source: %1$s</string>
     <string name="lua_update_failed">Could not apply Lua plugin settings.</string>
+    <string name="lua_add">Add Lua plugin</string>
+    <string name="lua_author">Author</string>
+    <string name="lua_restore_builtin">Restore built-in</string>
+    <string name="lua_restore_confirm">Remove your custom source for %1$s and use the built-in version? The switch will keep its current state.</string>
+    <string name="lua_invalid_source">Choose a UTF-8 .lua file with a valid plugin header (up to 256 KiB).</string>
     <string name="fcitx_plugins">Fcitx plugins</string>
     <string name="no_installed_js_plugins">No JS plugins are installed</string>
     <string name="js_plugin_builtin">Built-in</string>

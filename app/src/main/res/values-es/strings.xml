@@ -1233,6 +1233,11 @@
     <string name="lua_export_success">Código fuente Lua exportado.</string>
     <string name="lua_export_failed">No se pudo exportar el código fuente Lua: %1$s</string>
     <string name="lua_update_failed">No se pudo aplicar la configuración de los complementos Lua.</string>
+    <string name="lua_add">Añadir complemento Lua</string>
+    <string name="lua_author">Autor</string>
+    <string name="lua_restore_builtin">Restaurar versión integrada</string>
+    <string name="lua_restore_confirm">¿Eliminar el código personalizado de %1$s y restaurar la versión integrada? Se conservará el estado de activación.</string>
+    <string name="lua_invalid_source">Elige un archivo .lua UTF-8 con una cabecera de complemento válida (máximo 256 KiB).</string>
     <string name="fcitx_plugins">Complementos de Fcitx</string>
     <string name="no_installed_js_plugins">No hay complementos JS instalados</string>
     <string name="js_plugin_builtin">Integrado</string>

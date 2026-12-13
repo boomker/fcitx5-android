@@ -1026,18 +1026,29 @@ class CandidateExpansionUiTest {
                         } else {
                             session.constrainRow(context.dp(width))
                         }
-                        await("stable Lua candidate row", diagnostics = { session.rowDiagnostics() }) {
-                            !session.row.isLayoutRequested && !session.row.hasPendingAdapterUpdates() &&
-                                session.visibleTexts().isNotEmpty()
+                        val label = "$keys width=$width"
+                        val firstRow = session.awaitLuaRow(label)
+                        val (revision, native) = session.connection.runImmediately {
+                            getCandidateViewportSnapshot(1).revision to getCandidates(0, 128)
                         }
-                        val native = session.connection.runImmediately { getCandidates(0, 128) }
                         val lua = native.filter { it.isLuaCandidate }
                         assertEquals("Lua metadata must reach the real JNI bridge for $keys", 3, lua.size)
                         val expanded = session.expand()
-                        await("expanded Lua alternatives") { expanded.adapter.snapshot().items.isNotEmpty() }
+                        await("expanded Lua alternatives for $label", diagnostics = {
+                            session.luaDiagnostics(expanded)
+                        }) {
+                            session.isLuaRowReady() && expanded.adapter.snapshot().items.isNotEmpty()
+                        }
                         onMain {
-                            val combined = session.visibleHolders().map { it.candidate } +
-                                expanded.adapter.snapshot().items
+                            val visible = session.visibleHolders().map { it.candidate }
+                            val page = expanded.adapter.snapshot().items
+                            val diagnostics = "$label revision=$revision ${session.luaDiagnostics(expanded)}"
+                            assertEquals(diagnostics, revision, session.connection.runImmediately {
+                                getCandidateViewportSnapshot(1).revision
+                            })
+                            assertEquals(diagnostics, firstRow.visibleIndices, visible.map { it.nativeIndex })
+                            assertEquals(diagnostics, firstRow.offset, expanded.adapter.offset)
+                            val combined = visible + page
                             if (keys == "uij") {
                                 val time = native.indexOfFirst { it.text == "时间" }
                                 val abbreviation = native.indexOfFirst { it.text == "杀虫剂" }
@@ -1047,12 +1058,12 @@ class CandidateExpansionUiTest {
                                     combined.indexOfFirst { it.text == "时间" } <
                                         combined.indexOfFirst { it.text == "杀虫剂" })
                             }
-                            println("LUA_UI_ORDER keys=$keys width=$width: ${combined.take(12).map { it.text }}")
+                            println("LUA_UI_ORDER $diagnostics")
                             val first = combined.indexOfFirst { it.isLuaCandidate }
                             assertTrue("Missing Lua candidates for $keys", first >= 0)
-                            assertEquals("Lua run split for $keys width=$width: ${combined.map { it.text }}",
+                            assertEquals("Lua run split for $diagnostics: ${combined.map { it.text }}",
                                 lua.map { it.text }, combined.drop(first).take(3).map { it.text })
-                            assertEquals(combined.size, combined.map { it.nativeIndex }.distinct().size)
+                            assertEquals(diagnostics, combined.size, combined.map { it.nativeIndex }.distinct().size)
                         }
                         session.expandedHolder(expanded, lua.last().text)
                         session.capture("lua-$keys-$width.png")
@@ -1608,7 +1619,7 @@ class CandidateExpansionUiTest {
                 row.requestLayout()
             }
             await("constrained candidate row", diagnostics = { rowDiagnostics() }) {
-                row.isShown && row.width in 1..(width + 2)
+                row.isShown && row.width == width && !row.isLayoutRequested
             }
         }
 
@@ -1720,6 +1731,42 @@ class CandidateExpansionUiTest {
                 scope.cancel()
             }
         }
+
+        private val component by lazy {
+            InputView::class.java.getDeclaredField("horizontalCandidate").apply { isAccessible = true }
+                .get(inputView) as HorizontalCandidateComponent
+        }
+
+        // onSizeChanged posts the viewport probe. A completed layout can still present the old width.
+        private val completedGeometry = HorizontalCandidateComponent::class.java
+            .getDeclaredField("completedViewportGeometry").apply { isAccessible = true }
+        private val currentGeometry = HorizontalCandidateComponent::class.java
+            .getDeclaredMethod("viewportGeometry").apply { isAccessible = true }
+        private val completedSource = HorizontalCandidateComponent::class.java
+            .getDeclaredField("completedViewportSource").apply { isAccessible = true }
+        private val currentSource = HorizontalCandidateComponent::class.java
+            .getDeclaredField("nativeCandidateSnapshot").apply { isAccessible = true }
+
+        fun isLuaRowReady(): Boolean = row.isShown && !row.isLayoutRequested && !row.isComputingLayout &&
+            !row.hasPendingAdapterUpdates() && completedGeometry.get(component) == currentGeometry.invoke(component) &&
+            completedSource.get(component) === currentSource.get(component) && visibleHolders().isNotEmpty()
+
+        fun awaitLuaRow(label: String): HorizontalCandidateComponent.ExpandedCandidateRow {
+            lateinit var firstRow: HorizontalCandidateComponent.ExpandedCandidateRow
+            await("bound Lua candidate row for $label", diagnostics = { luaDiagnostics() }) {
+                if (!isLuaRowReady()) return@await false
+                firstRow = component.expandedCandidateRow.replayCache.lastOrNull() ?: return@await false
+                assertEquals(luaDiagnostics(), firstRow.visibleIndices, visibleHolders().map { it.candidate.nativeIndex })
+                true
+            }
+            return firstRow
+        }
+
+        fun luaDiagnostics(expanded: BaseExpandedCandidateWindow<*>? = null): String =
+            "${rowDiagnostics()}, actual=${visibleHolders().map { it.candidate.nativeIndex }}, " +
+                "presented=${component.expandedCandidateRow.replayCache.lastOrNull()}, " +
+                "geometry=${completedGeometry.get(component)}, current=${completedSource.get(component) === currentSource.get(component)}, " +
+                "offset=${expanded?.adapter?.offset}, items=${expanded?.adapter?.snapshot()?.items?.take(10)?.map { it.nativeIndex to it.text }}"
 
         fun rowDiagnostics(): String =
             "width=${row.width}, measured=${row.measuredWidth}, shown=${row.isShown}, children=${row.childCount}, " +

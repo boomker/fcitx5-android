@@ -1234,6 +1234,11 @@
     <string name="lua_export_success">Lua 소스 코드를 내보냈습니다.</string>
     <string name="lua_export_failed">Lua 소스 코드를 내보낼 수 없습니다: %1$s</string>
     <string name="lua_update_failed">Lua 플러그인 설정을 적용할 수 없습니다.</string>
+    <string name="lua_add">Lua 플러그인 추가</string>
+    <string name="lua_author">작성자</string>
+    <string name="lua_restore_builtin">내장 버전 복원</string>
+    <string name="lua_restore_confirm">%1$s의 사용자 지정 소스를 삭제하고 내장 버전을 복원할까요? 활성화 상태는 유지됩니다.</string>
+    <string name="lua_invalid_source">유효한 플러그인 헤더가 있는 UTF-8 .lua 파일(최대 256 KiB)을 선택하세요.</string>
     <string name="fcitx_plugins">Fcitx 플러그인</string>
     <string name="no_installed_js_plugins">설치된 JS 플러그인이 없습니다</string>
     <string name="js_plugin_builtin">내장</string>
