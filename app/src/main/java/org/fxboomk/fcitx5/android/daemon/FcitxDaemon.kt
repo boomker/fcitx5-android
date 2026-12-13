@@ -204,7 +204,8 @@ object FcitxDaemon {
      *
      * This method blocks until fully stopped.
      */
-    fun stopFcitx() {
+    fun stopFcitx() = lock.withLock {
+        // The dispatcher discards queued jobs on stop. Let any pending Lua reload finish first.
         realFcitx.stop()
     }
 
@@ -212,7 +213,7 @@ object FcitxDaemon {
      * Stop fcitx instance.
      * Should only be used when it has been stopped **AND** user data importing failed.
      */
-    fun startFcitx() {
+    fun startFcitx() = lock.withLock {
         realFcitx.start()
     }
 
@@ -220,6 +221,17 @@ object FcitxDaemon {
      * Whether the fcitx instance is currently running (READY), regardless of clients.
      */
     fun isRunning(): Boolean = realFcitx.isReady
+
+    /** Called on IO. Serialize with restart so a queued reload cannot be lost on shutdown. */
+    internal fun reloadLuaPlugins(expected: String): Boolean = lock.withLock {
+        when (realFcitx.lifecycle.currentState) {
+            // The next startup reads the persisted markers before registering extensions.
+            FcitxLifecycle.State.STOPPED, FcitxLifecycle.State.STOPPING -> true
+            FcitxLifecycle.State.STARTING, FcitxLifecycle.State.READY -> runBlocking {
+                realFcitx.reloadLuaPlugins() == expected
+            }
+        }
+    }
 
     /**
      * Save the state of the running fcitx instance, regardless of connected clients.

@@ -37,6 +37,7 @@
 #include <fcitx-utils/utf8.h>
 #include <fcitx-config/iniparser.h>
 
+#include <luaaddon_public.h>
 #include <quickphrase_public.h>
 #include <unicode_public.h>
 #include <clipboard_public.h>
@@ -101,6 +102,23 @@ public:
         p_unicode = addonMgr.addon("unicode");
         p_clipboard = addonMgr.addon("clipboard", true);
         setupCallback(p_frontend);
+    }
+
+    std::string reloadLuaPlugins() {
+        auto *imeapi = p_instance->addonManager().addon("imeapi");
+        if (!imeapi) {
+            return {};
+        }
+        // reloadConfig() silently keeps the previous Lua state on error.
+        imeapi->reloadConfig();
+        std::string snapshot;
+        for (const auto *probe : {"pinyin_date_enabled", "pinyin_time_enabled",
+                                  "pinyin_symbol_enabled"}) {
+            const auto value = imeapi->call<fcitx::ILuaAddon::invokeLuaFunction>(
+                    nullptr, probe, fcitx::RawConfig{});
+            snapshot += value.value();
+        }
+        return snapshot;
     }
 
     void reloadConfig() {
@@ -1081,6 +1099,18 @@ JNIEXPORT void JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_saveFcitxStateWithoutRime(JNIEnv *env, jclass clazz) {
     RETURN_IF_NOT_RUNNING
     Fcitx::Instance().saveWithoutRime();
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_reloadFcitxLuaPlugins(JNIEnv *env, jclass) {
+    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
+    try {
+        return env->NewStringUTF(Fcitx::Instance().reloadLuaPlugins().c_str());
+    } catch (const std::exception &e) {
+        FCITX_ERROR() << "Failed to reload imeapi: " << e.what();
+        return nullptr;
+    }
 }
 
 extern "C"

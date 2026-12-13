@@ -97,7 +97,11 @@ fcitxComponent {
     // Code tables shipped prebuilt (see f5a-prebuilder Rules/LibIME.hs)
     val tableDicts = listOf("db", "wbpy", "zrm")
     // exclude (delete immediately after install)
-    excludeFiles = listOf("usr/share/fcitx5/inputmethod/shuangpin-zhongwenzhixing.conf") +
+    excludeFiles = listOf(
+        "usr/share/fcitx5/inputmethod/shuangpin-zhongwenzhixing.conf",
+        // Incremental CMake installs leave removed extensions in the generated assets.
+        "usr/share/fcitx5/lua/imeapi/extensions/pinyin.lua",
+    ) +
         tableInputMethods.map { "usr/share/fcitx5/inputmethod/$it.conf" } +
         tableDicts.map { "usr/share/fcitx5/table/$it.main.dict" }
     installPrebuiltAssets = true

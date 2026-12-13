@@ -52,6 +52,8 @@ target_link_libraries(pinyin-customphrase PRIVATE Fcitx5::Utils LibIME::Core)
 add_library(native-lib SHARED
         native-lib.cpp
         androidaddonloader/androidaddonloader.cpp)
+target_include_directories(native-lib PRIVATE
+        $<TARGET_PROPERTY:fcitx5-lua::luaaddonloader,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(native-lib
         log
         libuv::uv_a
