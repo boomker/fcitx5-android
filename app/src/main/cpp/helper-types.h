@@ -128,6 +128,7 @@ public:
     bool isBestAbbreviation = false;
     bool isPinyinAnnotationOnTop = false;
     bool isPreferredFallback = false;
+    bool isLuaCandidate = false;
 
     explicit CandidateEntity(std::string label, std::string text, std::string comment) :
             label(std::move(label)),

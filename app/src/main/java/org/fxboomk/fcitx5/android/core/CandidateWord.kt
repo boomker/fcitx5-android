@@ -34,6 +34,8 @@ data class CandidateWord @JvmOverloads constructor(
     val isPinyinAnnotationOnTop: Boolean = false,
     /** Length-matched recovery takes precedence over default second-slot placement. */
     val isPreferredFallback: Boolean = false,
+    /** Lua-generated alternatives retain their consecutive engine order across rows. */
+    val isLuaCandidate: Boolean = false,
 ) {
     val topPinyinAnnotation: String?
         get() = if (isPinyinAnnotationOnTop && displayComment == null) {

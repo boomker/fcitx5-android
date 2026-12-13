@@ -31,6 +31,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
                              bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsPreferredFallback,
                              bool(const fcitx::CandidateWord *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsLua,
+                             bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshCandidatePreedit,
                              void(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, setCandidateViewport,
@@ -90,6 +92,7 @@ class AndroidInputContext : public InputContextV2 {
     std::int64_t candidateRevision_ = 0;
     bool pinyinAnnotationPlacementApiMissing_ = false;
     bool pinyinPreferredFallbackApiMissing_ = false;
+    bool pinyinLuaCandidateApiMissing_ = false;
     std::weak_ptr<CandidateList> revisionCandidateList_;
     std::uint64_t viewportGeneration_ = 0;
     std::weak_ptr<CandidateList> viewportCandidateList_;
@@ -715,6 +718,20 @@ private:
                 pinyinPreferredFallbackApiMissing_ = true;
                 FCITX_WARN() << "Pinyin addon does not provide candidateIsPreferredFallback; "
                                 "keeping normal correction placement.";
+            }
+        }
+        if (auto *addon = pinyinLuaCandidateApiMissing_
+                              ? nullptr
+                              : candidateViewportAddon()) {
+            try {
+                entity.isLuaCandidate =
+                    addon->call<IPinyinEngine::candidateIsLua>(&candidate);
+            } catch (const std::runtime_error &error) {
+                if (std::string_view(error.what()) !=
+                    IPinyinEngine::candidateIsLua::Name::data()) {
+                    throw;
+                }
+                pinyinLuaCandidateApiMissing_ = true;
             }
         }
         return entity;

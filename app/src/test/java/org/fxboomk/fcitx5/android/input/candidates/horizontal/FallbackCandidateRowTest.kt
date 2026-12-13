@@ -12,6 +12,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FallbackCandidateRowTest {
+    @Test
+    fun `best abbreviation never splits Lua alternatives across the row boundary`() {
+        val source = arrayOf(
+            CandidateWord("", "时间", "", nativeIndex = 0),
+            CandidateWord("", "⌚", "", nativeIndex = 1),
+            CandidateWord("", "10:35", "", nativeIndex = 2, isLuaCandidate = true),
+            CandidateWord("", "10时35分", "", nativeIndex = 3, isLuaCandidate = true),
+            CandidateWord("", "十时三十五分", "", nativeIndex = 4, isLuaCandidate = true),
+            CandidateWord("", "杀虫剂", "", nativeIndex = 5, isBestAbbreviation = true),
+            CandidateWord("", "世界", "", nativeIndex = 6),
+        )
+        for (slots in 1..7) {
+            val row = placeAbbreviationCandidateInRow(source, slots * 50, 0, slots) { 50 }
+            if (slots > 1) assertTrue(row.any { it.isBestAbbreviation })
+            val continuation = nativeCandidateContinuation(0, row, emptySet())
+            val rest = nativeCandidatesAfterConsumedFallbacks(
+                source.drop(continuation.nextOffset).toTypedArray(),
+                continuation.nextOffset, continuation.excludedIndices, false,
+            )
+            val combined = (row + rest).map { it.nativeIndex }
+            assertEquals(source.indices.toList(), combined.sorted())
+            assertTrue("Default abbreviation must follow 时间", combined.indexOf(0) < combined.indexOf(5))
+            val firstLua = combined.indexOf(2)
+            assertEquals(listOf(2, 3, 4), combined.subList(firstLua, firstLua + 3))
+        }
+        assertEquals(listOf(0, 1, 5, 2),
+            placeAbbreviationCandidateInRow(source, 200, 0, 4) { 50 }.map { it.nativeIndex })
+        val learned = (listOf(source[5]) + source.filter { it.nativeIndex != 5 }).toTypedArray()
+        for (slots in 1..7) {
+            assertEquals("Respect native learning instead of pinning 时间", 5,
+                placeAbbreviationCandidateInRow(learned, slots * 50, 0, slots) { 50 }.first().nativeIndex)
+        }
+    }
+
+    @Test
+    fun `second slot recovery moves before a Lua run without changing native identities`() {
+        val source = Array(6) { index ->
+            CandidateWord("", "item$index", "", nativeIndex = index,
+                isLuaCandidate = index < 3, isFallback = index == 5)
+        }
+        val row = placeFallbackCandidateInRow(source, 200, 0, 4) { 50 }
+        assertEquals(listOf(5, 0, 1, 2), row.map { it.nativeIndex })
+    }
+
     private fun candidates(fallbackIndex: Int = 4) = Array(8) { index ->
         CandidateWord(
             label = "", text = "candidate$index", comment = "",

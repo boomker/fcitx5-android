@@ -989,6 +989,87 @@ class CandidateExpansionUiTest {
     }
 
     @Test
+    fun incompleteShuangpinKeepsLuaCandidatesTogetherAcrossExpansion() {
+        val ime = "shuangpin-xiaohe"
+        withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", prepare = { connection ->
+            connection.runImmediately {
+                val enabled = enabledIme().map { it.uniqueName }
+                if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                activateIme(ime)
+                assertEquals(ime, currentIme().uniqueName)
+                setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                    getOrCreate("Prediction").value = "False"
+                    getOrCreate("SymbolsEnabled").value = "True"
+                    getOrCreate("FoldSymbolCandidates").value = "True"
+                    getOrCreate("PartialSpLength").value = "2"
+                    getOrCreate("PinyinAnnotation").value = "Do not show"
+                })
+            }
+            await("Xiaohe input method") {
+                connection.runImmediately { inputMethodEntryCached.uniqueName } == ime
+            }
+        }) { session ->
+            val mode = AppPrefs.getInstance().candidates.mode
+            val oldMode = mode.sharedPreferences.getString(mode.key, null)
+            try {
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                for (keys in listOf("uij", "riq")) {
+                    for (width in listOf(220, 280, null)) {
+                        session.type(keys) { text ->
+                            val layout = Shuangpin18Keys.modeAction(false)
+                            sendKey(layout.sym, layout.states)
+                            sendKey(layout.sym, layout.states, up = true)
+                            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+                        }
+                        if (width == null) {
+                            onMain { session.restoreRow() }
+                        } else {
+                            session.constrainRow(context.dp(width))
+                        }
+                        await("stable Lua candidate row", diagnostics = { session.rowDiagnostics() }) {
+                            !session.row.isLayoutRequested && !session.row.hasPendingAdapterUpdates() &&
+                                session.visibleTexts().isNotEmpty()
+                        }
+                        val native = session.connection.runImmediately { getCandidates(0, 128) }
+                        val lua = native.filter { it.isLuaCandidate }
+                        assertEquals("Lua metadata must reach the real JNI bridge for $keys", 3, lua.size)
+                        val expanded = session.expand()
+                        await("expanded Lua alternatives") { expanded.adapter.snapshot().items.isNotEmpty() }
+                        onMain {
+                            val combined = session.visibleHolders().map { it.candidate } +
+                                expanded.adapter.snapshot().items
+                            if (keys == "uij") {
+                                val time = native.indexOfFirst { it.text == "时间" }
+                                val abbreviation = native.indexOfFirst { it.text == "杀虫剂" }
+                                assertTrue(time >= 0 && abbreviation >= 0)
+                                assertEquals("Preserve native ranking of 时间 and 杀虫剂",
+                                    time < abbreviation,
+                                    combined.indexOfFirst { it.text == "时间" } <
+                                        combined.indexOfFirst { it.text == "杀虫剂" })
+                            }
+                            println("LUA_UI_ORDER keys=$keys width=$width: ${combined.take(12).map { it.text }}")
+                            val first = combined.indexOfFirst { it.isLuaCandidate }
+                            assertTrue("Missing Lua candidates for $keys", first >= 0)
+                            assertEquals("Lua run split for $keys width=$width: ${combined.map { it.text }}",
+                                lua.map { it.text }, combined.drop(first).take(3).map { it.text })
+                            assertEquals(combined.size, combined.map { it.nativeIndex }.distinct().size)
+                        }
+                        session.expandedHolder(expanded, lua.last().text)
+                        session.capture("lua-$keys-$width.png")
+                        session.expectCommit(lua.last().text, session.expandedHolder(expanded, lua.last().text).itemView)
+                    }
+                }
+            } finally {
+                onMain {
+                    mode.sharedPreferences.edit().apply {
+                        if (oldMode == null) remove(mode.key) else putString(mode.key, oldMode)
+                    }.apply()
+                }
+            }
+        }
+    }
+
+    @Test
     fun shuangpinFirstPagesHonorCandidateQuotas() {
         val ime = "shuangpin-xiaohe"
         val pageSize = 7

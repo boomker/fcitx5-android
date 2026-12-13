@@ -6,6 +6,37 @@ package org.fxboomk.fcitx5.android.input.candidates.horizontal
 
 import org.fxboomk.fcitx5.android.core.CandidateWord
 
+/** Move reserved hints before a Lua run, including when the run continues on the next row. */
+private fun keepLuaCandidatesTogether(
+    source: Array<CandidateWord>,
+    row: Array<CandidateWord>,
+): Array<CandidateWord> {
+    if (row.none { it.isLuaCandidate }) return row
+    val result = row.toMutableList()
+    var start = 0
+    while (start < source.size) {
+        if (!source[start].isLuaCandidate) {
+            start++
+            continue
+        }
+        var end = start + 1
+        while (end < source.size && source[end].isLuaCandidate) end++
+        val run = source.sliceArray(start until end)
+        val positions = result.indices.filter { i -> run.any { it === result[i] } }
+        if (positions.isNotEmpty()) {
+            val first = positions.first()
+            val boundary = if (positions.size < run.size) result.size else positions.last() + 1
+            val hints = result.subList(first, boundary).filter { item -> run.none { it === item } }
+            if (hints.isNotEmpty()) {
+                result.subList(first, boundary).removeAll { item -> hints.any { it === item } }
+                result.addAll(first, hints)
+            }
+        }
+        start = end
+    }
+    return result.toTypedArray()
+}
+
 /** Keep preferred recovery first; reserve other default hints only when at least four candidates fit. */
 internal fun placeFallbackCandidateInRow(
     candidates: Array<CandidateWord>,
@@ -23,12 +54,13 @@ internal fun placeFallbackCandidateInRow(
     if (availableWidth <= 0 || maxCandidateCount <= 0) return emptyArray()
     fun fitRow(order: List<CandidateWord>): Array<CandidateWord> {
         var occupied = 0L
-        return order.take(maxCandidateCount).takeWhile { candidate ->
+        val row = order.take(maxCandidateCount).takeWhile { candidate ->
             val width = measureCandidateWidth(candidate).coerceAtLeast(0).toLong() + divider
             val fits = occupied == 0L || occupied + width <= availableWidth
             if (fits) occupied += width
             fits
         }.toTypedArray()
+        return keepLuaCandidatesTogether(candidates, row)
     }
     if (preferred != null) {
         return fitRow(listOf(preferred) + candidates.filter { it !== preferred })
@@ -85,6 +117,11 @@ internal fun placeAbbreviationCandidateInRow(
     val divider = dividerWidth.coerceAtLeast(0)
     val capacity = minOf(maxCandidateCount, (availableWidth / (divider + 1)).coerceAtLeast(1))
     fun place(fallback: CandidateWord?): Array<CandidateWord> {
+        if (capacity == 1 && ordered.any { it.isLuaCandidate }) {
+            // A reservation must not replace the higher-ranked trigger word.
+            // Learned ranking already arrives in native order.
+            return arrayOf(ordered.first())
+        }
         if (capacity == 1) return arrayOf(ordered.first().takeIf {
             !it.isDeferredFallback && (it.isFallback || it.isPreferredFallback)
         } ?: best)
@@ -100,7 +137,7 @@ internal fun placeAbbreviationCandidateInRow(
                 fits
             }.take(capacity).toTypedArray()
         }
-        if (natural.any { it === best }) return natural
+        if (natural.any { it === best }) return keepLuaCandidatesTogether(ordered, natural)
 
         val first = ordered.firstOrNull { it !== best && it !== fallback }
         val required = buildList {
@@ -128,7 +165,7 @@ internal fun placeAbbreviationCandidateInRow(
         if (fallback != null && row.isEmpty()) return arrayOf(best, fallback)
         fallback?.let { row.add(minOf(1, row.size), it) }
         row.add(best)
-        return row.toTypedArray()
+        return keepLuaCandidatesTogether(ordered, row.toTypedArray())
     }
     val fallback = ordered.firstOrNull {
         it.isFallback && !it.isPreferredFallback && !it.isDeferredFallback

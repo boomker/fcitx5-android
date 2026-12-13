@@ -200,7 +200,8 @@ jobject candidateEntityToObject(JNIEnv *env, const CandidateEntity &c) {
                               c.isAbbreviation,
                               c.isBestAbbreviation,
                               c.isPinyinAnnotationOnTop,
-                              c.isPreferredFallback
+                              c.isPreferredFallback,
+                              c.isLuaCandidate
     );
     return obj;
 }
