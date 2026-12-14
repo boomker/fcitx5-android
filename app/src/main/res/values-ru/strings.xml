@@ -1230,6 +1230,9 @@
     <string name="lua_time_description">Показывает текущее время. Пример ввода другого времени: %1$s.</string>
     <string name="lua_settings_damaged">Настройки кодов повреждены. Коды отключены, китайские триггеры продолжают работать. Сбросить настройки к значениям по умолчанию?</string>
     <string name="lua_shortcut_settings">Настроить код</string>
+    <string name="lua_format_preview">Настройки форматов</string>
+    <string name="lua_format_hint">Перетащите для изменения порядка. Серые форматы отключены.</string>
+    <string name="lua_format_edit_hint">Выберите нужные форматы.</string>
     <string name="lua_shortcut">Код пиньиня</string>
     <string name="lua_shortcut_hint">От 1 до 32 строчных букв (a–z). Пустое поле отключает только код.</string>
     <string name="lua_shortcut_invalid">Введите уникальный код из 1–32 строчных букв (a–z).</string>

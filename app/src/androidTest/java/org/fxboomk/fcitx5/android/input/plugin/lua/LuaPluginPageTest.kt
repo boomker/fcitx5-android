@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.allViews
 import androidx.fragment.app.Fragment
@@ -19,14 +21,17 @@ import com.google.android.material.tabs.TabLayout
 import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.ui.main.LuaFormatList
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.PluginFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fxboomk.fcitx5.android.ui.main.showLuaFormatDialog
 import org.fxboomk.fcitx5.android.ui.main.showLuaShortcutDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.ZonedDateTime
 
 class LuaPluginPageTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -41,6 +46,90 @@ class LuaPluginPageTest {
 
     @Test
     @SdkSuppress(minSdkVersion = 29)
+    fun shortcutEditorOnlyChangesTheCode() {
+        val initial = LuaDateTime(dateOrder = "b0123456789a", timePrefix = true, timeMask = "100000001")
+        for (plugin in listOf(LuaPlugin.Date, LuaPlugin.Time, LuaPlugin.Timestamp)) {
+            var saved: LuaDateTime? = null
+            instrumentation.runOnMainSync {
+                activityRule.activity.showLuaShortcutDialog(plugin, initial) { saved = it }
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val input = WindowInspector.getGlobalWindowViews().flatMap { it.allViews.toList() }
+                    .filterIsInstance<EditText>().single { it.isShown && it.hint == it.context.getString(R.string.lua_shortcut) }
+                val root = input.rootView
+                assertTrue(root.allViews.none { it is RecyclerView || it is CheckBox || it is SwitchCompat })
+                val save = root.findViewById<View>(android.R.id.button1)
+                input.setText("UPPER")
+                save.performClick()
+                assertTrue(input.error != null && saved == null)
+                input.setText(if (plugin == LuaPlugin.Timestamp) "ts" else "")
+                save.performClick()
+                val expected = when (plugin) {
+                    LuaPlugin.Date -> initial.copy(dateCode = "")
+                    LuaPlugin.Time -> initial.copy(timeCode = "")
+                    else -> initial.copy(timestampCode = "ts")
+                }
+                assertEquals(expected, saved)
+            }
+            instrumentation.waitForIdleSync()
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun timeFormatRequiresASelectionAndKeepsPrefixInDraft() {
+        val activity = activityRule.activity
+        val initial = LuaDateTime(timeCode = "custom", timeMask = "000001000", timeOrder = "501234678")
+        var saved: LuaDateTime? = null
+        lateinit var list: RecyclerView
+        lateinit var opened: ZonedDateTime
+        lateinit var shown: ZonedDateTime
+        instrumentation.runOnMainSync {
+            opened = ZonedDateTime.now()
+            activity.showLuaFormatDialog(LuaPlugin.Time, initial) { saved = it }
+            shown = ZonedDateTime.now()
+        }
+        instrumentation.waitForIdleSync()
+        val formats = LuaFormatList(LuaPlugin.Time, initial)
+        lateinit var snapshot: ZonedDateTime
+        instrumentation.runOnMainSync {
+            val prefix = WindowInspector.getGlobalWindowViews().flatMap { it.allViews.toList() }
+                .filterIsInstance<SwitchCompat>().single { it.isShown && it.text == activity.getString(R.string.lua_time_prefix) }
+            list = prefix.rootView.allViews.filterIsInstance<RecyclerView>().single()
+            val first = requireNotNull(list.findViewHolderForAdapterPosition(1)).itemView
+            snapshot = (0L..(shown.toEpochSecond() - opened.toEpochSecond())).map { opened.plusSeconds(it) }.single { at ->
+                first.allViews.filterIsInstance<TextView>().any { it.text == formats.examples(at)[5] }
+            }
+        }
+        // Rebind after a second boundary. The prefix must use the original dialog time.
+        SystemClock.sleep(1100)
+        instrumentation.runOnMainSync {
+            val prefix = list.allViews.filterIsInstance<SwitchCompat>().single()
+            prefix.performClick()
+            list.rootView.findViewById<View>(android.R.id.button3).performClick()
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            val first = requireNotNull(list.findViewHolderForAdapterPosition(1)).itemView
+            formats.prefix = true
+            val expected = formats.examples(snapshot)[5]
+            assertTrue(first.allViews.filterIsInstance<TextView>().any { it.text == expected })
+            val done = list.rootView.findViewById<TextView>(android.R.id.button3)
+            val save = list.rootView.findViewById<View>(android.R.id.button1)
+            first.performClick()
+            done.performClick()
+            assertEquals(activity.getString(R.string.done), done.text)
+            save.performClick()
+            assertEquals(null, saved)
+            first.performClick()
+            save.performClick()
+            assertEquals(initial.copy(timePrefix = true), saved)
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun draggingFormatsKeepsChecksAndOnlySavesOnConfirmation() {
         val initial = LuaDateTime(dateMask = "101000000000", timeMask = "101000000")
         val activity = activityRule.activity
@@ -48,7 +137,7 @@ class LuaPluginPageTest {
             for (save in listOf(false, true)) {
                 var saved: LuaDateTime? = null
                 instrumentation.runOnMainSync {
-                    activity.showLuaShortcutDialog(plugin, initial) { saved = it }
+                    activity.showLuaFormatDialog(plugin, initial) { saved = it }
                 }
                 instrumentation.waitForIdleSync()
                 lateinit var list: RecyclerView
@@ -65,6 +154,8 @@ class LuaPluginPageTest {
                         }
                     first = row(1)
                     second = row(2)
+                    assertTrue(list.allViews.none { it is EditText || it is CheckBox && it.isShown })
+                    assertTrue(!first.performClick())
                     val grip = first.allViews.single { it.contentDescription == handle }
                     x = first.left + grip.x + grip.width / 2f
                     y = first.y + first.height / 2f
@@ -89,13 +180,35 @@ class LuaPluginPageTest {
                 instrumentation.runOnMainSync {
                     assertEquals(second, row(1))
                     assertEquals(first, row(2))
-                    assertTrue(first.allViews.filterIsInstance<CheckBox>().single { it.isShown }.isChecked)
-                    assertTrue(!second.allViews.filterIsInstance<CheckBox>().single { it.isShown }.isChecked)
+                    val edit = list.rootView.findViewById<TextView>(android.R.id.button3)
+                    assertEquals(activity.getString(R.string.edit), edit.text)
+                    edit.performClick()
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    val edit = list.rootView.findViewById<TextView>(android.R.id.button3)
+                    assertEquals(activity.getString(R.string.done), edit.text)
+                    assertTrue(list.allViews.none { it.isShown && it.contentDescription == activity.getString(R.string.clipboard_phrase_drag) })
+                    fun check(position: Int) = row(position).allViews.filterIsInstance<CheckBox>().single { it.isShown }
+                    assertTrue(check(2).isChecked)
+                    assertTrue(!check(1).isChecked)
+                    row(1).performClick()
+                    assertTrue(check(1).isChecked)
+                    check(2).performClick()
+                    assertTrue(!check(2).isChecked)
+                    edit.performClick()
+                    assertEquals(null, saved)
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.runOnMainSync {
+                    assertTrue(list.allViews.none { it is CheckBox && it.isShown })
+                    assertTrue(row(1).allViews.any { it.isShown && it.contentDescription == activity.getString(R.string.clipboard_phrase_drag) })
                     list.rootView.findViewById<View>(if (save) android.R.id.button1 else android.R.id.button2).performClick()
                 }
                 instrumentation.waitForIdleSync()
                 val expected = if (!save) null else if (plugin == LuaPlugin.Date)
-                    initial.copy(dateOrder = "1023456789ab") else initial.copy(timeOrder = "102345678")
+                    initial.copy(dateOrder = "1023456789ab", dateMask = "011000000000")
+                else initial.copy(timeOrder = "102345678", timeMask = "011000000")
                 assertEquals(expected, saved)
             }
         }

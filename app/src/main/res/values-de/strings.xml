@@ -1347,6 +1347,9 @@
     <string name="lua_time_description">Zeigt die aktuelle Uhrzeit an. Beispiel für eine bestimmte Uhrzeit: %1$s.</string>
     <string name="lua_settings_damaged">Die Kürzeleinstellungen sind beschädigt. Kürzel sind deaktiviert, chinesische Auslöser funktionieren weiterhin. Auf Standardwerte zurücksetzen?</string>
     <string name="lua_shortcut_settings">Kürzel einstellen</string>
+    <string name="lua_format_preview">Formateinstellungen</string>
+    <string name="lua_format_hint">Zum Sortieren ziehen. Graue Formate sind deaktiviert.</string>
+    <string name="lua_format_edit_hint">Wähle die gewünschten Formate aus.</string>
     <string name="lua_shortcut">Pinyin-Kürzel</string>
     <string name="lua_shortcut_hint">1–32 Kleinbuchstaben (a–z). Ein leeres Feld deaktiviert nur das Kürzel.</string>
     <string name="lua_shortcut_invalid">Ein eindeutiges Kürzel mit 1–32 Kleinbuchstaben (a–z) eingeben.</string>

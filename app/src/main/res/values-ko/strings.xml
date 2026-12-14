@@ -1231,6 +1231,9 @@
     <string name="lua_time_description">현재 시간을 표시합니다. 시간 지정 예시: %1$s</string>
     <string name="lua_settings_damaged">단축 코드 설정이 손상되었습니다. 단축 코드는 꺼졌지만 중국어 트리거는 계속 작동합니다. 기본값으로 재설정할까요?</string>
     <string name="lua_shortcut_settings">단축 코드 설정</string>
+    <string name="lua_format_preview">형식 설정</string>
+    <string name="lua_format_hint">핸들을 드래그하여 순서를 변경하세요. 회색 형식은 비활성화되어 있습니다.</string>
+    <string name="lua_format_edit_hint">사용할 형식을 선택하세요.</string>
     <string name="lua_shortcut">병음 단축 코드</string>
     <string name="lua_shortcut_hint">영문 소문자(a–z) 1~32자를 입력하세요. 비워 두면 단축 코드만 꺼집니다.</string>
     <string name="lua_shortcut_invalid">중복되지 않는 영문 소문자(a–z) 1~32자를 입력하세요.</string>

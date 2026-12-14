@@ -6,9 +6,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
+import java.time.ZonedDateTime
 
 class LuaDateTimeTest {
     private val defaults = "date\torq\t111000000000\ntime\tosj\t111000000\t0\ntimestamp\tots\n"
+    private val sample = ZonedDateTime.parse("2026-02-05T09:05:06+08:00")
 
     @Test
     fun canonicalSettingsAllowEmptyAndExactLengthCodes() {
@@ -54,17 +56,53 @@ class LuaDateTimeTest {
         val date = LuaFormatList(LuaPlugin.Date, original)
         date.move(11, 0)
         date.mask[date.ids.first().digitToInt(16)] = '1'
-        assertEquals("2026年02月05日 09点05分06秒", date.example(11))
-        val saved = date.updated("orq")
+        assertEquals("2026年02月05日 09点05分06秒", date.examples(sample)[11])
+        val saved = date.updated()
         assertEquals(original.copy(dateMask = "111000000001", dateOrder = "b0123456789a"), saved)
         val time = LuaFormatList(LuaPlugin.Time, saved)
         time.move(2, 0)
         time.prefix = true
         time.mask[time.ids[1].digitToInt(16)] = '1'
-        assertEquals(listOf("上午 9:05", "9:05 AM", "9:05:06 AM"), time.ids.take(3).map { time.example(it.digitToInt()) })
-        assertEquals(saved.copy(timeMask = "111100000", timeOrder = "034125678", timePrefix = true), time.updated("osj"))
+        val examples = time.examples(sample)
+        assertEquals(listOf("上午 9:05", "9:05 AM", "9:05:06 AM"), time.ids.take(3).map { examples[it.digitToInt()] })
+        assertEquals(saved.copy(timeMask = "111100000", timeOrder = "034125678", timePrefix = true), time.updated())
         assertEquals(LuaDateTime(timeOrder = "340125678"), original)
-        assertEquals(saved.copy(timestampCode = "ts"), LuaFormatList(LuaPlugin.Timestamp, saved).updated("ts"))
+    }
+
+    @Test
+    fun dateExamplesUseLocalDateAndOffsetInWireOrder() {
+        val date = LuaFormatList(LuaPlugin.Date, LuaDateTime())
+        assertEquals(listOf(
+            "2026-02-05", "2026年2月5日", "二〇二六年二月五日", "2026年02月05日",
+            "2026/02/05", "2026.02.05", "2026.02.05 09:05:06", "Feb 05th, 2026",
+            "05th February, 2026", "February 05th, 2026", "2026-02-05T09:05:06+08:00",
+            "2026年02月05日 09点05分06秒",
+        ), date.examples(sample))
+        val midnight = ZonedDateTime.parse("2027-01-01T00:00:00Z")
+        assertEquals("2027-01-01T00:00:00Z", date.examples(midnight)[10])
+        assertEquals("二〇二六年十二月三十一日", date.examples(midnight.minusSeconds(1))[2])
+        for (day in listOf("01st", "02nd", "03rd", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st")) {
+            assertEquals("January $day, 2027", date.examples(midnight.withDayOfMonth(day.take(2).toInt()))[9])
+        }
+    }
+
+    @Test
+    fun timeExamplesMatchChinesePeriodsAndKeepAmPmIndependent() {
+        val time = LuaFormatList(LuaPlugin.Time, LuaDateTime())
+        assertEquals(listOf(
+            "09:05", "9时5分", "九时五分", "9:05 AM", "9:05:06 AM", "09:05:06",
+            "09点05分", "09点05分06秒", "09时05分06秒",
+        ), time.examples(sample))
+        assertEquals("〇时", time.examples(sample.withHour(0).withMinute(0))[2])
+        time.prefix = true
+        assertEquals(listOf(
+            "夜晚 7:05", "夜晚 7时5分", "夜晚 七时五分", "7:05 PM", "7:05:06 PM", "夜晚 7:05:06",
+            "夜晚 7点05分", "夜晚 7点05分06秒", "夜晚 7时05分06秒",
+        ), time.examples(sample.withHour(19)))
+        for ((hour, text) in mapOf(0 to "午夜 12", 1 to "凌晨 1", 6 to "早上 6", 8 to "上午 8",
+            12 to "中午 12", 13 to "下午 1", 18 to "夜晚 6")) {
+            assertEquals("$text:05", time.examples(sample.withHour(hour))[0])
+        }
     }
 
     @Test

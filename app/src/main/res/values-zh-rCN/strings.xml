@@ -1251,6 +1251,9 @@
     <string name="lua_time_description">显示当前时间。输入 %1$s 可指定时间。</string>
     <string name="lua_settings_damaged">快捷码设置已损坏，快捷码已停用，汉字触发仍可用。重置为默认设置以修复？</string>
     <string name="lua_shortcut_settings">快捷码设置</string>
+    <string name="lua_format_preview">格式设置</string>
+    <string name="lua_format_hint">拖动手柄调整顺序，灰色表示未启用。</string>
+    <string name="lua_format_edit_hint">勾选要启用的格式。</string>
     <string name="lua_shortcut">拼音快捷码</string>
     <string name="lua_shortcut_hint">输入 1–32 个小写英文字母。留空仅关闭快捷码，仍可用汉字触发。</string>
     <string name="lua_shortcut_invalid">请输入 1–32 个小写英文字母，且不能与其他快捷码重复。</string>

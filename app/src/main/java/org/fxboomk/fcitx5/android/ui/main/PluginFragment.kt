@@ -59,6 +59,7 @@ import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginCatalog
 import org.fxboomk.fcitx5.android.input.plugin.js.JsPluginStore
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaDateTime
 import org.fxboomk.fcitx5.android.input.plugin.lua.LuaEntry
 import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPlugin
 import org.fxboomk.fcitx5.android.input.plugin.lua.LuaSource
@@ -429,6 +430,9 @@ class PluginFragment : PaddingPreferenceFragment() {
             }
         }
 
+    private fun LuaPlugin.displayCommand(code: String): String =
+        if (this == LuaPlugin.Symbol) "<${getString(R.string.pinyin_config_quickphrase)}>+$code" else code
+
     private fun loadLuaPlugins(screen: PreferenceScreen) {
         luaEntries = emptyList()
         val assets = requireContext().assets
@@ -456,7 +460,9 @@ class PluginFragment : PaddingPreferenceFragment() {
                             plugin.metadata.version,
                             luaOrigin(plugin),
                             plugin.shortcut?.ifEmpty { getString(R.string.disabled) }
-                                ?: if (plugin.imported) plugin.id else requireNotNull(plugin.builtin?.command),
+                                ?: if (plugin.imported) plugin.id else requireNotNull(plugin.builtin).run {
+                                    displayCommand(requireNotNull(command))
+                                },
                         )
                         widgetLayoutResource = R.layout.preference_lua_switch
                         setOnPreferenceClickListener {
@@ -578,11 +584,17 @@ class PluginFragment : PaddingPreferenceFragment() {
             .show()
     }
 
+    private val LuaEntry.hasFormats: Boolean
+        get() = builtin == LuaPlugin.Date || builtin == LuaPlugin.Time
+
     private fun showLuaActions(plugin: LuaEntry) {
         val builtin = plugin.builtin != null
         val actions = buildList<Pair<Int, () -> Unit>> {
             if (builtin && plugin.builtin != LuaPlugin.Symbol) {
                 add(R.string.lua_shortcut_settings to { showLuaSettings(plugin) })
+            }
+            if (plugin.hasFormats) {
+                add(R.string.lua_format_preview to { showLuaSettings(plugin, formats = true) })
             }
             if (plugin.metadata != null) {
                 add(R.string.js_plugin_export_source to {
@@ -630,11 +642,11 @@ class PluginFragment : PaddingPreferenceFragment() {
                 metadata.description?.let { add(R.string.lua_description to it) }
             } else {
                 val builtin = requireNotNull(plugin.builtin)
-                val description = builtin.example?.let { getString(builtin.description, it) }
+                val description = builtin.example?.let { getString(builtin.description, builtin.displayCommand(it)) }
                     ?: getString(builtin.description)
                 add(R.string.lua_description to description)
                 add(R.string.lua_trigger to (builtin.trigger ?: getString(R.string.js_plugin_tags_none)))
-                builtin.command?.let { add(R.string.lua_command to it) }
+                builtin.command?.let { add(R.string.lua_command to builtin.displayCommand(it)) }
             }
             plugin.shortcut?.let { code ->
                 add(R.string.lua_shortcut to code.ifEmpty { getString(R.string.disabled) })
@@ -653,12 +665,16 @@ class PluginFragment : PaddingPreferenceFragment() {
                 if (plugin.builtin != null && plugin.builtin != LuaPlugin.Symbol) {
                     setNegativeButton(R.string.lua_shortcut_settings) { _, _ -> showLuaSettings(plugin) }
                 }
+                if (plugin.hasFormats) {
+                    setPositiveButton(R.string.lua_format_preview) { _, _ -> showLuaSettings(plugin, formats = true) }
+                } else {
+                    setPositiveButton(android.R.string.ok, null)
+                }
             }
-            .setPositiveButton(android.R.string.ok, null)
             .show()
     }
 
-    private fun showLuaSettings(entry: LuaEntry) {
+    private fun showLuaSettings(entry: LuaEntry, formats: Boolean = false) {
         val plugin = requireNotNull(entry.builtin)
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { luaStore.dateTime() } }
@@ -675,9 +691,11 @@ class PluginFragment : PaddingPreferenceFragment() {
                     .show()
                 return@launch
             }
-            requireContext().showLuaShortcutDialog(plugin, current) { updated ->
+            val save: (LuaDateTime) -> Unit = { updated ->
                 changeLuaPlugin { luaStore.setDateTime(updated, FcitxDaemon::applyLuaPlugins) }
             }
+            if (formats) requireContext().showLuaFormatDialog(plugin, current, save)
+            else requireContext().showLuaShortcutDialog(plugin, current, save)
         }
     }
 
