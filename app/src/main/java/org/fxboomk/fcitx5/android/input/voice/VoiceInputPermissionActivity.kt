@@ -37,8 +37,7 @@ class VoiceInputPermissionActivity : Activity() {
 
     override fun onDestroy() {
         if (!resultDelivered && isFinishing) {
-            VoiceInputProviderManager.onAudioPermissionResult(granted = false)
-            resultDelivered = true
+            deliverResult(granted = false)
         }
         super.onDestroy()
     }
@@ -46,11 +45,12 @@ class VoiceInputPermissionActivity : Activity() {
     private fun deliverResult(granted: Boolean) {
         if (resultDelivered) return
         resultDelivered = true
-        VoiceInputProviderManager.onAudioPermissionResult(granted)
-        finish()
+        VoiceInputProviderManager.onAudioPermissionResult(intent.getLongExtra(EXTRA_REQUEST_ID, 0), granted)
+        if (!isFinishing) finish()
     }
 
     companion object {
+        internal const val EXTRA_REQUEST_ID = "voice_permission_request_id"
         private const val REQUEST_RECORD_AUDIO = 1
     }
 }

@@ -261,8 +261,8 @@ class IdleUi(
         voiceWave.updateLevel(rms)
     }
 
-    fun hideVoiceStatus() {
-        if (voiceStatusBar.visibility == View.GONE) return
+    fun hideVoiceStatus(): Boolean {
+        if (voiceStatusBar.visibility == View.GONE) return false
         voiceWave.reset()
         voiceStatusBar.visibility = View.GONE
         if (currentState == State.NumberRow) {
@@ -271,6 +271,7 @@ class IdleUi(
         }
         // Re-derive the strip's normal contents for the state we were in.
         updateState(currentState)
+        return true
     }
 
     override val root = frameLayout {

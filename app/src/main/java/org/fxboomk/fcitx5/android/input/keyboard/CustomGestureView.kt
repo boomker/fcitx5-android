@@ -89,6 +89,15 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     var onRepeatStartListener: ((View) -> Unit)? = null
     var onRepeatMoveListener: ((View, Float, Float) -> Unit)? = null
     var onGestureListener: OnGestureListener? = null
+    // Cleanup for a physical press, independent of whether a gesture consumes Up.
+    internal var onPressEnd: (() -> Unit)? = null
+    private var pendingPressEnd: (() -> Unit)? = null
+
+    private fun finishPress() {
+        val end = pendingPressEnd ?: return
+        pendingPressEnd = null
+        end()
+    }
 
     var soundEffect: InputFeedbacks.SoundEffect = InputFeedbacks.SoundEffect.Standard
 
@@ -142,8 +151,10 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     }
 
     fun cancelGestures() {
+        if (onPressEnd != null && pendingPressEnd == null) return
         isPressed = false
         resetState()
+        finishPress()
         // reset double tap state on cancel
         if (doubleTapEnabled) {
             maybeDoubleTap = false
@@ -158,6 +169,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!isEnabled) return false
+                pendingPressEnd = onPressEnd
                 val longPressDelayMillis = longPressDelay.toLong()
                 drawableHotspotChanged(x, y)
                 isPressed = true
@@ -194,6 +206,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (onPressEnd != null && pendingPressEnd == null) return true
                 isPressed = false
                 InputFeedbacks.hapticFeedback(this, longPress = true, keyUp = true)
                 dispatchGestureEvent(GestureType.Up, event.x, event.y)
@@ -203,6 +216,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                         swipeRepeatTriggered ||
                         gestureConsumed)
                 resetState()
+                finishPress()
                 if (shouldPerformClick) {
                     if (doubleTapEnabled) {
                         val now = System.currentTimeMillis()
@@ -221,6 +235,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (onPressEnd != null && pendingPressEnd == null) return true
                 if (!isEnabled) return false
                 drawableHotspotChanged(x, y)
                 if (!touchMovedOutside && !pointInView(x, y)) {
@@ -252,8 +267,10 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 // A cancellation must not dispatch release-triggered input.
-                gestureConsumed = true
-                dispatchGestureEvent(GestureType.Up, event.x, event.y)
+                if (onPressEnd == null) {
+                    gestureConsumed = true
+                    dispatchGestureEvent(GestureType.Up, event.x, event.y)
+                }
                 cancelGestures()
                 return true
             }

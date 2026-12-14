@@ -48,7 +48,6 @@ import org.fxboomk.fcitx5.android.input.keyboard.KeyAction.VoiceInputHoldEnd
 import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 import org.fxboomk.fcitx5.android.input.predict.AiSuggestionStripComponent
 import org.fxboomk.fcitx5.android.input.voice.VoiceInputProviderManager
-import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.utils.InputMethodUtil
 import org.fxboomk.fcitx5.android.utils.switchToNextIME
@@ -88,7 +87,7 @@ class CommonKeyActionListener :
     private val spaceSwipeIdleBehavior by kbdPrefs.spaceSwipeIdleBehavior
 
     private var backspaceSwipeState = Stopped
-    private var voiceHoldActive = false
+    private var finishVoiceHold: (() -> Unit)? = null
 
     private fun FcitxKeyAction.verticalArrowDelta(): Int? =
         when (act.lowercase()) {
@@ -190,17 +189,17 @@ class CommonKeyActionListener :
         VoiceInputProviderManager.isProviderId(preferredVoiceInput) &&
             VoiceInputProviderManager.hasProvider(preferredVoiceInput, service)
 
-    private fun switchToVoiceInput(): Boolean {
+    private fun switchToVoiceInput(): (() -> Unit)? {
         val isPasswordField = service.currentInputEditorInfo?.let {
             CapabilityFlags.fromEditorInfo(it).has(CapabilityFlag.Password)
         } ?: false
-        if (isPasswordField) return false
+        if (isPasswordField) return null
         if (preferredVoiceInputProviderAvailable()) {
-            return VoiceInputProviderManager.toggle(service, preferredVoiceInput, VoiceInputTrigger.SpaceHold)
+            return VoiceInputProviderManager.startHold(service, preferredVoiceInput)
         }
-        val (id, subtype) = InputMethodUtil.findVoiceSubtype(preferredVoiceInput) ?: return false
+        val (id, subtype) = InputMethodUtil.findVoiceSubtype(preferredVoiceInput) ?: return null
         InputMethodUtil.switchInputMethod(service, id, subtype)
-        return true
+        return null
     }
 
     val listener by lazy {
@@ -491,8 +490,7 @@ class CommonKeyActionListener :
                             // Handled by the repeat binding of the space key.
                         }
                         SpaceLongPressBehavior.VoiceHold -> {
-                            val started = switchToVoiceInput()
-                            voiceHoldActive = started && preferredVoiceInputProviderAvailable()
+                            finishVoiceHold = switchToVoiceInput()
                         }
                         SpaceLongPressBehavior.SwitchToEnglish -> service.postFcitxJob {
                             switchToEnglishInputMode()
@@ -500,10 +498,9 @@ class CommonKeyActionListener :
                     }
                 }
                 is VoiceInputHoldEnd -> {
-                    if (voiceHoldActive) {
-                        VoiceInputProviderManager.finish(service)
-                        voiceHoldActive = false
-                    }
+                    val finish = finishVoiceHold
+                    finishVoiceHold = null
+                    finish?.invoke()
                 }
                 else -> {}
             }

@@ -158,9 +158,11 @@ abstract class BaseKeyboard(
     private val touchTargets = hashMapOf<Int, TouchTarget>()
 
     private fun releaseAllTouchTargets() {
+        // Framework-dispatched space presses never enter the Vivo target map.
+        spaceKeys.forEach { it.cancelGestures() }
         touchTargets.forEach {
             val keyView = it.value.view
-            keyView.cancelGestures()
+            if (keyView !in spaceKeys) keyView.cancelGestures()
             onPopupAction(PopupAction.DismissAction(keyView.id))
         }
         touchTargets.clear()
@@ -189,6 +191,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onDetachedFromWindow() {
+        releaseAllTouchTargets()
         splitKeyboardManager.unregisterListener(splitStateChangeListener)
         super.onDetachedFromWindow()
     }
@@ -207,9 +210,9 @@ abstract class BaseKeyboard(
 
     protected open fun reloadLayout() {
         dismissBackspaceClearPopup()
+        releaseAllTouchTargets()
         removeAllViews()
         spaceKeys.clear()
-        releaseAllTouchTargets()
         composeAwareKeys.clear()
 
         val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(width)
@@ -711,6 +714,11 @@ abstract class BaseKeyboard(
                 // Track the locked swipe direction to avoid conflicting gestures
                 var swipeDirectionLocked: SwipeAxis? = null
                 var verticalSwipeTriggered = false
+                onPressEnd = {
+                    swipeDirectionLocked = null
+                    verticalSwipeTriggered = false
+                    onAction(KeyAction.VoiceInputHoldEnd)
+                }
                 onGestureListener = OnGestureListener { view, event ->
                     when (event.type) {
                         GestureType.Move -> {
@@ -756,13 +764,6 @@ abstract class BaseKeyboard(
                                 null -> false
                             }
                             handled
-                        }
-                        GestureType.Up -> {
-                            // Reset direction lock on finger up
-                            swipeDirectionLocked = null
-                            verticalSwipeTriggered = false
-                            onAction(KeyAction.VoiceInputHoldEnd)
-                            false
                         }
                         else -> false
                     }

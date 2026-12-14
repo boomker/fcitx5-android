@@ -65,6 +65,7 @@ internal class KeyboardGlassWindow(
     ) : View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         private val manager = anchor.context.getSystemService(WindowManager::class.java)
         private val position = IntArray(2)
+        private val pendingRadii = FloatArray(8)
         private var observer: ViewTreeObserver? = null
         private var availabilityListener: Consumer<Boolean>? = null
         private var generation = 0
@@ -78,13 +79,13 @@ internal class KeyboardGlassWindow(
         private var rejectedToken: IBinder? = null
         private var lastFrame: Frame? = null
 
-        private data class Frame(
+        private class Frame(
             val x: Int,
             val y: Int,
             val width: Int,
             val height: Int,
             val blurRadius: Int,
-            val radii: List<Float>
+            val radii: FloatArray
         )
 
         fun attach() {
@@ -152,16 +153,23 @@ internal class KeyboardGlassWindow(
                 // LAYOUT_IN_SCREEN places this subwindow in display coordinates. Window-local
                 // coordinates would count a non-edge-to-edge parent's status-bar inset twice.
                 anchor.getLocationOnScreen(position)
-                val frame = Frame(
-                    position[0], position[1], anchor.width, anchor.height,
-                    blurRadiusPx().coerceAtLeast(0),
-                    cornerRadii().copyOf(8).map { radius ->
-                        if (radius.isFinite()) radius.coerceAtLeast(0f) else 0f
-                    }
-                )
+                val width = anchor.width
+                val height = anchor.height
+                val blurRadius = blurRadiusPx().coerceAtLeast(0)
+                val radii = cornerRadii()
+                for (i in pendingRadii.indices) {
+                    val radius = if (i < radii.size) radii[i] else 0f
+                    pendingRadii[i] = if (radius.isFinite()) radius.coerceAtLeast(0f) else 0f
+                }
+                val last = lastFrame
                 try {
-                    if (dialog == null) createSurface(token, frame)
-                    else if (lastFrame != frame) updateSurface(frame)
+                    if (last == null || last.x != position[0] || last.y != position[1] ||
+                        last.width != width || last.height != height || last.blurRadius != blurRadius ||
+                        !last.radii.contentEquals(pendingRadii)
+                    ) {
+                        val frame = Frame(position[0], position[1], width, height, blurRadius, pendingRadii.copyOf())
+                        if (dialog == null) createSurface(token, frame) else updateSurface(frame)
+                    }
                     reportAvailable(dialog?.isShowing == true)
                 } catch (error: WindowManager.BadTokenException) {
                     rejectSurface(token, error)
@@ -226,7 +234,7 @@ internal class KeyboardGlassWindow(
                 width = frame.width
                 height = frame.height
             }
-            window.setBackgroundDrawable(BlurBackground(frame.radii.toFloatArray()))
+            window.setBackgroundDrawable(BlurBackground(frame.radii))
             window.setBackgroundBlurRadius(frame.blurRadius)
             lastFrame = frame
         }

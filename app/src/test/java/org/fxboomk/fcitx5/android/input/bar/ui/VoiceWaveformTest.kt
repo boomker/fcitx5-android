@@ -5,18 +5,74 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 class VoiceWaveformTest {
     @Test
     fun traceTapersToBothEdgesAndMovesLeft() {
         val cycles = 6.25
         val phase = PI / 2 - PI * cycles
-        assertEquals(0f, VoiceWaveform.sample(0f, cycles, phase), 0f)
-        assertEquals(0f, VoiceWaveform.sample(1f, cycles, phase), 0f)
-        assertEquals(1f, VoiceWaveform.sample(0.5f, cycles, phase), 0.001f)
+        val trace = WaveTrace(cycles, 0.0)
+        fun sample(i: Int, angle: Double) = trace.sample(i, sin(angle).toFloat(), cos(angle).toFloat())
+        assertEquals(0f, sample(0, phase), 0f)
+        assertEquals(0f, sample(160, phase), 0f)
+        assertEquals(1f, sample(80, phase), 0.001f)
         val later = phase + PI / 2
-        assertEquals(0f, VoiceWaveform.sample(0.5f, cycles, later), 0.001f)
-        assertTrue(VoiceWaveform.sample(0.46f, cycles, later) > 0.98f)
+        assertEquals(0f, sample(80, later), 0.001f)
+        assertTrue(sample(74, later) > 0.98f)
+    }
+
+    @Test
+    fun cachedCoefficientsMatchOriginalCurves() {
+        for ((cycles, offset) in listOf(8.5 to 2.1, 5.0 to 4.2, 6.25 to 0.0)) {
+            val trace = WaveTrace(cycles, offset)
+            for (phase in listOf(0.0, 1.2, 3.7, 5.9)) {
+                for (i in 0..WaveTrace.SEGMENTS) {
+                    val x = i.toFloat() / WaveTrace.SEGMENTS
+                    val taper = 4f * x * (1f - x)
+                    val expected = taper * taper * sin(2 * PI * cycles * x + phase + offset).toFloat()
+                    val actual = trace.sample(i, sin(phase).toFloat(), cos(phase).toFloat())
+                    assertEquals(expected, actual, 0.000001f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun speechIsCappedAndQuietOrStaleInputSlowsThenStops() {
+        val wave = VoiceWaveform()
+        wave.levelAt(1000L)
+        assertEquals(Long.MAX_VALUE, wave.nextDrawAt(true))
+        wave.updateLevel(1, 1001L)
+        assertEquals(1150L, wave.nextDrawAt(true))
+        wave.updateLevel(3500, 1010L)
+        wave.updateLevel(3500, 1020L)
+        assertEquals(1034L, wave.nextDrawAt(true))
+        wave.levelAt(1034L)
+        assertEquals(1068L, wave.nextDrawAt(true))
+        wave.levelAt(1500L)
+        wave.levelAt(1534L)
+        assertEquals(1684L, wave.nextDrawAt(true))
+        wave.levelAt(2400L)
+        assertEquals(Long.MAX_VALUE, wave.nextDrawAt(true))
+        wave.updateLevel(3500, 2410L)
+        wave.reset()
+        assertEquals(Long.MAX_VALUE, wave.nextDrawAt(true))
+    }
+
+    @Test
+    fun staticPhaseOnlyNeedsLevelChangesAndExpiry() {
+        val wave = VoiceWaveform()
+        wave.levelAt(1000L, false)
+        wave.updateLevel(875, 1010L)
+        assertEquals(1034L, wave.nextDrawAt(false))
+        assertEquals(0.5f, wave.levelAt(1034L, false), 0f)
+        assertEquals(1510L, wave.nextDrawAt(false))
+        wave.updateLevel(875, 1110L)
+        assertEquals(1610L, wave.nextDrawAt(false))
+        assertEquals(0f, wave.levelAt(1610L, false), 0f)
+        assertEquals(Long.MAX_VALUE, wave.nextDrawAt(false))
     }
 
     @Test

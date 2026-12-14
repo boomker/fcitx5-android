@@ -336,6 +336,15 @@ object VoiceInputProviderManager {
     fun hasAudioPermission(context: Context = appContext): Boolean =
         VoiceInputAudioCapture.hasPermission(context)
 
+    // A warm-provider retry can replace the transport without starting a new user gesture.
+    private var userRequest = 0L
+
+    internal fun startHold(service: FcitxInputMethodService, id: String): (() -> Unit)? {
+        if (!toggle(service, id, VoiceInputTrigger.SpaceHold)) return null
+        val request = userRequest
+        return { if (request == userRequest) finish(service) }
+    }
+
     // Toggle helper for UI buttons that should "stop if running, start otherwise".
     // Returns true if a new session was started, false if the previous one was stopped.
     fun toggle(
@@ -371,6 +380,8 @@ object VoiceInputProviderManager {
             })
             return false
         }
+        if (permissionRequests.isPending) return false
+        userRequest++
         if (trigger == VoiceInputTrigger.SpaceHold && !hasAudioPermission(service)) {
             // The permission dialog interrupts the hold. Wait for a fresh press after consent.
             requestAudioPermission(service, onError)
@@ -994,38 +1005,10 @@ object VoiceInputProviderManager {
         val silenceMs: Long = DEFAULT_SILENCE_MS,
     )
 
-    private data class PendingPermissionStart(
-        val service: java.lang.ref.WeakReference<FcitxInputMethodService>,
-        val id: String,
-        val onReady: () -> Unit,
-        val onPartialResult: (String) -> Unit,
-        val onError: (String) -> Unit,
-        val onLevel: (Int) -> Unit,
-        val onFinished: () -> Unit,
-        val onStatus: (String) -> Unit,
-    )
+    private val permissionRequests = VoicePermissionRequests()
 
-    private var pendingPermissionStart: PendingPermissionStart? = null
-
-    fun onAudioPermissionResult(granted: Boolean) {
-        val pending = pendingPermissionStart
-        pendingPermissionStart = null
-        val service = pending?.service?.get()
-        if (pending == null || service == null) return
-        if (!granted) {
-            pending.onError(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_error_no_permission))
-            return
-        }
-        start(
-            service = service,
-            id = pending.id,
-            onReady = pending.onReady,
-            onPartialResult = pending.onPartialResult,
-            onError = pending.onError,
-            onLevel = pending.onLevel,
-            onFinished = pending.onFinished,
-            onStatus = pending.onStatus,
-        )
+    internal fun onAudioPermissionResult(requestId: Long, granted: Boolean) {
+        permissionRequests.complete(requestId, granted)
     }
 
     private fun requestAudioPermissionAndRetry(
@@ -1038,27 +1021,34 @@ object VoiceInputProviderManager {
         onFinished: () -> Unit,
         onStatus: (String) -> Unit,
     ) {
-        pendingPermissionStart = PendingPermissionStart(
-            service = java.lang.ref.WeakReference(service),
-            id = id,
-            onReady = onReady,
-            onPartialResult = onPartialResult,
-            onError = onError,
-            onLevel = onLevel,
-            onFinished = onFinished,
-            onStatus = onStatus,
-        )
-        requestAudioPermission(service, onError)
+        val owner = java.lang.ref.WeakReference(service)
+        val editor = service.editorSession.capture()
+        requestAudioPermission(service, onError) {
+            val current = owner.get()
+            if (current != null && editor?.isCurrent() == true) {
+                start(current, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
+            } else {
+                onFinished()
+            }
+        }
     }
 
-    private fun requestAudioPermission(service: FcitxInputMethodService, onError: (String) -> Unit) {
+    private fun requestAudioPermission(
+        service: FcitxInputMethodService,
+        onError: (String) -> Unit,
+        retry: (() -> Unit)? = null,
+    ) {
+        val requestId = permissionRequests.begin(
+            onDenied = { onError(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_error_no_permission)) },
+            retry = retry,
+        )
         val intent = Intent(service, VoiceInputPermissionActivity::class.java)
+            .putExtra(VoiceInputPermissionActivity.EXTRA_REQUEST_ID, requestId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { service.startActivity(intent) }
             .onFailure {
-                pendingPermissionStart = null
                 Timber.w(it, "Launch voice input permission activity failed")
-                onError(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_error_no_permission))
+                onAudioPermissionResult(requestId, granted = false)
             }
     }
 
@@ -1526,8 +1516,9 @@ object VoiceInputProviderManager {
     }
 
     private fun stopSession(context: Context = appContext, keepConnectionWarm: Boolean) {
-        pendingPermissionStart = null
+        permissionRequests.clear()
         val generation = sessionGeneration
+        val request = userRequest
         voiceSessionTerminalized = true
         // 会话收尾：把本会话的队列高水位/最旧包年龄/feedAudio 耗时/过载次数落到日志。
         logPcmQueueSummary("stopSession")
@@ -1576,7 +1567,7 @@ object VoiceInputProviderManager {
         }
         keepAliveConnection = null
         ContextCompat.getMainExecutor(appContext).execute {
-            if (sessionGeneration == generation) sessionEndedCallback?.invoke()
+            if (sessionGeneration == generation && userRequest == request) sessionEndedCallback?.invoke()
         }
     }
 

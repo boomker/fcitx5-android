@@ -17,6 +17,7 @@ class KeyboardSurfaceLayout(context: Context) : ConstraintLayout(context) {
     private var topRadius = 0f
     private var bottomRadius = 0f
     private val radii = FloatArray(8)
+    private var radiiSnapshot = FloatArray(8)
 
     init {
         // The surface background is an ImageView child. Without this, ViewGroup's
@@ -34,7 +35,11 @@ class KeyboardSurfaceLayout(context: Context) : ConstraintLayout(context) {
         invalidate()
     }
 
-    fun cornerRadii(): FloatArray = radii.copyOf()
+    /** Shared read-only snapshot, kept separate from the live clipping path. */
+    fun cornerRadii(): FloatArray {
+        if (!radiiSnapshot.contentEquals(radii)) radiiSnapshot = radii.copyOf()
+        return radiiSnapshot
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)

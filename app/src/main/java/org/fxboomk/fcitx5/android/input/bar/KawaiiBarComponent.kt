@@ -930,6 +930,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ClipboardManager.addOnUpdateListener(onClipboardUpdateListener)
         clipboardItemTimeout.registerOnChangeListener(onClipboardTimeoutUpdateListener)
         prefs.keyboard.showVoiceInputButton.registerOnChangeListener(onVoiceInputSettingsChanged)
+        val restoreToolbar: () -> Unit = {
+            if (_idleUi?.hideVoiceStatus() == true) updateButtonsState()
+        }
         VoiceInputProviderManager.setUiCallbacks(
             owner = this,
             status = { message, trigger -> _idleUi?.showVoiceStatus(message, trigger) },
@@ -938,10 +941,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 _idleUi?.showVoiceStatus(context.getString(R.string.voice_status_listening), trigger)
                 updateButtonsState()
             },
-            finished = {
-                _idleUi?.hideVoiceStatus()
-                updateButtonsState()
-            },
+            finished = restoreToolbar,
+            // Explicit stops and failed endStream calls also terminate the voice strip.
+            sessionEnded = restoreToolbar,
             error = { message ->
                 Toast.makeText(service, message, Toast.LENGTH_SHORT).show()
                 _idleUi?.hideVoiceStatus()
