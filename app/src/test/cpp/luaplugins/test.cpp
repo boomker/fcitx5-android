@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "runtime.h"
+#include "runtime_clock.h"
 #include <cassert>
+#include <chrono>
 #include <stdlib.h>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <thread>
 #include <unistd.h>
 
 using namespace androidlua;
@@ -18,6 +21,12 @@ std::string read(const fs::path &path) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    // A scheduling pause longer than the 5 ms callback budget is not Lua work.
+    const auto cpuStart = internal::threadCpuTime();
+    assert(cpuStart);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    const auto cpuEnd = internal::threadCpuTime();
+    assert(cpuEnd && *cpuEnd >= *cpuStart && *cpuEnd - *cpuStart < std::chrono::milliseconds(5));
     const fs::path root(argv[1]);
     const auto builtin =
         root / "lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin";
@@ -60,6 +69,27 @@ int main(int argc, char **argv) {
     assert(runtime.quickPhrase("fhjt", "shuangpin").items.size() == 8);
     assert(runtime.quickPhrase("sj09:05", "pinyin").items[0].text == "09:05");
     assert(runtime.quickPhrase("rq2024-02-29", "pinyin").items[0].text == "2024-02-29");
+    // A genuinely runaway callback must stay suspended until reload. A second
+    // invocation would otherwise succeed because the first one set `called`.
+    install({{"pinyin.symbol", R"(
+        local called = false
+        function symbols()
+            if called then return "unexpected retry" end
+            called = true
+            while true do end
+        end
+        ime.register_command("fh", "symbols")
+    )"}});
+    assert(runtime.reload() == "1111:" + token);
+    assert(!runtime.quickPhrase("fh", "shuangpin-xiaohe").command);
+    assert(!runtime.quickPhrase("fh", "shuangpin-xiaohe").command);
+    assert(runtime.quickPhrase("sj09:05", "pinyin").command);
+    fs::remove(manifest);
+    assert(runtime.reload() == "1111");
+    const auto symbols = runtime.quickPhrase("fh", "shuangpin-xiaohe");
+    assert(symbols.command && symbols.items.size() == 9);
+    assert(symbols.items.front().text == "sx" && symbols.items.back().text == "jt");
+    assert(runtime.quickPhrase("fhjt", "shuangpin-xiaohe").items.size() == 8);
     for (auto method : {"pinyin", "shuangpin", "shuangpin-xiaohe", "shuangpin-ziranma"}) {
         assert(runtime.codeTrigger("orq", method).items.size() == 3);
         assert(runtime.codeTrigger("osj", method).items.size() == 3);

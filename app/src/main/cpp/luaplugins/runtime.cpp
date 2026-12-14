@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "runtime.h"
+#include "runtime_clock.h"
 #include "sandbox.h"
 #include <lua.hpp>
 
@@ -15,7 +16,8 @@
 namespace androidlua {
 namespace {
 namespace fs = std::filesystem;
-using Clock = std::chrono::steady_clock;
+using internal::CpuTime;
+using internal::threadCpuTime;
 using namespace std::chrono_literals;
 constexpr size_t MaxResults = 64;
 constexpr size_t MemoryLimit = 2 * 1024 * 1024;
@@ -77,16 +79,19 @@ class Plugin {
         if (!L) return "Lua memory limit";
         input_ = source;
         options_ = options;
-        deadline_ = Clock::now() + 50ms;
+        const auto start = threadCpuTime();
+        if (!start) return "Lua CPU clock unavailable";
+        deadline_ = *start + 50ms;
         remaining_ = 500000;
         lua_sethook(L, hook, LUA_MASKCOUNT, 250);
         lua_pushcfunction(L, initialize);
         const int status = lua_pcall(L, 0, 2, 0);
         options_ = nullptr;
         input_ = {};
-        if (status != LUA_OK || Clock::now() > deadline_) {
+        const auto now = threadCpuTime();
+        if (status != LUA_OK || !now || *now > deadline_) {
             if (status == LUA_ERRMEM) return "Lua memory limit";
-            if (expired_ || Clock::now() > deadline_) return "Lua initialization timeout";
+            if (expired_ || !now || *now > deadline_) return "Lua initialization timeout";
             // Return bounded ASCII only. Lua errors may contain arbitrary bytes.
             std::string error = "Lua initialization failed";
             if (lua_type(L, -1) == LUA_TSTRING) {
@@ -116,17 +121,23 @@ class Plugin {
     bool invoke(int index, std::string_view input, std::string_view method, Result &out, bool quick) {
         if (expired_) return false;
         auto *L = state_.get();
+        const auto start = threadCpuTime();
+        if (!start) {
+            expired_ = true;
+            return false;
+        }
         input_ = input;
         method_ = method;
-        const auto start = Clock::now();
-        deadline_ = start + budget_;
+        deadline_ = *start + budget_;
         lua_pushcfunction(L, dispatch);
         lua_pushvalue(L, 1);
         lua_pushinteger(L, index);
         const auto status = lua_pcall(L, 2, 1, 0);
         input_ = method_ = {};
-        budget_ -= Clock::now() - start;
-        if (status == LUA_ERRMEM || budget_ <= Clock::duration::zero()) expired_ = true;
+        const auto end = threadCpuTime();
+        if (end) budget_ -= *end - *start;
+        else expired_ = true;
+        expired_ = expired_ || status == LUA_ERRMEM || budget_ <= CpuTime::zero();
         const bool ok = status == LUA_OK && !expired_;
         if (ok && lua_istable(L, 2)) {
             for (int i = 1, n = static_cast<int>(lua_rawlen(L, 2));
@@ -150,8 +161,8 @@ class Plugin {
 
   private:
     size_t used_ = 0;
-    Clock::time_point deadline_;
-    Clock::duration budget_{};
+    CpuTime deadline_;
+    CpuTime budget_{};
     int remaining_ = 0;
     bool expired_ = false;
     std::string_view input_, method_;
@@ -185,7 +196,8 @@ class Plugin {
     }
     static void hook(lua_State *L, lua_Debug *) {
         auto &plugin = self(L);
-        if ((plugin.remaining_ -= 250) <= 0 || Clock::now() > plugin.deadline_) {
+        const auto now = threadCpuTime();
+        if ((plugin.remaining_ -= 250) <= 0 || !now || *now > plugin.deadline_) {
             plugin.expired_ = true;
             luaL_error(L, "Lua instruction/time limit");
         }
