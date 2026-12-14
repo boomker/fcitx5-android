@@ -45,6 +45,8 @@ data class VoiceInputProviderInfo(
     val action: String,
 )
 
+enum class VoiceInputTrigger { ToolbarTap, SpaceHold }
+
 object VoiceInputProviderManager {
     const val ID_PREFIX = "plugin:"
 
@@ -224,9 +226,9 @@ object VoiceInputProviderManager {
     private val preRollLock = Any()
     var floatingCommitListener: ((String) -> Unit)? = null
     // Default UI callbacks for voice status, shared across all toggle() callers.
-    var voiceStatusCallback: ((String) -> Unit)? = null    // show/hide/update bar text
+    var voiceStatusCallback: ((String, VoiceInputTrigger) -> Unit)? = null
     var voiceLevelCallback: ((Int) -> Unit)? = null        // volume level
-    var voiceReadyCallback: (() -> Unit)? = null           // set "listening" status
+    var voiceReadyCallback: ((VoiceInputTrigger) -> Unit)? = null
     var voiceFinishedCallback: (() -> Unit)? = null        // hide status on finish
     var voiceErrorCallback: ((String) -> Unit)? = null     // show error toast
     // Layout preservation around a voice session (see KeyboardWindow.onVoiceInputStarted/Finished).
@@ -254,9 +256,9 @@ object VoiceInputProviderManager {
      */
     fun setUiCallbacks(
         owner: Any,
-        status: ((String) -> Unit)? = null,
+        status: ((String, VoiceInputTrigger) -> Unit)? = null,
         level: ((Int) -> Unit)? = null,
-        ready: (() -> Unit)? = null,
+        ready: ((VoiceInputTrigger) -> Unit)? = null,
         finished: (() -> Unit)? = null,
         error: ((String) -> Unit)? = null,
         sessionStarted: (() -> Unit)? = null,
@@ -339,12 +341,13 @@ object VoiceInputProviderManager {
     fun toggle(
         service: FcitxInputMethodService,
         id: String,
-        onReady: () -> Unit = { voiceReadyCallback?.invoke() },
+        trigger: VoiceInputTrigger,
+        onReady: () -> Unit = { voiceReadyCallback?.invoke(trigger) },
         onPartialResult: (String) -> Unit = {},
         onError: (String) -> Unit = { voiceErrorCallback?.invoke(it) },
         onLevel: (Int) -> Unit = { voiceLevelCallback?.invoke(it) },
         onFinished: () -> Unit = { voiceFinishedCallback?.invoke() },
-        onStatus: (String) -> Unit = { voiceStatusCallback?.invoke(it) },
+        onStatus: (String) -> Unit = { voiceStatusCallback?.invoke(it, trigger) },
     ): Boolean {
         if (isActive()) {
             if (floatingFallbackActive) {
@@ -366,6 +369,11 @@ object VoiceInputProviderManager {
                 android.widget.Toast.makeText(service, org.fxboomk.fcitx5.android.R.string.js_voice_network_approved_hint,
                     android.widget.Toast.LENGTH_SHORT).show()
             })
+            return false
+        }
+        if (trigger == VoiceInputTrigger.SpaceHold && !hasAudioPermission(service)) {
+            // The permission dialog interrupts the hold. Wait for a fresh press after consent.
+            requestAudioPermission(service, onError)
             return false
         }
         start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
@@ -1040,6 +1048,10 @@ object VoiceInputProviderManager {
             onFinished = onFinished,
             onStatus = onStatus,
         )
+        requestAudioPermission(service, onError)
+    }
+
+    private fun requestAudioPermission(service: FcitxInputMethodService, onError: (String) -> Unit) {
         val intent = Intent(service, VoiceInputPermissionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { service.startActivity(intent) }

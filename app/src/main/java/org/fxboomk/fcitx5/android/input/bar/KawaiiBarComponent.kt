@@ -90,6 +90,7 @@ import org.fxboomk.fcitx5.android.input.predict.LlmPrefs
 import org.fxboomk.fcitx5.android.input.predict.hasCompletedAiResult
 import org.fxboomk.fcitx5.android.input.predict.hasInteractiveAiContent
 import org.fxboomk.fcitx5.android.input.voice.VoiceInputProviderManager
+import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.input.popup.PopupComponent
 import org.fxboomk.fcitx5.android.input.preedit.CompositionAreaStyle
 import org.fxboomk.fcitx5.android.input.preedit.PreeditUi
@@ -697,7 +698,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             if (VoiceInputProviderManager.isActive() &&
                 ToolbarVoiceInputPolicy.finishButtonAction() == ToolbarVoiceInputPolicy.FinishAction.FinishRecording
             ) {
-                ui.showVoiceStatus(service.getString(R.string.voice_status_recognizing))
+                ui.showVoiceStatus(service.getString(R.string.voice_status_recognizing), VoiceInputTrigger.ToolbarTap)
                 VoiceInputProviderManager.finish(service)
             } else {
                 ui.hideVoiceStatus()
@@ -931,10 +932,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         prefs.keyboard.showVoiceInputButton.registerOnChangeListener(onVoiceInputSettingsChanged)
         VoiceInputProviderManager.setUiCallbacks(
             owner = this,
-            status = { message -> _idleUi?.showVoiceStatus(message) },
+            status = { message, trigger -> _idleUi?.showVoiceStatus(message, trigger) },
             level = { rms -> _idleUi?.updateVoiceLevel(rms) },
-            ready = {
-                _idleUi?.showVoiceStatus(context.getString(R.string.voice_status_listening))
+            ready = { trigger ->
+                _idleUi?.showVoiceStatus(context.getString(R.string.voice_status_listening), trigger)
                 updateButtonsState()
             },
             finished = {

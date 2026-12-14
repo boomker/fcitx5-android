@@ -42,6 +42,7 @@ import org.fxboomk.fcitx5.android.input.status.StatusAreaWindow
 import org.fxboomk.fcitx5.android.input.status.KeyboardArrangementWindow
 import org.fxboomk.fcitx5.android.input.status.KeyboardLayoutProfileWindow
 import org.fxboomk.fcitx5.android.input.voice.VoiceInputProviderManager
+import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fxboomk.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
@@ -596,7 +597,7 @@ data object VoiceInputAction : ButtonAction() {
             if (VoiceInputProviderManager.shouldStopOnTap(VoiceInputProviderManager.isActive())) {
                 VoiceInputProviderManager.stop(service)
             } else {
-                VoiceInputProviderManager.toggle(service, providerId)
+                VoiceInputProviderManager.toggle(service, providerId, VoiceInputTrigger.ToolbarTap)
             }
             onActionComplete?.invoke()
             return

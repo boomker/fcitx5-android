@@ -48,6 +48,7 @@ import org.fxboomk.fcitx5.android.input.keyboard.KeyAction.VoiceInputHoldEnd
 import org.fxboomk.fcitx5.android.input.picker.PickerWindow
 import org.fxboomk.fcitx5.android.input.predict.AiSuggestionStripComponent
 import org.fxboomk.fcitx5.android.input.voice.VoiceInputProviderManager
+import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.utils.InputMethodUtil
 import org.fxboomk.fcitx5.android.utils.switchToNextIME
@@ -195,7 +196,7 @@ class CommonKeyActionListener :
         } ?: false
         if (isPasswordField) return false
         if (preferredVoiceInputProviderAvailable()) {
-            return VoiceInputProviderManager.toggle(service, preferredVoiceInput)
+            return VoiceInputProviderManager.toggle(service, preferredVoiceInput, VoiceInputTrigger.SpaceHold)
         }
         val (id, subtype) = InputMethodUtil.findVoiceSubtype(preferredVoiceInput) ?: return false
         InputMethodUtil.switchInputMethod(service, id, subtype)

@@ -23,6 +23,7 @@ import org.fxboomk.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fxboomk.fcitx5.android.input.config.ConfigurableButton
 import org.fxboomk.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fxboomk.fcitx5.android.input.popup.PopupComponent
+import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,7 +86,7 @@ class ToolbarScrollingTest {
                 ui.buttonsUi.root.scrollBy(session.activity.dp(2000), 0)
                 assertToolbarIconSizes(session, height)
             }
-            onMain { session.ui.showVoiceStatus() }
+            onMain { session.ui.showVoiceStatus(trigger = VoiceInputTrigger.ToolbarTap) }
             session.layout()
             onMain {
                 try {
@@ -102,6 +103,24 @@ class ToolbarScrollingTest {
                 }
             }
             session.layout()
+        }
+    }
+
+    @Test
+    fun finishButtonFollowsTheTriggerAcrossVoiceSessions() = withToolbar(3) { session ->
+        val ui = session.ui
+        for (trigger in listOf(VoiceInputTrigger.SpaceHold, VoiceInputTrigger.ToolbarTap, VoiceInputTrigger.SpaceHold)) {
+            for (label in listOf("Connecting", "Listening")) {
+                onMain { ui.showVoiceStatus(label, trigger) }
+                session.layout()
+                onMain {
+                    assertFalse(ui.buttonsUi.root.isShown)
+                    assertEquals(trigger == VoiceInputTrigger.ToolbarTap, ui.voiceInputFinishButton.isShown)
+                }
+            }
+            onMain { ui.hideVoiceStatus() }
+            session.layout()
+            onMain { assertTrue(ui.buttonsUi.root.isShown) }
         }
     }
 
