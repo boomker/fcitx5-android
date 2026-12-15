@@ -194,9 +194,6 @@
     <string name="available_buttons_section">Botones disponibles</string>
     <string name="button_icon_code">Código de icono o SVG</string>
     <string name="button_icon_code_hint">Punto de código Unicode del glyph o &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">Icono en reposo</string>
-    <string name="button_icon_active">Icono de escucha</string>
-    <string name="button_icon_voice_summary">El icono en reposo se muestra normalmente; durante la entrada de voz se sustituye por el icono de escucha.</string>
     <string name="button_icon_code_summary">Introduce un punto de código de glyph de iconfont o código SVG. Se muestra una vista previa de SVG y glyph durante la edición; déjalo vacío para restaurar el icono predeterminado.</string>
     <string name="button_icon_code_invalid">Introduce un punto de código válido o código SVG que contenga un elemento path</string>
     <string name="language_switch">Cambiar idioma</string>
@@ -1006,7 +1003,6 @@
     <string name="voice_status_opening">Abriendo…</string>
     <string name="voice_status_floating_ready">Listo</string>
     <string name="choose_voice_engine">Elegir proveedor de voz</string>
-    <string name="voice_input_finish">Terminar la grabación</string>
     <string name="voice_status_recognizing">Reconociendo</string>
     <string name="voice_status_listening">Escuchando</string>
     <string name="voice_action_pause">Pausar</string>

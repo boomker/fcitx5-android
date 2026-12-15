@@ -907,14 +907,9 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
         }
         dialogView.addView(infoText)
 
-        fun addIconEditor(
-            titleRes: Int,
-            initialValue: String?,
-            defaultFallbackRes: Int,
-            defaultGlyph: String?
-        ): EditText {
+        fun addIconEditor(): EditText {
             dialogView.addView(TextView(this).apply {
-                setText(titleRes)
+                setText(R.string.button_icon_code)
                 textSize = 13f
                 setPadding(0, dp(8), 0, 0)
             })
@@ -925,8 +920,8 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                 minLines = 1
                 maxLines = 7
                 setText(
-                    ButtonIconSpec.svg(initialValue)?.removePrefix("svg:")
-                        ?: ButtonIconSpec.codePoint(initialValue)?.let { "%04X".format(it) }.orEmpty()
+                    ButtonIconSpec.svg(button.icon)?.removePrefix("svg:")
+                        ?: ButtonIconSpec.codePoint(button.icon)?.let { "%04X".format(it) }.orEmpty()
                 )
             }
             dialogView.addView(input)
@@ -957,18 +952,16 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                 val drawable = when {
                     svgValue != null -> ButtonIconSpec.drawable(this, svgValue, 0)
                     value.isBlank() -> {
-                        val themed = if (button.id == "voice_input" &&
-                            titleRes == R.string.button_icon_idle
-                        ) {
-                            KeyIconStore.resolveDrawableObject(this, KeyIconIds.VOICE_INPUT, defaultFallbackRes)
+                        val themed = if (button.id == "voice_input") {
+                            KeyIconStore.resolveDrawableObject(this, KeyIconIds.VOICE_INPUT, defaultIconRes)
                         } else {
                             null
                         }
-                        themed ?: ButtonIconSpec.drawable(this, null, defaultFallbackRes)
+                        themed ?: ButtonIconSpec.drawable(this, null, defaultIconRes)
                     }
                     else -> null
                 }
-                val previewGlyph = glyph ?: if (value.isBlank()) defaultGlyph else null
+                val previewGlyph = glyph ?: if (value.isBlank()) defaultIconGlyph else null
                 iconPreview.typeface = if (previewGlyph == null) Typeface.DEFAULT else ButtonIconFont.typeface(this)
                 svgPreview.visibility = if (drawable == null) View.GONE else View.VISIBLE
                 iconPreview.visibility = if (drawable == null) View.VISIBLE else View.GONE
@@ -994,25 +987,9 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             return input
         }
 
-        val isVoiceButton = button.id == "voice_input"
-        val iconInput = addIconEditor(
-            if (isVoiceButton) R.string.button_icon_idle else R.string.button_icon_code,
-            button.icon,
-            defaultIconRes,
-            defaultIconGlyph
-        )
-        val activeIconInput = if (isVoiceButton) {
-            addIconEditor(
-                R.string.button_icon_active,
-                button.activeIcon,
-                R.drawable.ic_voice_input_active_24,
-                null
-            )
-        } else {
-            null
-        }
+        val iconInput = addIconEditor()
         dialogView.addView(TextView(this).apply {
-            setText(if (isVoiceButton) R.string.button_icon_voice_summary else R.string.button_icon_code_summary)
+            setText(R.string.button_icon_code_summary)
             textSize = 12f
             setTextColor(styledColor(android.R.attr.textColorSecondary))
         })
@@ -1066,8 +1043,6 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 iconInput.text?.clear()
                 iconInput.error = null
-                activeIconInput?.text?.clear()
-                activeIconInput?.error = null
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val iconValue = iconInput.text?.toString()?.trim().orEmpty()
@@ -1082,25 +1057,8 @@ class ButtonsCustomizerActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                val activeIconValue = activeIconInput?.text?.toString()?.trim().orEmpty()
-                val customActiveIcon = if (activeIconValue.isBlank()) {
-                    null
-                } else {
-                    ButtonIconSpec.svgMarkup(activeIconValue)?.let { ButtonIconSpec.canonicalSvg("svg:$it") }
-                        ?: ButtonIconSpec.canonicalCodePoint(activeIconValue)
-                }
-                if (activeIconValue.isNotBlank() && customActiveIcon == null) {
-                    activeIconInput?.error = getString(R.string.button_icon_code_invalid)
-                    return@setOnClickListener
-                }
                 val customLabel = if (isBuiltIn) null else labelInput?.text?.toString()?.trim()?.ifEmpty { null }
-                val updatedButton = ConfigurableButton(
-                    id = button.id,
-                    icon = customIcon,
-                    activeIcon = customActiveIcon,
-                    label = customLabel,
-                    longPressAction = button.longPressAction
-                )
+                val updatedButton = button.copy(icon = customIcon, label = customLabel)
 
                 val currentPosition = findCurrentButtonPosition(button.id, section)
                 if (currentPosition == -1) return@setOnClickListener

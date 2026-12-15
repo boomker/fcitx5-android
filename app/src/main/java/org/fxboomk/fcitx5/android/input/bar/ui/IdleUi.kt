@@ -20,8 +20,6 @@ import androidx.core.view.updateLayoutParams
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.Theme
-import org.fxboomk.fcitx5.android.input.bar.KawaiiBarComponent
-import org.fxboomk.fcitx5.android.input.bar.ToolbarVoiceInputPolicy
 import org.fxboomk.fcitx5.android.input.bar.ui.idle.ButtonsBarUi
 import org.fxboomk.fcitx5.android.input.bar.ui.idle.ClipboardSuggestionUi
 import org.fxboomk.fcitx5.android.input.bar.ui.idle.InlineSuggestionsUi
@@ -31,7 +29,6 @@ import org.fxboomk.fcitx5.android.input.config.ButtonIconSpec
 import org.fxboomk.fcitx5.android.input.config.ConfigurableButton
 import org.fxboomk.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fxboomk.fcitx5.android.input.popup.PopupComponent
-import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.after
 import splitties.views.dsl.constraintlayout.before
@@ -122,30 +119,13 @@ class IdleUi(
 
     private val voiceWave = VoiceWaveView(ctx)
 
-    /**
-     * Stop control for toolbar sessions. A space-key hold ends on release.
-     *
-     * The configurable microphone button lives in [animator], which is hidden while
-     * recording, so the session's finish control is kept inside the visible voice
-     * status strip instead. Its click listener is installed by [KawaiiBarComponent].
-     */
-    val voiceInputFinishButton = ToolButton(ctx, ToolbarVoiceInputPolicy.finishButtonIcon(), theme).apply {
-        applyToolbarIconSize()
-        contentDescription = ctx.getString(R.string.voice_input_finish)
-    }
-
     private val voiceStatusBar = frameLayout {
         visibility = View.GONE
         val buttonWidth = dp(TOOLBAR_BUTTON_WIDTH_DP)
-        val finishInset = buttonWidth + dp(8)
         add(voiceWave, lParams(matchParent, matchParent))
-        // Reserve equal space on both sides so the label stays centered over the wave.
         add(voiceStatusText, lParams(matchParent, matchParent).apply {
-            marginStart = finishInset + buttonWidth
-            marginEnd = marginStart
-        })
-        add(voiceInputFinishButton, lParams(buttonWidth, matchParent, Gravity.END).apply {
-            marginEnd = finishInset
+            marginStart = buttonWidth
+            marginEnd = buttonWidth
         })
     }
 
@@ -231,18 +211,9 @@ class IdleUi(
             width = buttonWidth
             height = buttonHeight
         }
-        voiceInputFinishButton.updateLayoutParams {
-            width = buttonWidth
-            height = buttonHeight
-        }
     }
 
-    fun showVoiceStatus(
-        label: String = ctx.getString(R.string.voice_status_recording),
-        trigger: VoiceInputTrigger? = null
-    ) {
-        voiceInputFinishButton.visibility =
-            if (trigger == VoiceInputTrigger.ToolbarTap) View.VISIBLE else View.GONE
+    fun showVoiceStatus(label: String = ctx.getString(R.string.voice_status_recording)) {
         voiceStatusText.text = label
         voiceStatusBar.visibility = View.VISIBLE
         // The center strip shows exactly one of the voice status or the animator;

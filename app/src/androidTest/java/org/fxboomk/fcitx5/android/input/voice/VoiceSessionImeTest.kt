@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inspector.WindowInspector
+import android.widget.Button
 import android.widget.EditText
 import androidx.core.view.allViews
 import androidx.preference.PreferenceManager
@@ -61,13 +62,15 @@ class VoiceSessionImeTest {
         val packets = AtomicInteger()
         var ends = 0
         var failEnd = false
+        var deferReady = false
         lateinit var callback: IVoiceInputCallback
+        val started get() = ::callback.isInitialized
         override fun isAvailable() = true
         override fun getPreferredConfig() = Bundle()
         override fun configure(params: Bundle?) = Unit
         override fun startSession(cb: IVoiceInputCallback) {
             callback = cb
-            cb.onReady()
+            if (!deferReady) cb.onReady()
         }
         override fun feedAudio(pcm: ByteArray?, offset: Int, len: Int, ptsMs: Long) {
             if (len > 0) packets.incrementAndGet()
@@ -153,12 +156,11 @@ class VoiceSessionImeTest {
         return input.allViews.firstOrNull { it.isShown && it.contentDescription == description }
     }
 
-    private fun finishButton() = button(R.string.voice_input_finish)
     private fun waveShown() = input.allViews.any { it is VoiceWaveView && it.isShown }
     private fun spaceKey() = input.allViews.firstOrNull { it.tag == R.id.button_space && it.isShown }
 
     private fun keyboardRestored() = manager.actionState.value == null && spaceKey() != null &&
-        finishButton() == null && button(R.string.voice_action_finish) == null &&
+        button(R.string.voice_action_finish) == null &&
         button(R.string.voice_action_pause) == null &&
         button(R.string.voice_action_resume) == null && button(R.string.gesture_action_translate) == null &&
         button(R.string.gesture_action_polish) == null
@@ -173,16 +175,23 @@ class VoiceSessionImeTest {
         VoiceInputAction.execute(input.context, input.service, input.fcitx, windows, null, null)
     }
 
-    private fun View.centerOnScreen(): Pair<Float, Float> {
+    private fun View.pointOnScreen(xFraction: Float, yFraction: Float): Pair<Float, Float> {
         val xy = IntArray(2)
         getLocationOnScreen(xy)
-        return xy[0] + width / 2f to xy[1] + height / 2f
+        return xy[0] + width * xFraction to xy[1] + height * yFraction
     }
+
+    private fun View.centerOnScreen() = pointOnScreen(0.5f, 0.5f)
 
     // Keep the same pointer and raw screen coordinates even if the original key is now covered.
     private inner class Finger {
         private var down = 0L
         private var point = 0f to 0f
+
+        fun sendAt(action: Int, position: Pair<Float, Float>) {
+            point = position
+            send(action)
+        }
 
         fun send(action: Int, target: View? = null, second: View? = null) {
             val now = SystemClock.uptimeMillis()
@@ -220,21 +229,76 @@ class VoiceSessionImeTest {
         }
     }
 
-    private fun awaitActions(trigger: VoiceInputTrigger) {
-        await("voice actions not laid out for $trigger") {
-            manager.actionState.value?.trigger == trigger && manager.isActive() && waveShown() &&
-                provider.packets.get() > 0 && (finishButton() != null) == (trigger == VoiceInputTrigger.ToolbarTap) &&
-                listOf(R.string.gesture_action_translate, R.string.voice_action_pause, R.string.gesture_action_polish)
-                    .all { button(it)?.let { view -> view.width > 0 && view.height > 0 } == true }
+    private fun laidOutAction(label: Int) = (button(label) as? Button)?.takeIf {
+        it.isLaidOut && !it.isLayoutRequested && it.width > 0 && it.height > 0 && it.layout != null
+    }
+
+    private enum class IconPosition(val index: Int) { Left(0), Top(1), Right(2) }
+
+    private fun assertActionLabel(action: Button, icon: IconPosition) {
+        val label = action.contentDescription.toString()
+        action.compoundDrawables.forEachIndexed { index, drawable ->
+            if (index == icon.index) assertTrue("$label needs a $icon icon", drawable?.bounds?.isEmpty == false)
+            else assertNull("$label has an extra icon at $index", drawable)
         }
-        onMain {
-            val left = requireNotNull(button(R.string.gesture_action_translate))
-            val middle = requireNotNull(button(R.string.voice_action_pause))
-            val right = requireNotNull(button(R.string.gesture_action_polish))
+        assertEquals(label, action.text.toString())
+        val layout = requireNotNull(action.layout)
+        assertEquals(label, 1, layout.lineCount)
+        assertEquals(label, 0, layout.getEllipsisCount(0))
+        assertEquals(label, label.length, layout.getLineEnd(0))
+        val availableWidth = action.width - action.compoundPaddingLeft - action.compoundPaddingRight
+        val availableHeight = action.height - action.compoundPaddingTop - action.compoundPaddingBottom
+        val lineWidth = layout.getLineWidth(0)
+        assertTrue("$label needs $lineWidth px, has $availableWidth px", lineWidth <= availableWidth)
+        assertTrue("$label needs ${layout.height} px vertically, has $availableHeight px", layout.height <= availableHeight)
+    }
+
+    private fun keyboardFinishReady(): Boolean {
+        val finish = laidOutAction(R.string.voice_action_finish) ?: return false
+        assertTrue("finish must be on the keyboard", finish.parent is VoiceActionPanel)
+        assertTrue("finish must be tappable", finish.isEnabled && finish.isClickable)
+        assertActionLabel(finish, IconPosition.Left)
+        return true
+    }
+
+    private fun awaitActions(trigger: VoiceInputTrigger, paused: Boolean = false, afterPackets: Int = 0) {
+        await("voice actions not ready for $trigger, paused=$paused, packets must exceed $afterPackets") {
+            val state = manager.actionState.value ?: return@await false
+            val ready = state.trigger == trigger && state.paused == paused && !state.finishOnly &&
+                manager.isActive() && waveShown() && provider.packets.get() > afterPackets
+            if (!ready) return@await false
+            val left = laidOutAction(R.string.gesture_action_translate) ?: return@await false
+            val centerLabel = if (paused) R.string.voice_action_resume else R.string.voice_action_pause
+            val middle = laidOutAction(centerLabel) ?: return@await false
+            val right = laidOutAction(R.string.gesture_action_polish) ?: return@await false
+            if (trigger == VoiceInputTrigger.ToolbarTap) {
+                if (!keyboardFinishReady()) return@await false
+            } else {
+                assertNull(button(R.string.voice_action_finish))
+            }
+            assertActionLabel(left, IconPosition.Right)
+            assertActionLabel(middle, IconPosition.Top)
+            assertActionLabel(right, IconPosition.Left)
+            assertEquals("pause/resume must be round", middle.width, middle.height)
+            assertTrue("pause/resume should be smaller than the side actions", middle.height < minOf(left.height, right.height))
             assertTrue(left.centerOnScreen().first < middle.centerOnScreen().first)
             assertTrue(middle.centerOnScreen().first < right.centerOnScreen().first)
+            val panel = input.allViews.filterIsInstance<VoiceActionPanel>().single { it.isShown }
+            assertEquals(panel.pointOnScreen(0f, 0f).first, left.pointOnScreen(0f, 0f).first, 0f)
+            assertEquals(panel.pointOnScreen(1f, 0f).first, right.pointOnScreen(1f, 0f).first, 0f)
+            val panelMidY = panel.centerOnScreen().second
+            val spaceY = requireNotNull(spaceKey()).centerOnScreen().second
+            for (action in listOf(left, middle, right)) {
+                val y = action.centerOnScreen().second
+                assertTrue(
+                    "${action.contentDescription} should be in the lower half above space",
+                    y > panelMidY && y < spaceY
+                )
+            }
+            assertTrue("pause overlaps the hold point", middle.pointOnScreen(0.5f, 1f).second < spaceY)
             assertTrue(middle.isEnabled)
-            assertNull(button(R.string.voice_action_resume))
+            assertNull(button(if (paused) R.string.voice_action_pause else R.string.voice_action_resume))
+            true
         }
     }
 
@@ -245,9 +309,7 @@ class VoiceSessionImeTest {
             assertTrue("pause must take effect on MOVE", state.paused)
             assertEquals(VoiceInputTrigger.ToolbarTap, state.trigger)
         }
-        await("missing hands-free actions before release") {
-            button(R.string.voice_action_resume) != null && finishButton() != null
-        }
+        awaitActions(VoiceInputTrigger.ToolbarTap, paused = true)
         onMain {
             finger.send(MotionEvent.ACTION_MOVE)
             assertTrue(requireNotNull(manager.actionState.value).paused)
@@ -257,9 +319,7 @@ class VoiceSessionImeTest {
             finger.send(MotionEvent.ACTION_UP)
         }
         instrumentation.waitForIdleSync()
-        await("missing keyboard finish button after release") {
-            button(R.string.voice_action_finish)?.let { it.isEnabled && it.width > 0 && it.height > 0 } == true
-        }
+        awaitActions(VoiceInputTrigger.ToolbarTap, paused = true)
         val pausedPackets = provider.packets.get()
         SystemClock.sleep(350) // Observe several capture intervals after releasing the space key.
         assertEquals(pausedPackets, provider.packets.get())
@@ -293,12 +353,7 @@ class VoiceSessionImeTest {
             assertEquals("", dialog.panel.input.text.toString())
             finger.tap(R.string.voice_action_resume)
         }
-        await("resume tap did not restart hands-free audio") {
-            val state = manager.actionState.value
-            state?.paused == false && state.trigger == VoiceInputTrigger.ToolbarTap && finishButton() != null &&
-                button(R.string.voice_action_pause) != null &&
-                provider.packets.get() > pausedPackets
-        }
+        awaitActions(VoiceInputTrigger.ToolbarTap, afterPackets = pausedPackets)
         onMain {
             finger.send(MotionEvent.ACTION_DOWN, requireNotNull(button(R.string.gesture_action_translate)))
             finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.voice_action_pause)))
@@ -307,7 +362,7 @@ class VoiceSessionImeTest {
         instrumentation.waitForIdleSync()
         onMain {
             assertFalse(requireNotNull(manager.actionState.value).paused)
-            assertTrue(requireNotNull(finishButton()).performClick())
+            finger.tap(R.string.voice_action_finish)
         }
         awaitEnd()
         assertEquals(1, provider.ends)
@@ -347,6 +402,41 @@ class VoiceSessionImeTest {
         awaitEnd()
         assertEquals(1, provider.ends)
         onMain { assertEquals("", dialog.panel.input.text.toString()) }
+    }
+
+    @Test
+    fun keyboardFinishWhileToolbarIsLoadingIgnoresLateReadyForCapture() = withVoiceIme { _, dialog ->
+        onMain {
+            provider.deferReady = true
+            startToolbar()
+        }
+        await("keyboard finish unavailable while the provider is loading") {
+            val state = manager.actionState.value ?: return@await false
+            provider.started && manager.isActive() && state.trigger == VoiceInputTrigger.ToolbarTap &&
+                state.finishOnly && keyboardFinishReady()
+        }
+        onMain {
+            assertFalse(button(R.string.voice_action_pause)?.isEnabled == true)
+            assertNull(button(R.string.voice_action_resume))
+            assertEquals(0, provider.packets.get())
+            Finger().tap(R.string.voice_action_finish)
+        }
+        // Let the posted click run before releasing the provider's pending callback.
+        await("finish did not dismiss the loading controls") { keyboardRestored() }
+        onMain {
+            assertEquals(0, provider.ends)
+            provider.callback.onReady()
+        }
+        awaitEnd()
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertEquals(1, provider.ends)
+            assertEquals(0, provider.packets.get())
+            assertFalse(manager.isActive())
+            assertFalse(waveShown())
+            assertTrue(keyboardRestored())
+            assertEquals("", dialog.panel.input.text.toString())
+        }
     }
 
     private fun awaitText(editor: EditText, before: String, after: String) {
@@ -404,20 +494,27 @@ class VoiceSessionImeTest {
             finger.send(MotionEvent.ACTION_UP)
         }
         instrumentation.waitForIdleSync()
-        onMain {
-            assertFalse(requireNotNull(manager.actionState.value).paused)
-            finger.tap(R.string.voice_action_pause)
+        onMain { assertFalse(requireNotNull(manager.actionState.value).paused) }
+        fun tapRoundButton(label: Int, paused: Boolean) {
+            onMain {
+                val center = requireNotNull(button(label))
+                finger.sendAt(MotionEvent.ACTION_DOWN, center.pointOnScreen(0.05f, 0.05f))
+                finger.send(MotionEvent.ACTION_UP)
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                val state = requireNotNull(manager.actionState.value)
+                assertEquals("corner outside the circle triggered a tap", paused, state.paused)
+                finger.tap(label)
+            }
         }
-        await("toolbar tap did not pause with AI disabled") {
-            manager.actionState.value?.paused == true && button(R.string.voice_action_resume) != null
-        }
+        tapRoundButton(R.string.voice_action_pause, paused = false)
+        awaitActions(VoiceInputTrigger.ToolbarTap, paused = true)
         awaitText(editor, "前文今天天气好", "后文")
         val before = provider.packets.get()
-        onMain { finger.tap(R.string.voice_action_resume) }
-        await("toolbar resume tap did not restart audio") {
-            manager.actionState.value?.paused == false && finishButton() != null && provider.packets.get() > before
-        }
-        onMain { assertTrue(requireNotNull(finishButton()).performClick()) }
+        tapRoundButton(R.string.voice_action_resume, paused = true)
+        awaitActions(VoiceInputTrigger.ToolbarTap, afterPackets = before)
+        onMain { finger.tap(R.string.voice_action_finish) }
         awaitEnd()
         awaitText(editor, "前文今天天气好", "后文")
     }
@@ -510,11 +607,29 @@ class VoiceSessionImeTest {
                     onMain {
                         assertEquals(0, backend.calls.get())
                         assertFalse(requireNotNull(manager.actionState.value).paused)
+                        // The outer top corner is above the visible translation arc.
+                        val translate = requireNotNull(button(label))
+                        finger.sendAt(MotionEvent.ACTION_DOWN, translate.pointOnScreen(0.05f, 0.05f))
+                        finger.send(MotionEvent.ACTION_UP)
                     }
+                    instrumentation.waitForIdleSync()
                 }
                 onMain {
-                    if (hold == null) Finger().tap(label)
-                    else hold.send(MotionEvent.ACTION_MOVE, requireNotNull(button(label)))
+                    if (hold == null) {
+                        assertTrue("transparent corner triggered translation", manager.isActive())
+                        assertEquals(0, backend.calls.get())
+                        Finger().tap(label)
+                    } else {
+                        val polish = requireNotNull(button(label))
+                        hold.send(MotionEvent.ACTION_MOVE) // Still on the original space key.
+                        assertFalse(requireNotNull(manager.actionState.value).paused)
+                        // Slide through the transparent lower inner corner into the visible arc.
+                        hold.sendAt(MotionEvent.ACTION_MOVE, polish.pointOnScreen(0.05f, 0.95f))
+                        assertTrue("transparent corner triggered polishing", manager.isActive())
+                        assertFalse(requireNotNull(manager.actionState.value).paused)
+                        assertEquals(0, backend.calls.get())
+                        hold.send(MotionEvent.ACTION_MOVE, polish)
+                    }
                 }
                 await("missing voice result preview") {
                     val state = input.currentAiSuggestionPresentationState()
@@ -587,8 +702,7 @@ class VoiceSessionImeTest {
                 assertEquals(providerId, AppPrefs.getInstance().keyboard.preferredVoiceInput.getValue())
                 touch(MotionEvent.ACTION_DOWN)
             }
-            await("no audio from hold") { manager.isActive() && waveShown() && provider.packets.get() > before }
-            onMain { assertTrue(finishButton() == null) }
+            awaitActions(VoiceInputTrigger.SpaceHold, afterPackets = before)
         }
 
         hold()
@@ -614,12 +728,10 @@ class VoiceSessionImeTest {
             stale.onSessionEnded()
         }
         instrumentation.waitForIdleSync()
-        await("late release or teardown hid the next toolbar session") {
-            manager.isActive() && waveShown() && finishButton() != null
-        }
+        awaitActions(VoiceInputTrigger.ToolbarTap)
         onMain {
             assertEquals(2, provider.ends)
-            assertTrue(requireNotNull(finishButton()).performClick())
+            Finger().tap(R.string.voice_action_finish)
         }
         awaitEnd()
         assertEquals(3, provider.ends)

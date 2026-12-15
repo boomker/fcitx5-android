@@ -401,9 +401,6 @@
     <string name="available_buttons_section">可新增按鈕</string>
     <string name="button_icon_code">圖示代碼或 SVG</string>
     <string name="button_icon_code_hint">Glyph Unicode 碼點或 &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">靜止態圖示</string>
-    <string name="button_icon_active">語音中輸入圖示</string>
-    <string name="button_icon_voice_summary">靜止態圖示平時顯示；語音輸入過程中自動切換為「語音中輸入圖示」。</string>
     <string name="button_icon_code_summary">支援 Iconfont glyph 碼點或 SVG 代碼，編輯時均可即時預覽；留空可恢復預設圖示。</string>
     <string name="button_icon_code_invalid">請輸入有效的碼點，或包含 path 的 SVG 代碼</string>
     <string name="language_switch">語言切換</string>
@@ -1165,7 +1162,6 @@
     <string name="voice_status_opening">啟動中…</string>
     <string name="voice_status_floating_ready">就緒</string>
     <string name="choose_voice_engine">選擇語音引擎</string>
-    <string name="voice_input_finish">結束錄音</string>
     <string name="voice_status_recognizing">識別中</string>
     <string name="voice_status_listening">聆聽中</string>
     <string name="voice_action_pause">暫停</string>

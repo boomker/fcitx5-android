@@ -814,6 +814,8 @@ object VoiceInputProviderManager {
         startPreRollCapture(service, { callback.onVolumeLevel(it) },
             { callback.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, it) })
         if (!isCurrentVoiceSession(generation, callback)) return
+        // Pre-roll can already own the microphone while the provider is loading.
+        if (!finishing) mutableActionState.value = session.preReadyState
 
         VoiceInputProviderRegistry.get(id)?.let { entry ->
             tlogI("Starting registered voice input provider: $id")
@@ -939,7 +941,7 @@ object VoiceInputProviderManager {
                     // The provider is connected, but the session is not usable until it
                     // reports onReady (model loads asynchronously). Reflect that in the UI
                     // so the user isn't left staring at "connecting".
-                    if (!sessionReady) {
+                    if (!sessionReady && !finishing) {
                         onStatus(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_status_loading))
                     }
                     val attemptCallback = callback.guardedBy {
@@ -999,8 +1001,8 @@ object VoiceInputProviderManager {
                     .onFailure { Timber.w(it, "unbind after failed bind") }
                 activeConnection = null
                 activeCallback = null
+                // Keep the finish-only control through floating fallback, without retaining the session.
                 actionSession = null
-                mutableActionState.value = null
                 providerDeathLink.clear()
                 logW("bindService returned false")
                 onStatus(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_status_opening))
@@ -1531,6 +1533,11 @@ object VoiceInputProviderManager {
         activeCapture = null
         resetPreRoll()
 
+        if (session?.trigger == VoiceInputTrigger.ToolbarTap && session === actionSession &&
+            activeEditorSession?.isCurrent() == true
+        ) {
+            voiceStatusCallback?.invoke(context.getString(R.string.voice_status_recognizing), session.trigger)
+        }
         if (!sessionReady) {
             // Only the first onReady can send endStream in this case, never start capture again.
             armFinishWatchdog(context, sessionGeneration, activeCallback)
@@ -1716,6 +1723,7 @@ object VoiceInputProviderManager {
     private fun stopFloatingFallback(context: Context, token: String? = floatingResultGate.currentToken) {
         val generation = sessionGeneration
         voiceSessionTerminalized = true
+        mutableActionState.value = null
         activeEditorSession = null
         val component = floatingFallbackComponent
         floatingFallbackActive = false

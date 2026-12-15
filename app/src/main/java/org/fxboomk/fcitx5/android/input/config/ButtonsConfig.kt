@@ -35,10 +35,7 @@ data class ConfigurableButton(
     @SerialName("icon")
     val icon: String? = null,
 
-    /**
-     * Optional icon shown while the action is active (for example, the
-     * voice-input listening icon). Null keeps the normal [icon] behavior.
-     */
+    /** Legacy voice recording icon retained for round-tripping older toolbar themes. */
     @SerialName("activeIcon")
     val activeIcon: String? = null,
 

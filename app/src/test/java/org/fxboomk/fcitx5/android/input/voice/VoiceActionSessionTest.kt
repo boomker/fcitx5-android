@@ -13,6 +13,19 @@ class VoiceActionSessionTest {
         VoiceActionSession(EditorSessionTracker(), start, trigger)
 
     @Test
+    fun onlyToolbarSessionsOfferFinishBeforeReady() {
+        val toolbar = session()
+        assertEquals(
+            VoiceActionState(false, false, VoiceInputTrigger.ToolbarTap, finishOnly = true),
+            toolbar.preReadyState,
+        )
+        assertFalse(toolbar.state.finishOnly)
+        val hold = session(VoiceInputTrigger.SpaceHold)
+        assertNull(hold.preReadyState)
+        assertFalse(hold.state.finishOnly)
+    }
+
+    @Test
     fun onlyTheLatestHypothesisAndEachFinalSegmentAreIncluded() {
         val session = session()
         assertFalse(session.state.hasText)

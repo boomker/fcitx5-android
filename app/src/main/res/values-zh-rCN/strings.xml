@@ -491,9 +491,6 @@
     <string name="available_buttons_section">可添加按钮</string>
     <string name="button_icon_code">图标代码或 SVG</string>
     <string name="button_icon_code_hint">Glyph Unicode 码点或 &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">静止态图标</string>
-    <string name="button_icon_active">语音中输入图标</string>
-    <string name="button_icon_voice_summary">静止态图标平时显示；语音输入过程中自动切换为“语音中输入图标”。</string>
     <string name="button_icon_code_summary">支持 Iconfont glyph 码点或 SVG 代码，编辑时均可实时预览；留空可恢复默认图标。</string>
     <string name="button_icon_code_invalid">请输入有效的码点，或包含 path 的 SVG 代码</string>
     <string name="language_switch">语言切换</string>
@@ -1218,7 +1215,6 @@
     <string name="voice_status_opening">启动中…</string>
     <string name="voice_status_floating_ready">就绪</string>
     <string name="choose_voice_engine">选择语音引擎</string>
-    <string name="voice_input_finish">结束录音</string>
     <string name="voice_status_recognizing">识别中</string>
     <string name="voice_status_listening">聆听中</string>
     <string name="voice_action_pause">暂停</string>

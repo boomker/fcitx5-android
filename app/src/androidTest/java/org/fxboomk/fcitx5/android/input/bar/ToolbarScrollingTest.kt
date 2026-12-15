@@ -11,6 +11,8 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,11 +21,11 @@ import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.data.theme.ThemePreset
 import org.fxboomk.fcitx5.android.input.bar.ui.IdleUi
 import org.fxboomk.fcitx5.android.input.bar.ui.ToolButton
+import org.fxboomk.fcitx5.android.input.bar.ui.VoiceWaveView
 import org.fxboomk.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fxboomk.fcitx5.android.input.config.ConfigurableButton
 import org.fxboomk.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fxboomk.fcitx5.android.input.popup.PopupComponent
-import org.fxboomk.fcitx5.android.input.voice.VoiceInputTrigger
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,18 +88,15 @@ class ToolbarScrollingTest {
                 ui.buttonsUi.root.scrollBy(session.activity.dp(2000), 0)
                 assertToolbarIconSizes(session, height)
             }
-            onMain { session.ui.showVoiceStatus(trigger = VoiceInputTrigger.ToolbarTap) }
+            onMain { session.ui.showVoiceStatus() }
             session.layout()
             onMain {
                 try {
-                    val finish = session.ui.voiceInputFinishButton
-                    assertEquals(session.activity.dp(40), finish.width)
-                    assertEquals(session.activity.dp(height), finish.height)
-                    val icon = iconBounds(finish)
-                    assertEquals(session.activity.dp(20).toFloat(), icon.width(), 1f)
-                    assertEquals(session.activity.dp(20).toFloat(), icon.height(), 1f)
-                    assertEquals(finish.width / 2f, icon.centerX(), 1f)
-                    assertEquals(finish.height / 2f, icon.centerY(), 1f)
+                    val ui = session.ui
+                    val wave = ui.root.allViews.filterIsInstance<VoiceWaveView>().single { it.isShown }
+                    assertEquals(ui.root.width, wave.width)
+                    assertEquals(session.activity.dp(height), wave.height)
+                    assertToolbarIconSizes(session, height)
                 } finally {
                     session.ui.hideVoiceStatus()
                 }
@@ -107,20 +106,30 @@ class ToolbarScrollingTest {
     }
 
     @Test
-    fun finishButtonFollowsTheTriggerAcrossVoiceSessions() = withToolbar(3) { session ->
+    fun voiceStatusUsesTheSpaceBetweenFixedButtonsAcrossSessions() = withToolbar(3) { session ->
         val ui = session.ui
-        for (trigger in listOf(VoiceInputTrigger.SpaceHold, VoiceInputTrigger.ToolbarTap, VoiceInputTrigger.SpaceHold)) {
-            for (label in listOf("Connecting", "Listening")) {
-                onMain { ui.showVoiceStatus(label, trigger) }
+        repeat(2) {
+            for (label in listOf("Connecting", "Listening", "Recognizing")) {
+                onMain { ui.showVoiceStatus(label) }
                 session.layout()
                 onMain {
                     assertFalse(ui.buttonsUi.root.isShown)
-                    assertEquals(trigger == VoiceInputTrigger.ToolbarTap, ui.voiceInputFinishButton.isShown)
+                    val visible = ui.root.allViews.filter { it.isShown }
+                    assertEquals(
+                        setOf(ui.menuButton, ui.hideKeyboardButton),
+                        visible.filterIsInstance<ToolButton>().toSet()
+                    )
+                    val status = visible.filterIsInstance<TextView>().single { it.text.toString() == label }
+                    assertEquals(ui.menuButton.width, status.left)
+                    assertEquals(ui.root.width - ui.hideKeyboardButton.width, status.right)
                 }
             }
-            onMain { ui.hideVoiceStatus() }
+            onMain { assertTrue(ui.hideVoiceStatus()) }
             session.layout()
-            onMain { assertTrue(ui.buttonsUi.root.isShown) }
+            onMain {
+                assertTrue(ui.buttonsUi.root.isShown)
+                assertFalse(ui.root.allViews.any { it is VoiceWaveView && it.isShown })
+            }
         }
     }
 

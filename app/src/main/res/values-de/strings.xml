@@ -266,9 +266,6 @@
     <string name="available_buttons_section">Verfügbare Schaltflächen</string>
     <string name="button_icon_code">Symbolcode oder SVG</string>
     <string name="button_icon_code_hint">Glyph-Unicode-Codepunkt oder &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">Ruhe-Symbol</string>
-    <string name="button_icon_active">Sprachaufnahme-Symbol</string>
-    <string name="button_icon_voice_summary">Das Ruhe-Symbol wird normalerweise angezeigt; während der Sprachaufnahme ersetzt es das Aufnahme-Symbol.</string>
     <string name="button_icon_code_summary">Geben Sie einen Iconfont-Glyph-Codepunkt oder SVG-Code ein. SVG und Glyph werden während der Bearbeitung als Vorschau angezeigt; leer lassen, um das Standardsymbol wiederherzustellen.</string>
     <string name="button_icon_code_invalid">Geben Sie einen gültigen Codepunkt oder SVG-Code mit einem path-Element ein</string>
     <string name="language_switch">Sprache wechseln</string>
@@ -1123,7 +1120,6 @@
     <string name="voice_status_opening">Wird geöffnet…</string>
     <string name="voice_status_floating_ready">Bereit</string>
     <string name="choose_voice_engine">Spracheingabeanbieter auswählen</string>
-    <string name="voice_input_finish">Aufnahme beenden</string>
     <string name="voice_status_recognizing">Wird erkannt</string>
     <string name="voice_status_listening">Hört zu</string>
     <string name="voice_action_pause">Pause</string>

@@ -360,9 +360,6 @@
     <string name="available_buttons_section">利用可能なボタン</string>
     <string name="button_icon_code">アイコンコードまたは SVG</string>
     <string name="button_icon_code_hint">Glyph の Unicode コードポイントまたは &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">通常アイコン</string>
-    <string name="button_icon_active">音声入力中アイコン</string>
-    <string name="button_icon_voice_summary">通常は静止アイコンを表示し、音声入力中は入力中アイコンに切り替えます。</string>
     <string name="button_icon_code_summary">Iconfont glyph のコードポイントまたは SVG コードを入力します。編集中は SVG と glyph の両方をプレビューできます。空欄にすると既定のアイコンに戻ります。</string>
     <string name="button_icon_code_invalid">有効なコードポイント、または path を含む SVG コードを入力してください</string>
     <string name="language_switch">言語切替</string>
@@ -1126,7 +1123,6 @@
     <string name="voice_status_opening">起動中…</string>
     <string name="voice_status_floating_ready">準備完了</string>
     <string name="choose_voice_engine">音声エンジンを選択</string>
-    <string name="voice_input_finish">録音を終了</string>
     <string name="voice_status_recognizing">認識中</string>
     <string name="voice_status_listening">聞き取り中</string>
     <string name="voice_action_pause">一時停止</string>

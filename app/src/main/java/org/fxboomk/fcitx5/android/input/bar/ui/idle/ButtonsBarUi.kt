@@ -9,13 +9,11 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.DrawableRes
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.RecyclerView
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.input.action.ButtonAction
-import org.fxboomk.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fxboomk.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fxboomk.fcitx5.android.input.bar.ui.ToolButton
 import org.fxboomk.fcitx5.android.input.bar.ui.applyToolbarIconSize
@@ -61,8 +59,6 @@ class ButtonsBarUi(
         val drawable: android.graphics.drawable.Drawable? = null
     )
 
-    private val voiceButtonIcons = mutableMapOf<String, Pair<IconSpec, IconSpec>>()
-
     private fun applyIcon(button: ToolButton, spec: IconSpec) {
         when {
             spec.drawable != null -> button.setIconDrawable(spec.drawable)
@@ -86,7 +82,6 @@ class ButtonsBarUi(
 
     private fun buildButtons() {
         buttonMap.clear()
-        voiceButtonIcons.clear()
         buttonActiveStates.keys.retainAll(buttons.map { it.id }.toSet())
         val recyclerView = root
         // Recreate adapter to ensure clean state
@@ -150,23 +145,6 @@ class ButtonsBarUi(
         )
     }
 
-    private fun resolveVoiceListeningIcon(config: ConfigurableButton, fallback: Int): IconSpec {
-        val configured = config.activeIcon?.trim().orEmpty()
-        if (configured.isNotEmpty()) {
-            val glyph = ButtonIconSpec.glyph(configured)
-            if (glyph != null) return IconSpec(R.drawable.ic_voice_input_active_24, glyph = glyph)
-            return IconSpec(
-                resource = ButtonIconSpec.drawableResource(ctx, configured, R.drawable.ic_voice_input_active_24),
-                drawable = ButtonIconSpec.drawable(ctx, configured, R.drawable.ic_voice_input_active_24)
-            )
-        }
-        return IconSpec(
-            resource = R.drawable.ic_voice_input_active_24,
-            drawable = AppCompatResources.getDrawable(ctx, R.drawable.ic_voice_input_active_24)
-                ?: AppCompatResources.getDrawable(ctx, fallback)
-        )
-    }
-
     private fun getDefaultLabel(buttonId: String): String {
         // Return default label from ButtonAction
         return ButtonAction.fromId(buttonId)?.let { action ->
@@ -197,12 +175,7 @@ class ButtonsBarUi(
             if (buttons.none { it.id == action.id }) return@forEach
             val active = action.isActive(service)
             buttonActiveStates[action.id] = active
-            val button = buttonMap[action.id] ?: return@forEach
-            button.setActive(active)
-            if (action.id == ToolbarVoiceInputPolicy.VOICE_INPUT_ID) {
-                val (idle, listening) = voiceButtonIcons[action.id] ?: return@forEach
-                applyIcon(button, if (active) listening else idle)
-            }
+            buttonMap[action.id]?.setActive(active)
         }
     }
 
@@ -215,15 +188,9 @@ class ButtonsBarUi(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ButtonViewHolder {
             val config = buttons[viewType]
             val iconRes = getIconResForButton(config.id, config.icon)
-            val idleIcon = resolveButtonIcon(config, config.icon, iconRes)
-            val listeningIcon = if (config.id == ToolbarVoiceInputPolicy.VOICE_INPUT_ID) {
-                resolveVoiceListeningIcon(config, iconRes)
-            } else {
-                idleIcon
-            }
             val button = ToolButton(ctx, iconRes, theme).apply {
                 applyToolbarIconSize()
-                applyIcon(this, idleIcon)
+                applyIcon(this, resolveButtonIcon(config, config.icon, iconRes))
                 contentDescription = config.label ?: getDefaultLabel(config.id)
                 tag = config.id
                 layoutParams = RecyclerView.LayoutParams(
@@ -240,13 +207,6 @@ class ButtonsBarUi(
                 longClickListeners[config.id]?.let { setOnLongClickListener(it) }
             }
             buttonMap[config.id] = button
-            if (config.id == ToolbarVoiceInputPolicy.VOICE_INPUT_ID) {
-                voiceButtonIcons[config.id] = idleIcon to listeningIcon
-                if (VoiceInputProviderManager.isActive()) {
-                    applyIcon(button, listeningIcon)
-                    button.setActive(true)
-                }
-            }
             return ButtonViewHolder(button)
         }
 
@@ -258,16 +218,7 @@ class ButtonsBarUi(
             params.width = kawaiiBarLayout.calculateEvenDistributedWidth(itemCount, parentWidth)
                 .coerceAtLeast(kawaiiBarLayout.minButtonWidth)
 
-            val buttonId = buttons[position].id
-            val active = if (buttonId == ToolbarVoiceInputPolicy.VOICE_INPUT_ID) {
-                VoiceInputProviderManager.isActive()
-            } else {
-                buttonActiveStates[buttonId] ?: false
-            }
-            holder.button.setActive(active)
-            voiceButtonIcons[buttonId]?.let { (idle, listening) ->
-                applyIcon(holder.button, if (active) listening else idle)
-            }
+            holder.button.setActive(buttonActiveStates[buttons[position].id] ?: false)
         }
 
         override fun getItemViewType(position: Int): Int {

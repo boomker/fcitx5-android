@@ -4,7 +4,6 @@
  */
 package org.fxboomk.fcitx5.android.input.bar
 
-import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.input.config.ConfigurableButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,17 +62,9 @@ class ToolbarVoiceInputPolicyTest {
         assertFalse(ToolbarVoiceInputPolicy.usesKeyIconTheme(custom))
         assertFalse(ToolbarVoiceInputPolicy.usesKeyIconTheme(ConfigurableButton("undo")))
     }
-}
-
-class ToolbarVoiceInputFinishPolicyTest {
 
     @Test
-    fun finishButtonUsesActiveVoiceIconAndFinishesInsteadOfCancelling() {
+    fun longPressOpensVoiceInputPicker() {
         assertEquals(ToolbarVoiceInputPolicy.LongPressAction.OpenPicker, ToolbarVoiceInputPolicy.longPressAction())
-        assertEquals(R.drawable.ic_voice_input_active_24, ToolbarVoiceInputPolicy.finishButtonIcon())
-        assertEquals(
-            ToolbarVoiceInputPolicy.FinishAction.FinishRecording,
-            ToolbarVoiceInputPolicy.finishButtonAction(),
-        )
     }
 }

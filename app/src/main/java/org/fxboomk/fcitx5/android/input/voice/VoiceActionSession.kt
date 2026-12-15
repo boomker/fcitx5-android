@@ -7,6 +7,7 @@ internal data class VoiceActionState(
     val paused: Boolean,
     val hasText: Boolean,
     val trigger: VoiceInputTrigger,
+    val finishOnly: Boolean = false,
 )
 
 /** One dictated range. Only recognizer results contribute text, never the editor readback. */
@@ -28,6 +29,9 @@ internal class VoiceActionSession(
         private set
     val paused get() = epoch % 2 != 0
 
+    val preReadyState get() = if (trigger == VoiceInputTrigger.ToolbarTap) {
+        VoiceActionState(paused = false, hasText = false, trigger = trigger, finishOnly = true)
+    } else null
     val state get() = VoiceActionState(paused, segments.isNotEmpty() || partial != null, trigger)
 
     fun pause() {

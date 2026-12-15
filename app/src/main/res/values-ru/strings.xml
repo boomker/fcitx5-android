@@ -459,9 +459,6 @@
     <string name="available_buttons_section">Доступные кнопки</string>
     <string name="button_icon_code">Код значка или SVG</string>
     <string name="button_icon_code_hint">Кодовая точка Unicode glyph или &lt;svg&gt;&#8230;</string>
-    <string name="button_icon_idle">Обычный значок</string>
-    <string name="button_icon_active">Значок записи</string>
-    <string name="button_icon_voice_summary">Обычно показывается обычный значок; во время голосового ввода он заменяется значком записи.</string>
     <string name="button_icon_code_summary">Введите кодовую точку glyph из Iconfont или код SVG. Во время редактирования доступен предварительный просмотр SVG и glyph; оставьте поле пустым, чтобы восстановить значок по умолчанию.</string>
     <string name="button_icon_code_invalid">Введите допустимую кодовую точку или код SVG с элементом path</string>
     <string name="language_switch">Смена языка</string>
@@ -1005,7 +1002,6 @@
     <string name="voice_status_opening">Открытие…</string>
     <string name="voice_status_floating_ready">Готово</string>
     <string name="choose_voice_engine">Выберите движок голосового ввода</string>
-    <string name="voice_input_finish">Завершить запись</string>
     <string name="voice_status_recognizing">Распознавание</string>
     <string name="voice_status_listening">Прослушивание</string>
     <string name="voice_action_pause">Пауза</string>

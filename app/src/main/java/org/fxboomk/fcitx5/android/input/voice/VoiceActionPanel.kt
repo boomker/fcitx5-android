@@ -2,9 +2,16 @@
 package org.fxboomk.fcitx5.android.input.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Region
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
-import android.text.TextUtils
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.Shape
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -19,7 +26,6 @@ import kotlinx.coroutines.launch
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.InputFeedbacks
 import org.fxboomk.fcitx5.android.input.InputView
-import org.fxboomk.fcitx5.android.input.keyboard.radiusDrawable
 import org.fxboomk.fcitx5.android.input.predict.AiCandidateAction
 import splitties.dimensions.dp
 
@@ -36,11 +42,11 @@ internal class VoiceActionPanel(
     private var trigger: VoiceInputTrigger? = null
     private var keyboardAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
 
-    private val translate = button(R.string.gesture_action_translate, R.drawable.ic_baseline_translate_24)
+    private val translate = button(R.string.gesture_action_translate, R.drawable.ic_baseline_translate_24, Edge.Left)
     private val pause = button(R.string.voice_action_pause, R.drawable.ic_voice_action_pause, accent = true)
-    private val polish = button(R.string.gesture_action_polish, R.drawable.ic_baseline_auto_awesome_24)
+    private val polish = button(R.string.gesture_action_polish, R.drawable.ic_baseline_auto_awesome_24, Edge.Right)
     private val finish = button(R.string.voice_action_finish, R.drawable.ic_voice_action_finish)
-    private val actions = listOf(translate, pause, polish)
+    private val actions = arrayOf(translate, pause, polish)
 
     init {
         visibility = GONE
@@ -49,34 +55,27 @@ internal class VoiceActionPanel(
         setBackgroundColor(input.theme.keyboardColor or 0xff000000.toInt())
     }
 
-    private fun button(label: Int, icon: Int, accent: Boolean = false) = Button(context).apply {
-        val colors = input.theme
-        val fill = if (accent) colors.accentKeyBackgroundColor else colors.keyBackgroundColor
-        background = RippleDrawable(ColorStateList.valueOf(colors.keyPressHighlightColor),
-            radiusDrawable(dp(16).toFloat(), fill), null)
-        setTextColor(if (accent) colors.accentKeyTextColor else colors.keyTextColor)
-        isAllCaps = false
-        isSingleLine = true
-        ellipsize = TextUtils.TruncateAt.END
-        includeFontPadding = false
-        gravity = Gravity.CENTER
-        setPadding(dp(3), 0, dp(3), 0)
-        setLabel(label, icon)
-        setOnClickListener {
-            if (manager.actionState.value?.trigger == VoiceInputTrigger.ToolbarTap && isEnabled && isShown) {
-                activate(this)
+    @SuppressLint("RtlHardcoded") // Keep both actions on their physical edges in every locale.
+    private fun button(label: Int, icon: Int, edge: Edge = Edge.Center, accent: Boolean = false): ActionButton =
+        ActionButton(context, edge, stacked = accent).apply {
+            val colors = input.theme
+            val fill = if (accent) colors.accentKeyBackgroundColor else colors.keyBackgroundColor
+            surface.paint.color = fill
+            background = RippleDrawable(ColorStateList.valueOf(colors.keyPressHighlightColor), surface, null)
+            setTextColor(if (accent) colors.accentKeyTextColor else colors.keyTextColor)
+            isAllCaps = false
+            maxLines = 1
+            ellipsize = null
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setLabel(label, icon)
+            setOnClickListener {
+                val state = manager.actionState.value ?: return@setOnClickListener
+                if (state.trigger != VoiceInputTrigger.ToolbarTap || !isEnabled || !isShown) return@setOnClickListener
+                if (!state.finishOnly || this === finish) activate(this)
             }
+            addView(this, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
         }
-        addView(this, LayoutParams(0, 0, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-    }
-
-    private fun Button.setLabel(label: Int, icon: Int) {
-        text = context.getString(label)
-        contentDescription = text
-        val drawable = requireNotNull(AppCompatResources.getDrawable(context, icon)).mutate()
-        drawable.setTint(currentTextColor)
-        setCompoundDrawablesWithIntrinsicBounds(null, drawable, null, null)
-    }
 
     private fun activate(button: Button) {
         InputFeedbacks.hapticFeedback(button)
@@ -124,12 +123,14 @@ internal class VoiceActionPanel(
         trigger = state.trigger
         if (state.paused) pause.setLabel(R.string.voice_action_resume, R.drawable.ic_voice_action_resume)
         else pause.setLabel(R.string.voice_action_pause, R.drawable.ic_voice_action_pause)
-        finish.visibility = if (state.paused) VISIBLE else GONE
-        val aiEnabled = state.hasText && canUseVoiceAi(input.service)
+        val handsFree = state.trigger == VoiceInputTrigger.ToolbarTap
+        finish.visibility = if (handsFree) VISIBLE else GONE
+        val finishOnly = handsFree && state.finishOnly
+        val aiEnabled = !finishOnly && state.hasText && canUseVoiceAi(input.service)
         for (button in actions) {
-            button.isEnabled = button === pause || aiEnabled
+            button.isEnabled = if (button === pause) !finishOnly else aiEnabled
             button.alpha = if (button.isEnabled) 1f else 0.4f
-            button.isClickable = trigger == VoiceInputTrigger.ToolbarTap
+            button.isClickable = handsFree && button.isEnabled
         }
         visibility = VISIBLE
     }
@@ -138,6 +139,7 @@ internal class VoiceActionPanel(
         getLocationInWindow(position)
         val localX = x + origin[0] - position[0]
         val localY = y + origin[1] - position[1]
+        if (this is ActionButton) return containsPoint(localX, localY)
         return localX >= 0 && localX < width && localY >= 0 && localY < height
     }
 
@@ -173,32 +175,141 @@ internal class VoiceActionPanel(
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         val gap = minOf(dp(10), w / 30, h / 18)
-        val step = minOf(dp(142), (w - gap) / 3)
-        val rowHeight = minOf(dp(100), (h - 3 * gap).coerceAtLeast(0) / 2)
-        val top = (h - 2 * rowHeight - gap) / 2
-        val labelSp = if (step < dp(100) || rowHeight < dp(68)) 12f else 15f
-        val labelPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, labelSp, resources.displayMetrics)
-            .coerceAtMost(rowHeight * 0.36f)
-        for ((index, button) in (actions + finish).withIndex()) {
-            val params = button.layoutParams as LayoutParams
-            params.width = if (button === finish) minOf(w, dp(156)) else step - gap
-            params.height = rowHeight
-            params.topMargin = if (button === finish) top + rowHeight + gap else top
-            button.translationX = if (button === finish) 0f else ((index - 1) * step).toFloat()
-            // A top compound drawable sits at paddingTop. Center the icon and label together.
-            if (button.textSize != labelPx) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, labelPx)
-            val available = (rowHeight - button.lineHeight).coerceAtLeast(0)
-            val spacing = minOf(dp(4), available / 10)
-            val size = minOf(dp(42), rowHeight / 2, available - spacing, params.width)
-            val inset = (available - spacing - size) / 2
-            val icon = button.compoundDrawables[1]
-            if (icon.bounds.width() != size) {
-                icon.setBounds(0, 0, size, size)
-                button.setCompoundDrawables(null, icon, null, null)
-            }
-            if (button.compoundDrawablePadding != spacing) button.compoundDrawablePadding = spacing
-            if (button.paddingTop != inset) button.setPadding(button.paddingLeft, inset, button.paddingRight, inset)
+        val handsFree = finish.visibility == VISIBLE
+        val rowHeight = minOf(dp(96), h * (if (handsFree) 42 else 48) / 100, w * 2 / 5)
+        val diameter = minOf(dp(84), h * 2 / 5, (w - 2 * gap) / 3)
+        val sideWidth = (w - diameter) / 2 - gap
+        val finishHeight = minOf(dp(64), h * 23 / 100)
+        val rowGap = minOf(gap, h / 32)
+        // Keep the lower edge in short sliding range, clear of the original space press.
+        val bottom = if (handsFree) h - finishHeight - 2 * rowGap else h - h / 4
+        val sideTop = bottom - rowHeight + if (handsFree) rowGap else gap
+        val labelPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics)
+        translate.place(0, sideTop, sideWidth, rowHeight, labelPx)
+        polish.place(w - sideWidth, sideTop, sideWidth, rowHeight, labelPx)
+        pause.place((w - diameter) / 2, bottom - diameter, diameter, diameter, labelPx)
+        if (handsFree) {
+            val finishWidth = minOf(w, dp(156))
+            finish.place((w - finishWidth) / 2, bottom + rowGap, finishWidth, finishHeight, labelPx)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // Fallback fonts can make the actual line taller than TextView.lineHeight.
+        // Use the measured layout once, keeping vertical padding out of the input.
+        val labelHeight = pause.layout?.height ?: return
+        val iconHeight = pause.compoundPaddingTop - pause.paddingTop
+        val inset = ((pause.measuredHeight - iconHeight - labelHeight) / 2).coerceAtLeast(0)
+        if (pause.paddingTop != inset || pause.paddingBottom != inset) {
+            pause.setPadding(0, inset, 0, inset)
+        }
+    }
+
+    private enum class Edge { Left, Center, Right }
+
+    @SuppressLint("AppCompatCustomView", "ViewConstructor")
+    private class ActionButton(
+        context: Context,
+        private val edge: Edge,
+        private val stacked: Boolean,
+    ) : Button(context) {
+        private val path = Path()
+        private val region = Region()
+        private val labelPaint = Paint(paint)
+        val surface = ShapeDrawable(object : Shape() {
+            override fun draw(canvas: Canvas, paint: Paint) = canvas.drawPath(path, paint)
+        })
+
+        fun setLabel(label: Int, icon: Int) {
+            val title = context.getString(label)
+            if (text == title) return
+            text = title
+            contentDescription = text
+            val drawable = requireNotNull(AppCompatResources.getDrawable(context, icon)).mutate()
+            drawable.setTint(currentTextColor)
+            setIcon(drawable, drawable.intrinsicWidth)
+        }
+
+        private fun setIcon(icon: Drawable, size: Int) {
+            icon.setBounds(0, 0, size, size)
+            when {
+                stacked -> setCompoundDrawables(null, icon, null, null)
+                edge == Edge.Left -> setCompoundDrawables(null, null, icon, null)
+                else -> setCompoundDrawables(icon, null, null, null)
+            }
+        }
+
+        private fun rise(w: Int, h: Int) = if (edge == Edge.Center) 0 else minOf(h / 4, w / 6)
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            path.rewind()
+            if (edge == Edge.Center) {
+                val radius = minOf(w, h) / 2f
+                path.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
+            } else {
+                // Both quadratic curves meet the inner semicircle with a horizontal tangent.
+                val lift = rise(w, h).toFloat()
+                val radius = (h - lift) / 2f
+                val left = edge == Edge.Left
+                val outer = if (left) 0f else w.toFloat()
+                val tip = if (left) w - radius else radius
+                val control = (outer + tip) / 2f
+                path.moveTo(outer, lift)
+                path.quadTo(control, 0f, tip, 0f)
+                path.arcTo(tip - radius, 0f, tip + radius, 2 * radius, -90f, if (left) 180f else -180f, false)
+                path.quadTo(control, 2 * radius, outer, h.toFloat())
+                path.close()
+            }
+            region.setPath(path, Region(0, 0, w, h))
+        }
+
+        fun containsPoint(x: Float, y: Float) = x >= 0 && y >= 0 && region.contains(x.toInt(), y.toInt())
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            val action = event.actionMasked
+            if (!containsPoint(event.x, event.y)) {
+                if (action == MotionEvent.ACTION_DOWN) return false // The panel consumes the blank area.
+                if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+                    // Cancel even when the release is within Android's touch slop.
+                    event.action = MotionEvent.ACTION_CANCEL
+                    try {
+                        return super.dispatchTouchEvent(event)
+                    } finally {
+                        event.action = action
+                    }
+                }
+            }
+            return super.dispatchTouchEvent(event)
+        }
+
+        fun place(x: Int, y: Int, w: Int, h: Int, labelPx: Float) {
+            val params = layoutParams as FrameLayout.LayoutParams
+            params.leftMargin = x
+            params.topMargin = y
+            params.width = w
+            params.height = h
+            val lift = rise(w, h)
+            val body = h - lift
+            // Measure at the requested size so repeated layout passes never feed back a scaled value.
+            labelPaint.textSize = minOf(labelPx, body * if (stacked) 0.22f else 0.32f)
+            val titleWidth = labelPaint.measureText(text, 0, text.length)
+            val iconSize = minOf(dp(32), if (stacked) body / 3 else body * 2 / 5)
+            val gap = minOf(dp(6), iconSize / 5)
+            // Leave room for the curved sides at the bottom of the stacked label.
+            val available = if (stacked) w * 3 / 4 else w - 2 * minOf(dp(8), w / 14)
+            val needed = if (stacked) titleWidth else titleWidth + iconSize + gap
+            val scale = minOf(1f, available / needed.coerceAtLeast(1f))
+            val sizePx = labelPaint.textSize * scale
+            if (textSize != sizePx) setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx)
+            val spacing = if (stacked) gap else (gap * scale).toInt()
+            val size = if (stacked) iconSize else (iconSize * scale).toInt()
+            val icon = compoundDrawables.firstNotNullOf { it }
+            if (icon.bounds.width() != size) setIcon(icon, size)
+            if (compoundDrawablePadding != spacing) compoundDrawablePadding = spacing
+            if (stacked) return
+            // Gravity centers only the text. Inset the whole group using the final glyph advances.
+            val used = size + spacing + paint.measureText(text, 0, text.length)
+            val inset = ((w - used) / 2 - 1).toInt().coerceAtLeast(0) // Allow for layout rounding.
+            setPadding(inset, lift / 6, inset, lift - lift / 6)
+        }
     }
 }
