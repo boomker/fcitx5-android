@@ -363,7 +363,10 @@ object VoiceInputProviderManager {
         val session = currentActionSession(service) ?: return false
         val callback = activeCallback ?: return false
         if (session.paused) {
-            session.resume()
+            if (session.resume()) {
+                service.commitAndClearVoiceComposingText()
+                if (currentActionSession(service) !== session) return false
+            }
             startCapture(
                 service, { callback.onVolumeLevel(it) },
                 { callback.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, it) },
@@ -381,7 +384,10 @@ object VoiceInputProviderManager {
         return true
     }
 
-    internal fun takeTextForAction(service: FcitxInputMethodService): String? {
+    internal fun takeTextForAction(
+        service: FcitxInputMethodService,
+        preflight: (String) -> Boolean = { true },
+    ): String? {
         val session = currentActionSession(service) ?: return null
         if (service.jsAppInputConnection != null) return null
         val connection = service.currentInputConnection ?: return null
@@ -389,9 +395,9 @@ object VoiceInputProviderManager {
         val text = session.snapshot(start, end) { length ->
             runCatching { connection.getTextBeforeCursor(length, 0) }.getOrNull()
         } ?: return null
-        if (currentActionSession(service) !== session || service.currentInputConnection !== connection ||
-            !service.currentInputSelection.rangeEquals(start, end)
-        ) return null
+        fun stillCurrent() = currentActionSession(service) === session && service.jsAppInputConnection == null &&
+            service.currentInputConnection === connection && service.currentInputSelection.rangeEquals(start, end)
+        if (!stillCurrent() || !preflight(text) || !stillCurrent()) return null
         val generation = sessionGeneration
         val editor = activeEditorSession ?: return null
         // The preview is already in the editor. Freeze it in place and invalidate the callback
@@ -1512,12 +1518,13 @@ object VoiceInputProviderManager {
         finishing = true
         mutableActionState.value = null
         val session = actionSession
-        if (session?.paused == true && session.partial != null && context is FcitxInputMethodService &&
-            activeEditorSession?.isCurrent() == true && session.editor === context.editorSession
+        if (session?.paused == true && context is FcitxInputMethodService &&
+            activeEditorSession?.isCurrent() == true && session.editor === context.editorSession &&
+            session.freezePartial()
         ) {
             // Even a failing endStream or a watchdog timeout must preserve the paused preview.
             context.commitAndClearVoiceComposingText()
-            session.clearText()
+            if (session !== actionSession || activeEditorSession?.isCurrent() != true) return
         }
         logI(
             "finish provider=${activeProvider != null} " +
@@ -1603,7 +1610,11 @@ object VoiceInputProviderManager {
         val provider = activeProvider
         return SessionBoundVoiceFinish(
             isCurrent = { isCurrentVoiceSession(generation, callback) && activeProvider === provider },
-            endStream = { provider?.endStream(); logI("endStream sent") },
+            endStream = {
+                actionSession?.beginEndStream()
+                provider?.endStream()
+                logI("endStream sent")
+            },
             armWatchdog = { armFinishWatchdog(context, generation, callback) },
             onFailure = { Timber.w(it, "endStream"); stopSession(context, keepConnectionWarm = false) }
         )

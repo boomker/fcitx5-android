@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
 import androidx.lifecycle.lifecycleScope
@@ -35,7 +36,7 @@ internal class VoiceActionPanel(
     private val keyboard: View,
 ) : FrameLayout(input.context) {
     private val manager = VoiceInputProviderManager
-    private val gesture = VoiceActionGesture()
+    private val gesture = VoiceActionGesture<ActionButton>()
     private val origin = IntArray(2)
     private val position = IntArray(2)
     private var collection: Job? = null
@@ -77,14 +78,23 @@ internal class VoiceActionPanel(
             addView(this, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
         }
 
-    private fun activate(button: Button) {
+    private fun activate(button: Button): Boolean {
         InputFeedbacks.hapticFeedback(button)
-        when (button) {
-            translate -> requestVoiceAiAction(input, AiCandidateAction.Translate)
-            polish -> requestVoiceAiAction(input, AiCandidateAction.Polish)
-            pause -> manager.togglePause(input.service)
-            finish -> manager.finish(input.service)
+        val action = when (button) {
+            translate -> AiCandidateAction.Translate
+            polish -> AiCandidateAction.Polish
+            pause -> return manager.togglePause(input.service)
+            finish -> {
+                manager.finish(input.service)
+                return true
+            }
+            else -> return false
         }
+        val requested = requestVoiceAiAction(input, action)
+        if (!requested && input.service.inputView === input) {
+            Toast.makeText(context, R.string.ai_clip_error_generic, Toast.LENGTH_SHORT).show()
+        }
+        return requested
     }
 
     override fun onAttachedToWindow() {
@@ -101,6 +111,7 @@ internal class VoiceActionPanel(
     }
 
     private fun render(state: VoiceActionState?) {
+        val wasVisible = visibility == VISIBLE
         if (state == null) {
             if (trigger != null) {
                 keyboard.importantForAccessibility = keyboardAccessibility
@@ -108,6 +119,7 @@ internal class VoiceActionPanel(
             }
             trigger = null
             visibility = GONE
+            if (wasVisible) input.onVoiceActionPanelVisibilityChanged(false)
             return
         }
         if (trigger == null) {
@@ -133,6 +145,7 @@ internal class VoiceActionPanel(
             button.isClickable = handsFree && button.isEnabled
         }
         visibility = VISIBLE
+        if (!wasVisible) input.onVoiceActionPanelVisibilityChanged(true)
     }
 
     private fun View.hit(x: Float, y: Float): Boolean {
@@ -159,8 +172,8 @@ internal class VoiceActionPanel(
                 val i = event.findPointerIndex(id)
                 if (i < 0) return
                 input.getLocationInWindow(origin)
-                val button = actions.firstOrNull { it.hit(event.getX(i), event.getY(i)) } ?: return
-                if (gesture.enter(id, button.isEnabled)) {
+                val target = actions.firstOrNull { it.hit(event.getX(i), event.getY(i)) }
+                gesture.enter(id, target, target?.isEnabled == true) { button ->
                     button.isPressed = true
                     button.postDelayed({ button.isPressed = false }, 120L)
                     activate(button)

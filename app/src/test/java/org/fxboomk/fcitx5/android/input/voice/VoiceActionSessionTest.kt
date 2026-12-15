@@ -77,6 +77,85 @@ class VoiceActionSessionTest {
     }
 
     @Test
+    fun pausedFlashAcceptsOnlyOneFinalFromEndStream() {
+        val session = session()
+        session.pause()
+        val pausedEpoch = session.epoch
+        assertFalse(session.finishSegment("迟到", pausedEpoch))
+        session.beginEndStream()
+        assertTrue(session.paused)
+        assertFalse(session.finishSegment("排队中", pausedEpoch))
+        assertFalse(session.updatePartial("中间结果", session.epoch))
+        assertFalse(session.finishSegment(" ", session.epoch))
+        assertTrue(session.finishSegment("全文", session.epoch))
+        assertFalse(session.finishSegment("全文", session.epoch))
+        assertNull(session.partial)
+        assertEquals("全文", session.snapshot(4, 4) { "前文全文" })
+    }
+
+    @Test
+    fun pausedFinishFreezesOnceEvenIfEndStreamReturnsAnotherFinalThenFails() {
+        val session = session()
+        session.finishSegment("前段", 0)
+        session.updatePartial("预览", 0)
+        session.pause()
+        assertTrue(session.freezePartial())
+        SessionBoundVoiceFinish(
+            isCurrent = { true },
+            endStream = {
+                session.beginEndStream()
+                assertFalse(session.finishSegment("修订", session.epoch))
+                error("endStream failed")
+            },
+            armWatchdog = { error("no watchdog after failure") },
+            onFailure = {
+                assertFalse(session.freezePartial())
+                assertNull(session.partial)
+                assertEquals("前段预览", session.snapshot(6, 6) { "前段预览" })
+                session.clearText()
+            },
+        ).complete()
+        assertFalse(session.state.hasText)
+        assertFalse(session.finishSegment("过期", session.epoch))
+    }
+
+    @Test
+    fun pausedFinalClosesTheFrozenPreviewOnlyOnResume() {
+        val session = session()
+        session.updatePartial("甲", 0)
+        session.pause()
+        val pausedEpoch = session.epoch
+        assertFalse(session.finishSegment("甲", pausedEpoch))
+        assertFalse(session.finishSegment("迟到的修订", pausedEpoch))
+        assertEquals("甲", session.partial)
+        assertEquals("甲", session.snapshot(3, 3) { "前文甲" })
+        assertTrue(session.resume())
+        assertNull(session.partial)
+        assertTrue(session.updatePartial("乙", session.epoch))
+        assertFalse(session.finishSegment("过期", pausedEpoch))
+        assertEquals("甲乙", session.snapshot(4, 4) { "前文甲乙" })
+        assertNull(session.snapshot(4, 4) { "前文丙乙" })
+        assertTrue(session.finishSegment("乙", session.epoch))
+        assertEquals("甲乙", session.snapshot(4, 4) { "甲乙" })
+    }
+
+    @Test
+    fun aBoundaryAllowsRepeatedTextButAnOpenSegmentKeepsGrowing() {
+        val session = session()
+        session.updatePartial("今", 0)
+        session.pause()
+        assertFalse(session.finishSegment("过期", 0))
+        assertFalse(session.resume())
+        session.updatePartial("今天", session.epoch)
+        assertEquals("今天", session.snapshot(4, 4) { "今天" })
+        session.pause()
+        assertFalse(session.finishSegment("今天", session.epoch))
+        session.resume()
+        assertTrue(session.finishSegment("今天", session.epoch))
+        assertEquals("今天今天", session.snapshot(6, 6) { "今天今天" })
+    }
+
+    @Test
     fun toolbarPauseAndResumeKeepExistingSegmentsAndLatestPartial() {
         val session = session()
         session.finishSegment("已确认", 0)
@@ -115,7 +194,10 @@ class VoiceActionSessionTest {
             "其他私人内容好🌱"
         })
         val invalid = this.session(start = -1)
+        invalid.updatePartial("好", 0)
+        assertFalse(invalid.state.hasText)
         invalid.finishSegment("好", 0)
+        assertFalse(invalid.state.hasText)
         assertNull(invalid.snapshot(0, 0) { error("invalid start cursor") })
     }
 }

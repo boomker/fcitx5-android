@@ -45,10 +45,13 @@ internal fun canUseVoiceAi(service: FcitxInputMethodService): Boolean = voiceAiC
 internal fun requestVoiceAiAction(input: InputView, action: AiCandidateAction): Boolean {
     if (action != AiCandidateAction.Translate && action != AiCandidateAction.Polish) return false
     val service = input.service
-    if (service.inputView !== input || !canUseVoiceAi(service)) return false
+    if (service.inputView !== input) return false
     val token = service.editorSession.capture() ?: return false
     val connection = service.applicationInputConnection ?: return false
-    val text = VoiceInputProviderManager.takeTextForAction(service) ?: return false
+    val text = VoiceInputProviderManager.takeTextForAction(service) { dictated ->
+        input.canRequestVoiceTextAiAction(action, dictated) && token.isCurrent() &&
+            service.applicationInputConnection === connection && service.inputView === input
+    } ?: return false
     if (text.isBlank() || !token.isCurrent() || service.applicationInputConnection !== connection ||
         service.inputView !== input
     ) return false

@@ -33,7 +33,6 @@ internal class LlmClient(
         val endpoint: String,
         val config: LlmPrefs.Config,
         val baseProtocol: String,
-        val protocol: String,
         val augmentation: RequestAugmentation,
         val payload: JSONObject,
         val extractContent: (String) -> String,
@@ -146,7 +145,6 @@ internal class LlmClient(
         suppressTranslationEcho: Boolean = false,
         onPartialText: ((String) -> Unit)? = null,
     ): PredictionResponse {
-        Timber.tag(TAG).d("POST $endpoint beforeCursor='${beforeCursor.take(60)}'")
         val streaming = payload.optBoolean("stream", false)
         val connection = openConnection(endpoint, apiKey, streaming)
         try {
@@ -200,7 +198,7 @@ internal class LlmClient(
             if (rawContent.isBlank() || suggestions.isEmpty()) {
                 throw LlmPredictionFailure.invalidResponse()
             }
-            Timber.tag(TAG).d("parsed suggestions=$suggestions rawContent=${rawContent.take(240)}")
+            Timber.tag(TAG).d("parsed suggestionCount=${suggestions.size}")
             return PredictionResponse(
                 suggestions = suggestions,
                 rawContent = rawContent,
@@ -335,7 +333,6 @@ internal class LlmClient(
         }
 
         return executeWithFallback(
-            mode = "chat",
             apiKey = request.config.apiKey,
             beforeCursor = request.beforeCursor,
             plans = plans,
@@ -350,7 +347,6 @@ internal class LlmClient(
     ): PredictionResponse {
         val plans = buildCompletionPlans(request)
         return executeWithFallback(
-            mode = "completion",
             apiKey = request.config.apiKey,
             beforeCursor = request.beforeCursor,
             plans = plans,
@@ -360,7 +356,6 @@ internal class LlmClient(
     }
 
     private fun executeWithFallback(
-        mode: String,
         apiKey: String,
         beforeCursor: String,
         plans: List<RequestPlan>,
@@ -371,7 +366,6 @@ internal class LlmClient(
 
         for ((index, plan) in plans.withIndex()) {
             try {
-                Timber.tag(TAG).d("predict$mode protocol=${plan.protocol} endpoint=${plan.endpoint}")
                 return execute(
                     endpoint = plan.endpoint,
                     apiKey = apiKey,
@@ -401,7 +395,9 @@ internal class LlmClient(
                 } else {
                     shouldFallbackToNextPlan(failure)
                 }
-                Timber.tag(TAG).w("$mode protocol=${plan.protocol} failed status=${failure.statusCode} fallback=$canFallback")
+                Timber.tag(TAG).w(
+                    "prediction failed kind=${failure.classifiedFailure.kind} status=${failure.statusCode} fallback=$canFallback"
+                )
                 if (!canFallback) throw failure.classifiedFailure
             } catch (failure: IOException) {
                 throw LlmPredictionFailure.fromNetwork(failure)
@@ -573,7 +569,6 @@ internal class LlmClient(
             endpoint = endpoint,
             config = config,
             baseProtocol = variant.baseProtocol,
-            protocol = variant.protocol,
             augmentation = variant.augmentation,
             payload = LlmRequestPolicy.applyAugmentation(
                 config = config,

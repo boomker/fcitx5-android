@@ -453,24 +453,22 @@ class AiSuggestionStripComponent(
         return requestPanelTextContent(configOverride = config, trigger = PredictionTrigger.Explicit)
     }
 
-    internal fun requestVoiceTextAction(action: AiCandidateAction, text: String): Boolean {
-        if (action != AiCandidateAction.Translate && action != AiCandidateAction.Polish) return false
-        return requestTextAction(action, text, voiceAiConfig(service) ?: return false)
-    }
+    internal fun canRequestVoiceTextAction(action: AiCandidateAction, text: String): Boolean =
+        requestTextAction(action, text, voice = true, preflightOnly = true)
+
+    internal fun requestVoiceTextAction(action: AiCandidateAction, text: String): Boolean =
+        requestTextAction(action, text, voice = true)
 
     internal fun requestSelectionAction(action: AiCandidateAction, selectedText: String): Boolean =
-        requestTextAction(action, selectedText, voiceConfig = null)
+        requestTextAction(action, selectedText, voice = false)
 
-    private fun InputConnection.readSelectionTarget(text: String, voice: Boolean): SelectedAiText? {
+    private fun InputConnection.readSelectionTarget(
+        text: String,
+        voice: Boolean,
+        confirming: SelectedAiText? = null,
+    ): SelectedAiText? {
         val (start, end) = service.currentInputSelection
-        if (voice) {
-            if (!getSelectedText(0).isNullOrEmpty()) return null
-            return voiceTextSnapshot(
-                text, start, end,
-                getTextBeforeCursor(FULL_TEXT_FETCH_CHARS + text.length, 0)?.toString(),
-                getTextAfterCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString(),
-            )
-        }
+        if (voice) return readVoiceTextSnapshot(text, start, end, FULL_TEXT_FETCH_CHARS, confirming)
         if (start == end || getSelectedText(0)?.toString() != text) return null
         return SelectedAiText(
             text, start, end,
@@ -483,10 +481,15 @@ class AiSuggestionStripComponent(
     private fun requestTextAction(
         action: AiCandidateAction,
         selectedText: String,
-        voiceConfig: LlmPrefs.Config?,
+        voice: Boolean,
+        preflightOnly: Boolean = false,
     ): Boolean {
-        val voice = voiceConfig != null
-        val config = voiceConfig ?: LlmPrefs.read(service.applicationContext)
+        if (voice && action != AiCandidateAction.Translate && action != AiCandidateAction.Polish) return false
+        val config = if (voice) {
+            voiceAiConfig(service) ?: return false
+        } else {
+            LlmPrefs.read(service.applicationContext)
+        }
         val request = selectedAiTextRequest(action, selectedText, config.thinkingEffort) ?: return false
         val info = service.currentInputEditorInfo ?: return false
         if (!config.enabled || !config.isUsable ||
@@ -496,6 +499,12 @@ class AiSuggestionStripComponent(
         val connection = service.applicationInputConnection ?: return false
         val token = service.editorSession.capture() ?: return false
         val selected = connection.readSelectionTarget(selectedText, voice) ?: return false
+        if (voice) {
+            if (!token.isCurrent() || service.applicationInputConnection !== connection ||
+                !service.currentInputSelection.rangeEquals(selected.end)
+            ) return false
+            if (preflightOnly) return true
+        }
         clearSuggestions(resetRequestState = true)
         val session = SelectionRequest(selected, connection, token, taskMode, longFormEnabled, briefAnswerEnabled, voice)
         selectionRequest = session
@@ -510,9 +519,9 @@ class AiSuggestionStripComponent(
         var streamedText = ""
         predictor.request(
             request = request,
-            configOverride = voiceConfig,
+            configOverride = if (voice) config else null,
             onPartial = { partial ->
-                if (selectionRequest !== session || !validateSelectionRequest()) return@request
+                if (selectionRequest !== session || !validateSelectionRequest(partial = true)) return@request
                 val sanitized = sanitizeSingleCandidate(partial, selectedText, request.outputMode, request.taskMode, isPartial = true)
                 if (sanitized.isBlank()) return@request
                 streamedText = sanitized
@@ -569,18 +578,23 @@ class AiSuggestionStripComponent(
     private fun selectionCommitText(action: AiCandidateAction, text: String): String =
         if (action == AiCandidateAction.Translate) extractCommittedTranslation(text) else text
 
-    private fun validateSelectionRequest(selectingVoiceText: Boolean = false): Boolean {
+    private fun validateSelectionRequest(selectingVoiceText: Boolean = false, partial: Boolean = false): Boolean {
         val session = selectionRequest ?: return false
         val info = service.currentInputEditorInfo
+        val (start, end) = service.currentInputSelection
         val current = session.token.isCurrent() &&
             service.applicationInputConnection === session.connection &&
-            service.jsAppInputConnection == null && LlmPrefs.read(service.applicationContext).enabled &&
+            service.jsAppInputConnection == null &&
+            LlmPrefs.isEnabled(PreferenceManager.getDefaultSharedPreferences(service.applicationContext)) &&
             !service.hardwarePredictionSession.isSuppressed &&
             info != null && !CapabilityFlags.fromEditorInfo(info).has(CapabilityFlag.PasswordOrSensitive) &&
             !hasClientPreedit && !hasInputPanelPreedit &&
-            session.connection.readSelectionTarget(
-                session.selected.text, voice = session.voice && !selectingVoiceText,
-            ) == session.selected
+            session.selected.matchesSelectionTarget(start, end, session.voice, partial) {
+                session.connection.readSelectionTarget(
+                    session.selected.text, session.voice,
+                    confirming = if (selectingVoiceText) session.selected else null,
+                )
+            }
         if (!current) clearSuggestions(resetRequestState = true)
         return current
     }
@@ -690,7 +704,7 @@ class AiSuggestionStripComponent(
                 dispatchPresentationChanged()
             },
             onError = { error ->
-                Timber.tag(TAG).e(error, "long-form predict failed: ${error.message}")
+                Timber.tag(TAG).e("long-form predict failed kind=${(error as? LlmPredictionFailure)?.kind?.name ?: "UNKNOWN"}")
                 errorMessage = predictionErrorMessage(error)
                 activeSuggestions = emptyList()
                 panelVisible = true
@@ -847,7 +861,7 @@ class AiSuggestionStripComponent(
             return
         }
         if (!LlmRequestGate.shouldRequestPrediction(beforeCursor)) {
-            Timber.tag(TAG).d("skip request no predictive chars beforeCursor='${beforeCursor.take(40)}'")
+            Timber.tag(TAG).d("skip request no predictive chars contextLength=${beforeCursor.length}")
             clearSuggestions(resetRequestState = true)
             return
         }
@@ -855,7 +869,7 @@ class AiSuggestionStripComponent(
         if (isAutomatic &&
             LlmRequestGate.shouldThrottlePureLongDigitInput(beforeCursor, lastPureLongDigitRequestAtMs, nowMs)
         ) {
-            Timber.tag(TAG).d("skip request throttled pure long digits beforeCursor='${beforeCursor.take(40)}'")
+            Timber.tag(TAG).d("skip request throttled pure long digits contextLength=${beforeCursor.length}")
             clearSuggestions(resetRequestState = false)
             return
         }
@@ -871,10 +885,10 @@ class AiSuggestionStripComponent(
             }
         }
         if (isAutomatic && beforeCursor == lastRequestedBeforeCursor) {
-            Timber.tag(TAG).d("skip request unchanged beforeCursor='${beforeCursor.take(40)}'")
+            Timber.tag(TAG).d("skip request unchanged contextLength=${beforeCursor.length}")
             return
         }
-        Timber.tag(TAG).d("request beforeCursor='${beforeCursor.take(60)}'")
+        Timber.tag(TAG).d("request contextLength=${beforeCursor.length}")
 
         if (panelVisible && shouldUseSingleTextPanel()) {
             requestPanelTextContent(beforeCursor, config, trigger)
@@ -906,7 +920,7 @@ class AiSuggestionStripComponent(
             ),
             onResult = { suggestions ->
                 if (isAutomatic && predictionSuppressed) {
-                    Timber.tag(TAG).d("drop result while suppressed values=$suggestions")
+                    Timber.tag(TAG).d("drop result while suppressed count=${suggestions.size}")
                     return@request
                 }
                 val latestBeforeCursor = fetchBeforeCursor(config).takeLast(config.maxContextChars)
@@ -944,7 +958,7 @@ class AiSuggestionStripComponent(
                 renderSuggestions(normalized)
             },
             onError = { error ->
-                Timber.tag(TAG).e(error, "predict failed: ${error.message}")
+                Timber.tag(TAG).e("predict failed kind=${(error as? LlmPredictionFailure)?.kind?.name ?: "UNKNOWN"}")
                 errorMessage = predictionErrorMessage(error)
                 activeSuggestions = emptyList()
                 panelVisible = shouldShowQuestionAnswerPanel
@@ -1436,7 +1450,7 @@ class AiSuggestionStripComponent(
                 dispatchPresentationChanged()
             },
             onError = { error ->
-                Timber.tag(TAG).e(error, "translate predict failed: ${error.message}")
+                Timber.tag(TAG).e("translate predict failed kind=${(error as? LlmPredictionFailure)?.kind?.name ?: "UNKNOWN"}")
                 errorMessage = predictionErrorMessage(error)
                 activeSuggestions = emptyList()
                 panelVisible = true
@@ -1541,7 +1555,7 @@ class AiSuggestionStripComponent(
                 }
             },
             onError = { error ->
-                Timber.tag(TAG).e(error, "question-answer predict failed: ${error.message}")
+                Timber.tag(TAG).e("question-answer predict failed kind=${(error as? LlmPredictionFailure)?.kind?.name ?: "UNKNOWN"}")
                 errorMessage = predictionErrorMessage(error)
                 activeSuggestions = emptyList()
                 panelVisible = true

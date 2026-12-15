@@ -61,6 +61,7 @@ class VoiceSessionImeTest {
     private class Sink : IVoiceInputProvider.Stub() {
         val packets = AtomicInteger()
         var ends = 0
+        var endStreamFinal: String? = null
         var failEnd = false
         var deferReady = false
         lateinit var callback: IVoiceInputCallback
@@ -78,6 +79,7 @@ class VoiceSessionImeTest {
         override fun endStream() {
             ends++
             if (failEnd) error("test endStream failure")
+            endStreamFinal?.let { callback.onSegmentFinal(it) }
             callback.onSessionEnded()
         }
         override fun cancelSession() = Unit
@@ -394,6 +396,116 @@ class VoiceSessionImeTest {
     }
 
     @Test
+    fun pausedToolbarCommitsEndStreamFinalOnceWithoutPartial() =
+        verifyPausedEndStreamFinal(VoiceInputTrigger.ToolbarTap)
+
+    @Test
+    fun pausedSpaceHoldCommitsEndStreamFinalOnceWithoutPartial() =
+        verifyPausedEndStreamFinal(VoiceInputTrigger.SpaceHold)
+
+    private fun verifyPausedEndStreamFinal(trigger: VoiceInputTrigger) = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val finger = Finger()
+        onMain {
+            provider.endStreamFinal = "最终结果"
+            if (trigger == VoiceInputTrigger.ToolbarTap) startToolbar()
+            else finger.send(MotionEvent.ACTION_DOWN, requireNotNull(spaceKey()))
+        }
+        awaitActions(trigger)
+        if (trigger == VoiceInputTrigger.ToolbarTap) {
+            onMain { finger.tap(R.string.voice_action_pause) }
+            awaitActions(trigger, paused = true)
+        } else {
+            pauseHeldSpaceAndRelease(finger)
+        }
+        onMain {
+            assertFalse(requireNotNull(manager.actionState.value).hasText)
+            assertEquals("", editor.text.toString())
+            assertEquals(0, provider.ends)
+            finger.tap(R.string.voice_action_finish)
+        }
+        awaitCommittedText(editor, "最终结果")
+    }
+
+    private fun awaitCommittedText(editor: EditText, expected: String) {
+        awaitEnd()
+        instrumentation.waitForIdleSync()
+        awaitText(editor, expected, "")
+        onMain {
+            assertEquals(1, provider.ends)
+            val text = requireNotNull(editor.text)
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(text))
+            assertEquals(-1, BaseInputConnection.getComposingSpanEnd(text))
+        }
+    }
+
+    @Test
+    fun matchingFinalWhilePausedPreservesPreviewAndStartsNewSegmentOnResume() = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val finger = Finger()
+        onMain { startToolbar() }
+        awaitActions(VoiceInputTrigger.ToolbarTap)
+        onMain { provider.callback.onPartialResult("第一段") }
+        awaitText(editor, "第一段", "")
+        onMain { finger.tap(R.string.voice_action_pause) }
+        awaitActions(VoiceInputTrigger.ToolbarTap, paused = true)
+        onMain { provider.callback.onSegmentFinal("第一段") }
+        instrumentation.waitForIdleSync()
+        awaitText(editor, "第一段", "")
+        val before = provider.packets.get()
+        onMain {
+            assertTrue(requireNotNull(manager.actionState.value).paused)
+            val text = requireNotNull(editor.text)
+            assertEquals(0, BaseInputConnection.getComposingSpanStart(text))
+            assertEquals(text.length, BaseInputConnection.getComposingSpanEnd(text))
+            finger.tap(R.string.voice_action_resume)
+        }
+        awaitActions(VoiceInputTrigger.ToolbarTap, afterPackets = before)
+        onMain { provider.callback.onPartialResult("第二段") }
+        awaitText(editor, "第一段第二段", "")
+        onMain { finger.tap(R.string.voice_action_finish) }
+        awaitCommittedText(editor, "第一段第二段")
+    }
+
+    @Test
+    fun physicalCandidateBarExpandsForToolbarFinishAndCollapsesAfterTap() = withVoiceIme { _, dialog ->
+        fun collapsed(): Boolean {
+            val window = requireNotNull(input.findViewById<View>(R.id.input_window))
+            return input.isPhysicalCandidateBarMode && window.visibility == View.INVISIBLE && window.height == 1
+        }
+        var wasFloating = false
+        try {
+            onMain {
+                wasFloating = input.isFloating
+                input.setPhysicalCandidateBarMode(true)
+            }
+            await("physical keyboard window did not collapse") { collapsed() }
+            onMain { startToolbar() }
+            await("finish unavailable in physical candidate bar mode") {
+                input.isPhysicalCandidateBarMode && manager.isActive() && provider.packets.get() > 0 &&
+                    manager.actionState.value?.trigger == VoiceInputTrigger.ToolbarTap && keyboardFinishReady()
+            }
+            onMain {
+                Finger().tap(R.string.voice_action_finish)
+            }
+            await("physical keyboard window did not collapse after finish") {
+                !manager.isActive() && manager.actionState.value == null && !waveShown() &&
+                    button(R.string.voice_action_finish) == null && collapsed()
+            }
+            onMain {
+                assertEquals(1, provider.ends)
+                assertEquals("", dialog.panel.input.text.toString())
+            }
+        } finally {
+            onMain {
+                input.setPhysicalCandidateBarMode(false)
+                if (wasFloating && !input.isFloating) input.toggleFloatingMode(persist = false)
+            }
+        }
+        awaitEnd()
+    }
+
+    @Test
     fun releasingSpaceWithoutPauseStillFinishesRecording() = withVoiceIme { _, dialog ->
         val finger = Finger()
         onMain { finger.send(MotionEvent.ACTION_DOWN, requireNotNull(spaceKey())) }
@@ -665,6 +777,84 @@ class VoiceSessionImeTest {
     fun polishPreviewsOnlyCurrentDictationUntilConfirmed() = verifyVoiceAi(
         R.string.gesture_action_polish, "今日天气晴好", LlmTaskMode.Completion, LlmOutputMode.LongForm
     )
+
+    @Test
+    fun heldFingerMustReenterTranslationAfterTextEnablesIt() = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val backend = VoiceBackend("Lovely weather today")
+        val finger = Finger()
+        val label = R.string.gesture_action_translate
+        withFakeModel(backend) {
+            onMain { finger.send(MotionEvent.ACTION_DOWN, requireNotNull(spaceKey())) }
+            awaitActions(VoiceInputTrigger.SpaceHold)
+            onMain {
+                val translate = requireNotNull(button(label))
+                assertFalse(translate.isEnabled)
+                finger.send(MotionEvent.ACTION_MOVE, translate)
+                provider.callback.onPartialResult("今天天气好")
+            }
+            awaitText(editor, "今天天气好", "")
+            await("translation was not enabled by the partial") { button(label)?.isEnabled == true }
+            onMain {
+                val index = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+                val pause = requireNotNull(button(R.string.voice_action_pause))
+                finger.send(MotionEvent.ACTION_POINTER_DOWN or index, second = requireNotNull(spaceKey()))
+                finger.send(MotionEvent.ACTION_MOVE, second = pause)
+                finger.send(MotionEvent.ACTION_POINTER_UP or index, second = pause)
+                finger.send(MotionEvent.ACTION_MOVE) // The holding finger has not moved since translation was disabled.
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertEquals(0, backend.calls.get())
+                assertTrue(manager.isActive())
+                assertEquals(VoiceInputTrigger.SpaceHold, requireNotNull(manager.actionState.value).trigger)
+                finger.send(MotionEvent.ACTION_MOVE, requireNotNull(spaceKey()))
+                assertTrue(manager.isActive())
+                finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(label)))
+            }
+            await("reentering translation did not open the preview") {
+                input.currentAiSuggestionPresentationState().singleTextCommitText == backend.answer
+            }
+            onMain { finger.send(MotionEvent.ACTION_UP) }
+            awaitEnd()
+            assertEquals(1, backend.calls.get())
+            val request = requireNotNull(backend.request)
+            assertEquals(LlmTaskMode.Translate, request.taskMode)
+            assertEquals("今天天气好", request.beforeCursor)
+            awaitText(editor, "今天天气好", "")
+        }
+    }
+
+    @Test
+    fun failedTranslationAfterCursorMoveStillAllowsSlidingToPause() = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val backend = VoiceBackend("Unexpected translation")
+        val finger = Finger()
+        val label = R.string.gesture_action_translate
+        withFakeModel(backend) {
+            onMain { finger.send(MotionEvent.ACTION_DOWN, requireNotNull(spaceKey())) }
+            awaitActions(VoiceInputTrigger.SpaceHold)
+            onMain { provider.callback.onSegmentFinal("第一段") }
+            awaitText(editor, "第一段", "")
+            await("translation unavailable") { button(label)?.isEnabled == true }
+            // Invalidate the dictated range while keeping the action enabled and the original finger down.
+            onMain { editor.setSelection(0) }
+            awaitText(editor, "", "第一段")
+            onMain {
+                val translate = requireNotNull(button(label))
+                assertTrue(translate.isEnabled)
+                finger.send(MotionEvent.ACTION_MOVE, translate)
+                assertTrue(manager.isActive())
+                assertEquals(VoiceInputTrigger.SpaceHold, requireNotNull(manager.actionState.value).trigger)
+            }
+            pauseHeldSpaceAndRelease(finger)
+            onMain { finger.tap(R.string.voice_action_finish) }
+            awaitEnd()
+            assertEquals(0, backend.calls.get())
+            assertEquals(1, provider.ends)
+            awaitText(editor, "", "第一段")
+        }
+    }
 
     @Test
     fun movingCursorAfterPreviewCannotReplaceUnrelatedText() = withVoiceIme { _, dialog ->

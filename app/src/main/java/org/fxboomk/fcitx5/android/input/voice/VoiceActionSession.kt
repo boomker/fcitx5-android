@@ -20,6 +20,8 @@ internal class VoiceActionSession(
     var trigger = trigger
         private set
     private var segments = StringBuilder()
+    private var closedWhilePaused = false
+    private var awaitingPausedFinal = false
     var partial: String? = null
         private set
 
@@ -32,15 +34,36 @@ internal class VoiceActionSession(
     val preReadyState get() = if (trigger == VoiceInputTrigger.ToolbarTap) {
         VoiceActionState(paused = false, hasText = false, trigger = trigger, finishOnly = true)
     } else null
-    val state get() = VoiceActionState(paused, segments.isNotEmpty() || partial != null, trigger)
+    private val hasText get() = segments.isNotEmpty() || partial != null
+    val state get() = VoiceActionState(paused, startCursor >= 0 && hasText, trigger)
 
     fun pause() {
         if (!paused) epoch++
         trigger = VoiceInputTrigger.ToolbarTap
     }
 
-    fun resume() {
-        if (paused) epoch++
+    /** True when the editor must finish the preview before accepting the next segment. */
+    fun resume(): Boolean {
+        if (!paused) return false
+        epoch++
+        return closedWhilePaused && freezePartial()
+    }
+
+    fun freezePartial(): Boolean {
+        val preview = partial ?: return false
+        segments.append(preview)
+        partial = null
+        closedWhilePaused = false
+        return true
+    }
+
+    fun beginEndStream() {
+        // Batch providers (e.g. Qwen Flash) only return text after endStream. Stay paused
+        // but invalidate callbacks already queued before that request.
+        if (paused && !hasText) {
+            epoch += 2
+            awaitingPausedFinal = true
+        }
     }
 
     fun updatePartial(text: String, sourceEpoch: Int): Boolean {
@@ -50,7 +73,16 @@ internal class VoiceActionSession(
     }
 
     fun finishSegment(text: String, sourceEpoch: Int): Boolean {
-        if (paused || epoch != sourceEpoch) return false
+        if (epoch != sourceEpoch) return false
+        if (paused) {
+            if (text.isBlank()) return false
+            // Remember the boundary without replacing the frozen preview or writing to the editor.
+            if (!awaitingPausedFinal) {
+                if (partial != null) closedWhilePaused = true
+                return false
+            }
+            awaitingPausedFinal = false
+        }
         partial = null
         if (text.isNotBlank()) segments.append(text)
         return true
@@ -60,6 +92,8 @@ internal class VoiceActionSession(
     fun clearText() {
         segments = StringBuilder()
         partial = null
+        closedWhilePaused = false
+        awaitingPausedFinal = false
     }
 
     fun snapshot(start: Int, end: Int, beforeCursor: (Int) -> CharSequence?): String? {

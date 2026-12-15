@@ -160,6 +160,13 @@ import splitties.views.dsl.core.wrapContent
 import splitties.views.backgroundColor
 import splitties.views.imageDrawable
 
+internal fun shouldCollapsePhysicalKeyboardWindow(
+    isKeyboardWindow: Boolean,
+    isAdjustingMode: Boolean,
+    isButtonsAdjustingOverlayVisible: Boolean,
+    isVoiceActionPanelVisible: Boolean,
+): Boolean = isKeyboardWindow && !isAdjustingMode && !isButtonsAdjustingOverlayVisible && !isVoiceActionPanelVisible
+
 @SuppressLint("ViewConstructor")
 class InputView(
     service: FcitxInputMethodService,
@@ -1609,6 +1616,7 @@ class InputView(
         private set
     internal var isPhysicalCandidateBarMode = false
         private set
+    private var isVoiceActionPanelVisible = false
 
     fun hasHorizontalCandidates(): Boolean = horizontalCandidate.hasCandidates()
 
@@ -3360,6 +3368,21 @@ class InputView(
         }
     }
 
+    private fun shouldCollapseKeyboardWindow(voicePanelVisible: Boolean): Boolean =
+        isPhysicalCandidateBarMode && shouldCollapsePhysicalKeyboardWindow(
+            isKeyboardWindow = windowManager.currentWindowOrNull() is KeyboardWindow,
+            isAdjustingMode = isAdjustingMode,
+            isButtonsAdjustingOverlayVisible = isButtonsAdjustingOverlayVisible,
+            isVoiceActionPanelVisible = voicePanelVisible,
+        )
+
+    internal fun onVoiceActionPanelVisibilityChanged(visible: Boolean) {
+        if (isVoiceActionPanelVisible == visible) return
+        isVoiceActionPanelVisible = visible
+        // The panel shares the window's bounds. Resize only if it would otherwise collapse.
+        if (shouldCollapseKeyboardWindow(voicePanelVisible = false)) updateKeyboardSize()
+    }
+
     private fun updateKeyboardSize() {
         lastSystemWindowInsets?.let(::updateBottomSystemInset)
         lastAppliedKeyboardHeightPercent = resolveKeyboardHeightPercent()
@@ -3372,11 +3395,7 @@ class InputView(
         )
         updateKeyboardTopBarPosition()
 
-        val collapseKeyboardWindow =
-            isPhysicalCandidateBarMode &&
-                windowManager.currentWindowOrNull() is KeyboardWindow &&
-                !isAdjustingMode &&
-                !isButtonsAdjustingOverlayVisible
+        val collapseKeyboardWindow = shouldCollapseKeyboardWindow(isVoiceActionPanelVisible)
         val baseTargetHeight = when {
             collapseKeyboardWindow -> 1
             isEffectiveFloating -> resolveFloatingHeight()
@@ -3755,6 +3774,8 @@ class InputView(
         }
         return AiAssistant.openSelectedText(service, action.assistantPurpose, selectedText)
     }
+
+    internal fun canRequestVoiceTextAiAction(action: AiCandidateAction, text: String): Boolean = aiSuggestionStrip.canRequestVoiceTextAction(action, text)
 
     internal fun requestVoiceTextAiAction(action: AiCandidateAction, text: String): Boolean {
         if (!aiSuggestionStrip.requestVoiceTextAction(action, text)) return false

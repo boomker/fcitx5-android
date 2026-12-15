@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fxboomk.fcitx5.android.input.predict
 
+import android.view.inputmethod.InputConnection
+
 /** Local editor snapshot; surrounding text never enters the selected-text request. */
 internal data class SelectedAiText(
     val text: String,
@@ -27,6 +29,39 @@ internal fun voiceTextSnapshot(
     ) return null
     return SelectedAiText(text, end - text.length, end, beforeCursor.dropLast(text.length), afterCursor)
 }
+
+internal fun InputConnection.readVoiceTextSnapshot(
+    text: String,
+    start: Int,
+    end: Int,
+    windowChars: Int,
+    confirming: SelectedAiText? = null,
+): SelectedAiText? = runCatching {
+    if (confirming != null) {
+        if (start != confirming.start || end != confirming.end || getSelectedText(0)?.toString() != text) return null
+        // A capped editor can expose more prefix once the dictation is selected.
+        SelectedAiText(
+            text, start, end,
+            getTextBeforeCursor(confirming.before.length, 0)?.toString() ?: return null,
+            getTextAfterCursor(windowChars, 0)?.toString() ?: return null,
+        )
+    } else {
+        if (start != end || !getSelectedText(0).isNullOrEmpty()) return null
+        voiceTextSnapshot(
+            text, start, end,
+            getTextBeforeCursor(windowChars + text.length, 0)?.toString(),
+            getTextAfterCursor(windowChars, 0)?.toString(),
+        )
+    }
+}.getOrNull()
+
+internal inline fun SelectedAiText.matchesSelectionTarget(
+    start: Int,
+    end: Int,
+    voice: Boolean,
+    partial: Boolean,
+    readTarget: () -> SelectedAiText?,
+): Boolean = if (voice && partial) start == this.end && end == this.end else readTarget() == this
 
 internal fun selectedAiTextRequest(
     action: AiCandidateAction,
