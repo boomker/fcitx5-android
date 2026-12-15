@@ -116,6 +116,7 @@ import org.fxboomk.fcitx5.android.input.preedit.PreeditComponent
 import org.fxboomk.fcitx5.android.input.status.ButtonsAdjustingWindow
 import org.fxboomk.fcitx5.android.input.status.KeyboardLayoutProfileWindow
 import org.fxboomk.fcitx5.android.input.status.StatusAreaWindow
+import org.fxboomk.fcitx5.android.input.voice.VoiceActionPanel
 import android.graphics.Rect
 import android.graphics.Region
 import android.view.MotionEvent
@@ -2185,6 +2186,8 @@ class InputView(
                     scheduleFloatingMoveHandleAutoHide()
             }
         }
+        // The original space key must still receive the end of its long press.
+        voiceActions.observeInputTouch(event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -3004,6 +3007,7 @@ class InputView(
     }
 
     val keyboardView: KeyboardSurfaceLayout
+    private val voiceActions: VoiceActionPanel
 
     override fun onTouchEvent(event: MotionEvent?): Boolean {
         if (event?.actionMasked == MotionEvent.ACTION_UP) performClick()
@@ -3065,6 +3069,7 @@ class InputView(
             windowManager.view.id = View.generateViewId()
         }
 
+        voiceActions = VoiceActionPanel(this, windowManager.view)
         keyboardView = KeyboardSurfaceLayout(context).apply {
             id = View.generateViewId()
             // allow MotionEvent to be delivered to keyboard while pressing on padding views.
@@ -3103,6 +3108,12 @@ class InputView(
                 /**
                  * set start and end constrain in [updateKeyboardSize]
                  */
+            })
+            add(voiceActions, lParams(0, 0) {
+                topToTop = windowManager.view.id
+                bottomToBottom = windowManager.view.id
+                startToStart = windowManager.view.id
+                endToEnd = windowManager.view.id
             })
             add(oneHandHandle, lParams(dp(16), dp(44)) {
                 topToTop = ConstraintLayout.LayoutParams.PARENT_ID
@@ -3743,6 +3754,12 @@ class InputView(
             return true
         }
         return AiAssistant.openSelectedText(service, action.assistantPurpose, selectedText)
+    }
+
+    internal fun requestVoiceTextAiAction(action: AiCandidateAction, text: String): Boolean {
+        if (!aiSuggestionStrip.requestVoiceTextAction(action, text)) return false
+        showAiResultPanel()
+        return true
     }
 
     private fun showAiResultPanel() {

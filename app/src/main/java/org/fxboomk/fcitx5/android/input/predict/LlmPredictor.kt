@@ -80,8 +80,9 @@ internal class LlmPredictor(
         onResult: (List<String>) -> Unit,
         onError: ((Throwable) -> Unit)? = null,
         onPartial: ((String) -> Unit)? = null,
+        configOverride: LlmPrefs.Config? = null,
     ) {
-        val config = configReader(appContext)
+        val config = configOverride ?: configReader(appContext)
         val backend = selectPredictionBackend(config, remoteBackend, localBackend)
         val requestId = requestTracker.replaceActiveRequest()
         pendingJob?.cancel()

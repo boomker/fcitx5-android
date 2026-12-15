@@ -1126,6 +1126,10 @@
     <string name="voice_input_finish">Aufnahme beenden</string>
     <string name="voice_status_recognizing">Wird erkannt</string>
     <string name="voice_status_listening">Hört zu</string>
+    <string name="voice_action_pause">Pause</string>
+    <string name="voice_action_resume">Fortsetzen</string>
+    <string name="voice_action_finish">Beenden</string>
+    <string name="voice_status_paused">Pausiert</string>
     <string name="voice_status_committed">Fertig</string>
     <string name="voice_error_no_permission">Berechtigung RECORD_AUDIO nicht erteilt</string>
     <string name="voice_error_failed">Spracheingabe fehlgeschlagen</string>

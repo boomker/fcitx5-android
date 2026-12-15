@@ -1009,6 +1009,10 @@
     <string name="voice_input_finish">녹음 완료</string>
     <string name="voice_status_recognizing">인식 중</string>
     <string name="voice_status_listening">듣는 중</string>
+    <string name="voice_action_pause">일시정지</string>
+    <string name="voice_action_resume">계속</string>
+    <string name="voice_action_finish">종료</string>
+    <string name="voice_status_paused">일시정지됨</string>
     <string name="voice_status_committed">완료</string>
     <string name="keyboard_category_voice">음성 입력</string>
     <string name="voice_error_no_permission">RECORD_AUDIO 권한이 부여되지 않았습니다</string>

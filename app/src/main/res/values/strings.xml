@@ -1342,6 +1342,10 @@
     <string name="voice_input_finish">Finish recording</string>
     <string name="voice_status_recognizing">Recognizing</string>
     <string name="voice_status_listening">Listening</string>
+    <string name="voice_action_pause">Pause</string>
+    <string name="voice_action_resume">Resume</string>
+    <string name="voice_action_finish">Finish</string>
+    <string name="voice_status_paused">Paused</string>
     <string name="voice_status_committed">Done</string>
 
     <string name="keyboard_category_voice">Voice input</string>

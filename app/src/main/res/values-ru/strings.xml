@@ -1008,6 +1008,10 @@
     <string name="voice_input_finish">Завершить запись</string>
     <string name="voice_status_recognizing">Распознавание</string>
     <string name="voice_status_listening">Прослушивание</string>
+    <string name="voice_action_pause">Пауза</string>
+    <string name="voice_action_resume">Продолжить</string>
+    <string name="voice_action_finish">Завершить</string>
+    <string name="voice_status_paused">На паузе</string>
     <string name="voice_status_committed">Готово</string>
     <string name="keyboard_category_voice">Голосовой ввод</string>
     <string name="voice_error_no_permission">Разрешение RECORD_AUDIO не предоставлено</string>

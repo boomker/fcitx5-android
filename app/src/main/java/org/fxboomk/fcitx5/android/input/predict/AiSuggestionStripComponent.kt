@@ -20,6 +20,7 @@ import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.input.EditorSessionTracker
 import org.fxboomk.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fxboomk.fcitx5.android.input.dependency.UniqueViewComponent
+import org.fxboomk.fcitx5.android.input.voice.voiceAiConfig
 import org.fxboomk.fcitx5.android.utils.withBatchEdit
 import splitties.dimensions.dp
 import kotlin.math.abs
@@ -219,6 +220,7 @@ class AiSuggestionStripComponent(
         val previousTaskMode: LlmTaskMode,
         val previousLongFormEnabled: Boolean,
         val previousBriefAnswerEnabled: Boolean,
+        val voice: Boolean,
     )
     private var selectionRequest: SelectionRequest? = null
     private var pseudoStreamToken = 0L
@@ -451,9 +453,40 @@ class AiSuggestionStripComponent(
         return requestPanelTextContent(configOverride = config, trigger = PredictionTrigger.Explicit)
     }
 
-    /** Explicit editing actions process the selection, not the text around the cursor. */
-    internal fun requestSelectionAction(action: AiCandidateAction, selectedText: String): Boolean {
-        val config = LlmPrefs.read(service.applicationContext)
+    internal fun requestVoiceTextAction(action: AiCandidateAction, text: String): Boolean {
+        if (action != AiCandidateAction.Translate && action != AiCandidateAction.Polish) return false
+        return requestTextAction(action, text, voiceAiConfig(service) ?: return false)
+    }
+
+    internal fun requestSelectionAction(action: AiCandidateAction, selectedText: String): Boolean =
+        requestTextAction(action, selectedText, voiceConfig = null)
+
+    private fun InputConnection.readSelectionTarget(text: String, voice: Boolean): SelectedAiText? {
+        val (start, end) = service.currentInputSelection
+        if (voice) {
+            if (!getSelectedText(0).isNullOrEmpty()) return null
+            return voiceTextSnapshot(
+                text, start, end,
+                getTextBeforeCursor(FULL_TEXT_FETCH_CHARS + text.length, 0)?.toString(),
+                getTextAfterCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString(),
+            )
+        }
+        if (start == end || getSelectedText(0)?.toString() != text) return null
+        return SelectedAiText(
+            text, start, end,
+            getTextBeforeCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
+            getTextAfterCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
+        )
+    }
+
+    /** Only the exact target text enters the model request. */
+    private fun requestTextAction(
+        action: AiCandidateAction,
+        selectedText: String,
+        voiceConfig: LlmPrefs.Config?,
+    ): Boolean {
+        val voice = voiceConfig != null
+        val config = voiceConfig ?: LlmPrefs.read(service.applicationContext)
         val request = selectedAiTextRequest(action, selectedText, config.thinkingEffort) ?: return false
         val info = service.currentInputEditorInfo ?: return false
         if (!config.enabled || !config.isUsable ||
@@ -462,19 +495,11 @@ class AiSuggestionStripComponent(
         ) return false
         val connection = service.applicationInputConnection ?: return false
         val token = service.editorSession.capture() ?: return false
-        val range = service.currentInputSelection
-        if (range.start == range.end || connection.getSelectedText(0)?.toString() != selectedText) return false
-        val selected = SelectedAiText(
-            text = selectedText,
-            start = range.start,
-            end = range.end,
-            before = connection.getTextBeforeCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
-            after = connection.getTextAfterCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
-        )
+        val selected = connection.readSelectionTarget(selectedText, voice) ?: return false
         clearSuggestions(resetRequestState = true)
-        val session = SelectionRequest(selected, connection, token, taskMode, longFormEnabled, briefAnswerEnabled)
+        val session = SelectionRequest(selected, connection, token, taskMode, longFormEnabled, briefAnswerEnabled, voice)
         selectionRequest = session
-        selectionCollapsed = false
+        selectionCollapsed = voice
         taskMode = request.taskMode
         longFormEnabled = request.outputMode == LlmOutputMode.LongForm
         briefAnswerEnabled = request.outputMode == LlmOutputMode.BriefAnswer
@@ -485,6 +510,7 @@ class AiSuggestionStripComponent(
         var streamedText = ""
         predictor.request(
             request = request,
+            configOverride = voiceConfig,
             onPartial = { partial ->
                 if (selectionRequest !== session || !validateSelectionRequest()) return@request
                 val sanitized = sanitizeSingleCandidate(partial, selectedText, request.outputMode, request.taskMode, isPartial = true)
@@ -543,29 +569,36 @@ class AiSuggestionStripComponent(
     private fun selectionCommitText(action: AiCandidateAction, text: String): String =
         if (action == AiCandidateAction.Translate) extractCommittedTranslation(text) else text
 
-    private fun validateSelectionRequest(): Boolean {
+    private fun validateSelectionRequest(selectingVoiceText: Boolean = false): Boolean {
         val session = selectionRequest ?: return false
-        val range = service.currentInputSelection
         val info = service.currentInputEditorInfo
         val current = session.token.isCurrent() &&
             service.applicationInputConnection === session.connection &&
-            LlmPrefs.read(service.applicationContext).enabled &&
+            service.jsAppInputConnection == null && LlmPrefs.read(service.applicationContext).enabled &&
             !service.hardwarePredictionSession.isSuppressed &&
             info != null && !CapabilityFlags.fromEditorInfo(info).has(CapabilityFlag.PasswordOrSensitive) &&
             !hasClientPreedit && !hasInputPanelPreedit &&
-            session.selected.matches(
-                range.start, range.end,
-                session.connection.getSelectedText(0)?.toString().orEmpty(),
-                session.connection.getTextBeforeCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
-                session.connection.getTextAfterCursor(FULL_TEXT_FETCH_CHARS, 0)?.toString().orEmpty(),
-            )
+            session.connection.readSelectionTarget(
+                session.selected.text, voice = session.voice && !selectingVoiceText,
+            ) == session.selected
         if (!current) clearSuggestions(resetRequestState = true)
         return current
     }
 
     private fun commitSelectedTextResult(text: String): Boolean {
-        if (!validateSelectionRequest()) return false
-        val selected = checkNotNull(selectionRequest).selected
+        if (text.isBlank() || !validateSelectionRequest()) return false
+        val session = checkNotNull(selectionRequest)
+        val selected = session.selected
+        if (session.voice) {
+            // Select only on confirmation. A rejected or stale selection must never become an insertion.
+            service.applySelectionOffset(-selected.text.length)
+            if (!validateSelectionRequest(selectingVoiceText = true)) {
+                if (session.token.isCurrent() && service.currentInputConnection === session.connection) {
+                    service.cancelSelection()
+                }
+                return false
+            }
+        }
         val config = LlmPrefs.read(service.applicationContext)
         service.recordAiInsertionUndoSnapshot(text, selected.text, selected.start, selected.end)
         noteCommittedText(text, config)

@@ -21,10 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.fxboomk.fcitx5.android.BuildConfig
+import org.fxboomk.fcitx5.android.R
 import org.fcitx.fcitx5.android.common.ipc.IVoiceInputCallback
 import org.fcitx.fcitx5.android.common.ipc.IVoiceInputProvider
 import org.fcitx.fcitx5.android.common.ipc.VoiceInputIpc
@@ -167,6 +171,9 @@ object VoiceInputProviderManager {
     private val providerDeathLink = VoiceProviderDeathLink()
     private var activeCallback: IVoiceInputCallback? = null
     private var activeEditorSession: EditorSessionTracker.Token? = null
+    private var actionSession: VoiceActionSession? = null
+    private val mutableActionState = MutableStateFlow<VoiceActionState?>(null)
+    internal val actionState: StateFlow<VoiceActionState?> = mutableActionState.asStateFlow()
     private val floatingResultGate = FloatingVoiceResultGate()
 
     internal fun deliverFloatingResult(token: String?, final: Boolean, deliver: () -> Unit): Boolean =
@@ -212,15 +219,6 @@ object VoiceInputProviderManager {
     /** Watchdog for the endStream -> onSessionEnded handshake; see [FINISH_WATCHDOG_MS]. */
     private var finishWatchdogJob: Job? = null
 
-    /**
-     * [sessionGeneration] whose onReady has already been handled.
-     *
-     * A provider may report onReady more than once per session. The duplicate was handled for the
-     * "pre-roll config matches" branch only; on the other branch it stopped the capture that was
-     * already recording and built a new AudioRecord, restarting the microphone mid-session and
-     * discarding whatever had been buffered (see C4).
-     */
-    private var readyHandledGeneration = -1
     @Volatile private var preRollActive: Boolean = false
     private val preRollBuffer = ArrayDeque<QueuedAudio>()
     private val preRollLock = Any()
@@ -299,6 +297,7 @@ object VoiceInputProviderManager {
     private data class QueuedAudio(
         val pcm: ByteArray,
         val ptsMs: Long,
+        val epoch: Int = 0,
     )
 
     // Verbose tracing is debug-only. Timber still records important warnings
@@ -342,7 +341,73 @@ object VoiceInputProviderManager {
     internal fun startHold(service: FcitxInputMethodService, id: String): (() -> Unit)? {
         if (!toggle(service, id, VoiceInputTrigger.SpaceHold)) return null
         val request = userRequest
-        return { if (request == userRequest) finish(service) }
+        return {
+            // A successful pause converts this hold to hands-free until the session ends.
+            if (request == userRequest && actionSession?.trigger != VoiceInputTrigger.ToolbarTap) finish(service)
+        }
+    }
+
+    private fun publishActionState(session: VoiceActionSession) {
+        if (session === actionSession && sessionReady && !finishing && !voiceSessionTerminalized) {
+            mutableActionState.value = session.state
+        }
+    }
+
+    private fun currentActionSession(service: FcitxInputMethodService): VoiceActionSession? =
+        actionSession?.takeIf {
+            it.editor === service.editorSession && sessionReady && !finishing &&
+                isCurrentVoiceSession(sessionGeneration, activeCallback)
+        }
+
+    internal fun togglePause(service: FcitxInputMethodService): Boolean {
+        val session = currentActionSession(service) ?: return false
+        val callback = activeCallback ?: return false
+        if (session.paused) {
+            session.resume()
+            startCapture(
+                service, { callback.onVolumeLevel(it) },
+                { callback.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, it) },
+            )
+            if (activeCapture == null || currentActionSession(service) !== session) return false
+        } else {
+            session.pause()
+            activeCapture?.stop()
+            activeCapture = null
+            voiceLevelCallback?.invoke(0)
+        }
+        val label = if (session.paused) R.string.voice_status_paused else R.string.voice_status_listening
+        voiceStatusCallback?.invoke(service.getString(label), session.trigger)
+        publishActionState(session)
+        return true
+    }
+
+    internal fun takeTextForAction(service: FcitxInputMethodService): String? {
+        val session = currentActionSession(service) ?: return null
+        if (service.jsAppInputConnection != null) return null
+        val connection = service.currentInputConnection ?: return null
+        val (start, end) = service.currentInputSelection
+        val text = session.snapshot(start, end) { length ->
+            runCatching { connection.getTextBeforeCursor(length, 0) }.getOrNull()
+        } ?: return null
+        if (currentActionSession(service) !== session || service.currentInputConnection !== connection ||
+            !service.currentInputSelection.rangeEquals(start, end)
+        ) return null
+        val generation = sessionGeneration
+        val editor = activeEditorSession ?: return null
+        // The preview is already in the editor. Freeze it in place and invalidate the callback
+        // before stopping the provider, without requesting a second, possibly different final.
+        voiceSessionTerminalized = true
+        try {
+            if (session.partial != null) service.commitAndClearVoiceComposingText()
+        } finally {
+            if (actionSession === session) stopSession(service, keepConnectionWarm = true)
+        }
+        if (generation != sessionGeneration || !editor.isCurrent()) return null
+        session.onFinished()
+        return text.takeIf {
+            generation == sessionGeneration && editor.isCurrent() && service.currentInputConnection === connection &&
+                service.currentInputSelection.rangeEquals(start, end)
+        }
     }
 
     // Toggle helper for UI buttons that should "stop if running, start otherwise".
@@ -387,7 +452,7 @@ object VoiceInputProviderManager {
             requestAudioPermission(service, onError)
             return false
         }
-        start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
+        start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus, trigger)
         return true
     }
 
@@ -579,6 +644,7 @@ object VoiceInputProviderManager {
         onLevel: (Int) -> Unit = {},
         onFinished: () -> Unit = {},
         onStatus: (String) -> Unit = {},
+        trigger: VoiceInputTrigger = VoiceInputTrigger.ToolbarTap,
     ) {
         logI("start requested id=$id")
         JsVoiceProviders.install()
@@ -596,6 +662,7 @@ object VoiceInputProviderManager {
                 onLevel = onLevel,
                 onFinished = onFinished,
                 onStatus = onStatus,
+                trigger = trigger,
             )
             return
         }
@@ -618,13 +685,28 @@ object VoiceInputProviderManager {
 
         // Callback state is owned on Main, including the final partial on user finish.
         val generation = ++sessionGeneration
-        var pendingPartialResult: String? = null
+        val selection = service.currentInputSelection
+        val session = VoiceActionSession(
+            service.editorSession, if (selection.isEmpty()) selection.start else -1, trigger, onFinished,
+        )
+        actionSession = session
+        var eventEpoch = 0
         lateinit var callback: SessionBoundVoiceCallback
         callback = SessionBoundVoiceCallback(
-            dispatch = { work -> service.lifecycleScope.launch { work() } },
+            dispatch = { work ->
+                val epoch = session.epoch
+                service.lifecycleScope.launch {
+                    // Gate only recognition/level events. Errors and session end always close the session.
+                    eventEpoch = epoch
+                    work()
+                }
+            },
             isCurrent = { isCurrentVoiceSession(generation, callback) },
             delegate = object : IVoiceInputCallback.Stub() {
                 override fun onReady() {
+                    // Ignore duplicate callbacks even while paused or draining after finish().
+                    if (sessionReady) return
+                    sessionReady = true
                     logI("provider ready")
                     // Releasing the microphone while a model is loading must not start
                     // recording again when its delayed onReady finally arrives.
@@ -632,24 +714,26 @@ object VoiceInputProviderManager {
                         finishRequest(service, generation, callback).complete()
                         return
                     }
-                    sessionReady = true
                     onProviderReady(service, { callback.onVolumeLevel(it) },
                         { callback.onError(VoiceInputIpc.ErrorCodes.UNKNOWN, it) })
-                    if (isCurrentVoiceSession(generation, callback)) onReady()
+                    if (isCurrentVoiceSession(generation, callback) && !finishing) {
+                        mutableActionState.value = session.state
+                        onReady()
+                    }
                 }
 
                 override fun onVolumeLevel(rms: Int) {
-                    onLevel(rms)
+                    if (!session.paused && eventEpoch == session.epoch) onLevel(rms)
                 }
 
                 override fun onPartialResult(text: String?) {
                     val t = text.orEmpty()
-                    if (t.isNotBlank()) {
+                    if (session.updatePartial(t, eventEpoch)) {
                         // 只记长度：识别文本属 AGENTS.md §8.5 禁止进入日志的输入内容
                         // （logI/tlogI 虽只在 debug 输出，但内容一旦落日志文件就留在设备上）。
                         logI("partial result len=${t.length}")
-                        pendingPartialResult = t
                         service.updateVoiceComposingText(t)
+                        publishActionState(session)
                         onPartialResult(t)
                     }
                 }
@@ -657,7 +741,7 @@ object VoiceInputProviderManager {
                 override fun onSegmentFinal(text: String?) {
                     val t = text.orEmpty()
                     // A final (including an explicit empty final) closes the current hypothesis.
-                    pendingPartialResult = null
+                    if (!session.finishSegment(t, eventEpoch)) return
                     if (t.isNotBlank()) {
                         // 同上：只记长度，不记识别文本。
                         logI("segment final len=${t.length}")
@@ -667,6 +751,7 @@ object VoiceInputProviderManager {
                         logI("segment final blank")
                         service.clearVoiceComposingText()
                     }
+                    publishActionState(session)
                 }
 
                 override fun onSessionEnded() {
@@ -675,10 +760,12 @@ object VoiceInputProviderManager {
                     // endStream is the normal user-finish path (mic toggle / hold-space release).
                     // Some providers end the session without sending their final hypothesis; in
                     // that case, commit the latest partial so the text does not vanish on release.
-                    // A spontaneous end/cancel still clears it, as does an explicit empty final.
+                    // A paused preview is frozen in place. Otherwise a spontaneous end clears it.
                     val wasUserFinished = finishing
-                    val partialToCommit = pendingPartialResult.also { pendingPartialResult = null }
-                    if (wasUserFinished && !partialToCommit.isNullOrBlank()) {
+                    val partialToCommit = session.partial
+                    if (session.paused) {
+                        if (partialToCommit != null) service.commitAndClearVoiceComposingText()
+                    } else if (wasUserFinished && !partialToCommit.isNullOrBlank()) {
                         logI("committing last partial on user finish len=${partialToCommit.length}")
                         service.commitText(partialToCommit)
                     } else {
@@ -693,8 +780,11 @@ object VoiceInputProviderManager {
                 override fun onError(code: Int, message: String?) {
                     logW("provider error $code")
                     Timber.w("Voice provider error code=%d", code)
-                    pendingPartialResult = null
-                    service.clearVoiceComposingText()
+                    if (session.paused) {
+                        if (session.partial != null) service.commitAndClearVoiceComposingText()
+                    } else {
+                        service.clearVoiceComposingText()
+                    }
                     stopSession(service, keepConnectionWarm = false)
                     if (sessionGeneration != generation || !editor.isCurrent()) return
                     onFinished()
@@ -711,7 +801,6 @@ object VoiceInputProviderManager {
         voiceSessionTerminalized = false
         sessionReady = false
         sessionActive = true
-        readyHandledGeneration = -1
         // 新会话：清空上一个会话的队列统计与过载中止标记。
         pcmQueueMetrics.reset()
         lastSlowFeedWarnElapsed = 0L
@@ -762,12 +851,14 @@ object VoiceInputProviderManager {
             // the IME stuck in "connecting".
             service.lifecycleScope.launch {
                 delay(ACTIVE_READY_TIMEOUT_MS)
-                if (isCurrentVoiceSession(generation, callback) && activeProvider === provider && !sessionReady) {
+                if (!sessionReady && !finishing && activeProvider === provider &&
+                    isCurrentVoiceSession(generation, callback)
+                ) {
                     logW("warm provider ready timed out; falling back to fresh bind")
                     releaseProviderConnection(service, callStopSession = true)
                     // activeProvider is now null, so this re-entry takes the cold-bind
                     // path (with its own bounded retry), not the warm-reuse path.
-                    start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
+                    start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus, trigger)
                 }
             }
             return
@@ -908,6 +999,8 @@ object VoiceInputProviderManager {
                     .onFailure { Timber.w(it, "unbind after failed bind") }
                 activeConnection = null
                 activeCallback = null
+                actionSession = null
+                mutableActionState.value = null
                 providerDeathLink.clear()
                 logW("bindService returned false")
                 onStatus(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_status_opening))
@@ -947,7 +1040,9 @@ object VoiceInputProviderManager {
                 // up so the IME never stays stuck in "connecting"/"loading" indefinitely.
                 service.lifecycleScope.launch {
                     delay(ACTIVE_READY_TIMEOUT_MS)
-                    if (isCurrentVoiceSession(generation, callback) && activeConnection === connection && !sessionReady) {
+                    if (!sessionReady && !finishing && activeConnection === connection &&
+                        isCurrentVoiceSession(generation, callback)
+                    ) {
                         if (bindAttempt < MAX_BIND_ATTEMPTS) {
                             logW("provider ready timed out; rebinding (attempt $bindAttempt)")
                             onStatus(appContext.getString(org.fxboomk.fcitx5.android.R.string.voice_status_connecting))
@@ -1020,13 +1115,14 @@ object VoiceInputProviderManager {
         onLevel: (Int) -> Unit,
         onFinished: () -> Unit,
         onStatus: (String) -> Unit,
+        trigger: VoiceInputTrigger,
     ) {
         val owner = java.lang.ref.WeakReference(service)
         val editor = service.editorSession.capture()
         requestAudioPermission(service, onError) {
             val current = owner.get()
             if (current != null && editor?.isCurrent() == true) {
-                start(current, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
+                start(current, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus, trigger)
             } else {
                 onFinished()
             }
@@ -1163,17 +1259,9 @@ object VoiceInputProviderManager {
         onLevel: (Int) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val duplicateReady = readyHandledGeneration == sessionGeneration
-        readyHandledGeneration = sessionGeneration
         val preRollCapture = activeCapture
         val configMatches = activeSessionConfig.audio == VoiceInputAudioCapture.Config()
         if (preRollCapture == null || !configMatches) {
-            if (duplicateReady && preRollCapture != null) {
-                // Already capturing for this session: a repeated onReady must not tear the
-                // microphone down and start it again (see C4).
-                logW("duplicate onReady: keeping the running capture")
-                return
-            }
             if (preRollCapture != null) {
                 logI("discarding pre-roll: config mismatch desired=${activeSessionConfig.audio}")
                 resetPreRoll()
@@ -1184,12 +1272,6 @@ object VoiceInputProviderManager {
             startCapture(service, onLevel, onError)
             return
         }
-        // A provider may report onReady more than once for a single session (a retry after a
-        // ready timeout does exactly that). Overwriting the fields without closing the
-        // previous ones left an orphaned channel and a feed coroutine reading from it for the
-        // rest of the process, one pair per duplicate callback.
-        val previousQueue = activeAudioFeedQueue
-        val previousJob = activeAudioFeedJob
         // 有界队列：容量按 MAX_BUFFERED_AUDIO_MS 的时长预算推导（见该常量）。
         val queue = Channel<QueuedAudio>(capacity = MAX_BUFFERED_AUDIO_PACKETS)
         val drained: List<QueuedAudio>
@@ -1198,11 +1280,6 @@ object VoiceInputProviderManager {
             drained = preRollBuffer.toList()
             preRollBuffer.clear()
             preRollActive = false
-        }
-        if (previousQueue != null || previousJob != null) {
-            logW("duplicate onReady: closing the previous audio feed")
-            previousQueue?.close()
-            previousJob?.cancel()
         }
         logI("pre-roll flush: packets=${drained.size}")
         // 容量 ≥ PRE_ROLL_MAX_PACKETS 且此刻 feed 协程尚未启动（无人消费），回灌必然全部成功，
@@ -1218,18 +1295,30 @@ object VoiceInputProviderManager {
         val provider = activeProvider
         val generation = sessionGeneration
         val callback = activeCallback
+        val session = checkNotNull(actionSession)
         return service.lifecycleScope.launch(Dispatchers.IO) {
+            var lastPts = 0L
+            var previousEpoch = 0
+            var offset = 0L
             for (packet in queue) {
                 if (generation != sessionGeneration || voiceSessionTerminalized) break
-                if (provider == null) {
+                // Reuse one serialized consumer across pauses. Never replay an old capture's
+                // backlog, even when an in-flight Binder call returns after resume.
+                if (provider == null || packet.epoch != session.epoch) {
                     pcmQueueMetrics.onFedSkipped()
                     continue
                 }
+                // Each new AudioRecord restarts at zero. AIDL requires session-monotonic PTS.
+                if (packet.epoch != previousEpoch) {
+                    previousEpoch = packet.epoch
+                    offset = lastPts
+                }
+                lastPts = maxOf(lastPts, offset + packet.ptsMs)
                 // 单次 Binder 调用耗时（观测用）：只做一次 nanoTime 差值，不改变提交顺序与参数。
                 val startedNanos = System.nanoTime()
                 try {
                     provider.feedAudio(
-                        packet.pcm, 0, packet.pcm.size, packet.ptsMs,
+                        packet.pcm, 0, packet.pcm.size, lastPts,
                     )
                 } catch (e: RemoteException) {
                     // Binder is dead — provider crashed or was killed. Don't keep
@@ -1267,8 +1356,7 @@ object VoiceInputProviderManager {
      * 过载语义固定为"不丢单个音频包"：队列满说明 provider 处理不过来，积压音频已经在变成
      * 高延迟错误识别，此时中止当前会话并报告 provider-too-slow，而不是把包丢掉继续跑。
      *
-     * 队列已关闭（会话结束 / 队列被新一轮 onReady 替换）不算过载——这时丢包是既有设计
-     * （见 [startCapture] 里对读取字段而非捕获 channel 的说明），保持原行为。
+     * 收尾时队列已关闭不算过载。
      */
     private fun offerAudioPacket(service: FcitxInputMethodService, packet: QueuedAudio, generation: Int) {
         val queue = activeAudioFeedQueue ?: return
@@ -1309,7 +1397,9 @@ object VoiceInputProviderManager {
 
     /** 主线程上的过载清理；[stopSession] 与 callback 都要求在主线程执行。 */
     private fun abortForOverload(service: FcitxInputMethodService, generation: Int) {
-        if (generation != sessionGeneration) return
+        if (generation != sessionGeneration || voiceSessionTerminalized ||
+            activeEditorSession?.isCurrent() != true
+        ) return
         val cb = activeCallback
         if (cb == null) {
             // 兜底：没有活跃回调时直接收尾（voiceFinished/voiceError 只做 UI 清理，不触碰会话状态）。
@@ -1317,7 +1407,7 @@ object VoiceInputProviderManager {
             voiceFinishedCallback?.invoke()
             voiceErrorCallback?.invoke(PROVIDER_TOO_SLOW_MESSAGE)
         }
-        if (generation != sessionGeneration) return
+        if (generation != sessionGeneration || voiceSessionTerminalized) return
         // 立刻停止采集、释放 AudioRecord：队列里的残留包仍会被 feed 协程送完，
         // 随后 stopSession 取消该协程。
         activeCapture?.let {
@@ -1368,30 +1458,24 @@ object VoiceInputProviderManager {
         val generation = sessionGeneration
         if (activeCapture != null) return
         activeProvider ?: return
-        // Same reason as in onProviderReady: never overwrite a live feed without closing it.
-        activeAudioFeedQueue?.close()
-        activeAudioFeedJob?.cancel()
-        // 有界队列：容量按 MAX_BUFFERED_AUDIO_MS 的时长预算推导（见该常量）。
-        val audioQueue = Channel<QueuedAudio>(capacity = MAX_BUFFERED_AUDIO_PACKETS)
-        activeAudioFeedQueue = audioQueue
-        activeAudioFeedJob = launchAudioFeedJob(service, audioQueue)
+        val session = actionSession ?: return
+        val epoch = session.epoch
+        if (activeAudioFeedQueue == null) {
+            val queue = Channel<QueuedAudio>(capacity = MAX_BUFFERED_AUDIO_PACKETS)
+            activeAudioFeedQueue = queue
+            activeAudioFeedJob = launchAudioFeedJob(service, queue)
+        }
         val capture = VoiceInputAudioCapture(
             context = service,
             config = activeSessionConfig.audio,
-            onPcm = { buf, off, len, pts ->
-                // Read the field, do not capture `audioQueue`: a later onProviderReady may
-                // replace activeAudioFeedQueue and close the old channel while this capture is
-                // still running, and a closed channel makes trySend fail silently — the
-                // microphone stays on but not one packet reaches the provider. The pre-roll
-                // capture already reads the field for the same reason.
-                //
-                // offerAudioPacket 内部是 trySend 语义（绝不阻塞采集线程）；队列满即判过载
-                // 并中止会话，不在这里丢包。
+            onPcm = pcm@{ buf, off, len, pts ->
+                if (session.epoch != epoch) return@pcm
                 offerAudioPacket(
                     service,
                     QueuedAudio(
                         pcm = buf.copyOfRange(off, off + len),
                         ptsMs = pts,
+                        epoch = epoch,
                     ),
                     generation,
                 )
@@ -1424,7 +1508,15 @@ object VoiceInputProviderManager {
             return
         }
         finishing = true
-        val request = finishRequest(context, sessionGeneration, activeCallback)
+        mutableActionState.value = null
+        val session = actionSession
+        if (session?.paused == true && session.partial != null && context is FcitxInputMethodService &&
+            activeEditorSession?.isCurrent() == true && session.editor === context.editorSession
+        ) {
+            // Even a failing endStream or a watchdog timeout must preserve the paused preview.
+            context.commitAndClearVoiceComposingText()
+            session.clearText()
+        }
         logI(
             "finish provider=${activeProvider != null} " +
                 "connection=${activeConnection != null} capture=${activeCapture != null}"
@@ -1439,6 +1531,12 @@ object VoiceInputProviderManager {
         activeCapture = null
         resetPreRoll()
 
+        if (!sessionReady) {
+            // Only the first onReady can send endStream in this case, never start capture again.
+            armFinishWatchdog(context, sessionGeneration, activeCallback)
+            return
+        }
+        val request = finishRequest(context, sessionGeneration, activeCallback)
         val queue = activeAudioFeedQueue
         val feedJob = activeAudioFeedJob
         val scope = (context as? FcitxInputMethodService)?.lifecycleScope
@@ -1520,6 +1618,9 @@ object VoiceInputProviderManager {
         val generation = sessionGeneration
         val request = userRequest
         voiceSessionTerminalized = true
+        actionSession?.clearText()
+        actionSession = null
+        mutableActionState.value = null
         // 会话收尾：把本会话的队列高水位/最旧包年龄/feedAudio 耗时/过载次数落到日志。
         logPcmQueueSummary("stopSession")
         // The handshake completed (or is being forced): the watchdog has nothing left to do.

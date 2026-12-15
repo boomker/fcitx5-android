@@ -14,6 +14,20 @@ internal data class SelectedAiText(
             this.before == before && this.after == after
 }
 
+/** Keep the caret collapsed throughout voice preview. Editor offsets count UTF-16 units. */
+internal fun voiceTextSnapshot(
+    text: String,
+    start: Int,
+    end: Int,
+    beforeCursor: String?,
+    afterCursor: String?,
+): SelectedAiText? {
+    if (text.isBlank() || start != end || end < text.length || beforeCursor == null ||
+        afterCursor == null || !beforeCursor.endsWith(text)
+    ) return null
+    return SelectedAiText(text, end - text.length, end, beforeCursor.dropLast(text.length), afterCursor)
+}
+
 internal fun selectedAiTextRequest(
     action: AiCandidateAction,
     text: String,

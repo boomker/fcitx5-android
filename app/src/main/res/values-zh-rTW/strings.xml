@@ -1168,6 +1168,10 @@
     <string name="voice_input_finish">結束錄音</string>
     <string name="voice_status_recognizing">識別中</string>
     <string name="voice_status_listening">聆聽中</string>
+    <string name="voice_action_pause">暫停</string>
+    <string name="voice_action_resume">繼續</string>
+    <string name="voice_action_finish">結束</string>
+    <string name="voice_status_paused">已暫停</string>
     <string name="voice_status_committed">完成</string>
 
     <string name="keyboard_category_voice">語音輸入</string>
