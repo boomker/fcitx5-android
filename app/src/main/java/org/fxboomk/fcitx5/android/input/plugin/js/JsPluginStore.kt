@@ -29,8 +29,10 @@ internal object JsPluginStore {
     private const val KEY_TAGS_PREFIX = "t:"
     private const val KEY_DISABLED_BUILTINS = "disabled_builtin_ids"
     private const val KEY_MIGRATED_LEGACY_ASSISTANT = "migration:bundled_ai_assistant_v1"
+    private const val KEY_MIGRATED_RETIRED_TENCENT_TRANSLATE = "migration:retired_tencent_translate_v1"
     private const val DIR_NAME = "js-voice"
     private const val LEGACY_ASSISTANT_ID = "llm-assistant"
+    private const val RETIRED_TENCENT_TRANSLATE_ID = "tencent-translate"
     private const val AI_TAG = "AI"
 
     internal data class LegacyAssistantMigrationState(
@@ -188,6 +190,27 @@ internal object JsPluginStore {
             else remove(KEY_MIGRATED_LEGACY_ASSISTANT)
         }.commit()
         return false
+    }
+
+    internal fun retiredImportedIds(
+        importedIds: Set<String>,
+        migrationCompleted: Boolean,
+    ): Set<String> = if (migrationCompleted) {
+        emptySet()
+    } else {
+        importedIds intersect setOf(RETIRED_TENCENT_TRANSLATE_ID)
+    }
+
+    /** Retire the former bundled plugin. Returns true once the migration is complete. */
+    @SuppressLint("ApplySharedPref")
+    @Synchronized
+    fun migrateRetiredTencentTranslate(): Boolean {
+        val preferences = prefs()
+        if (preferences.getBoolean(KEY_MIGRATED_RETIRED_TENCENT_TRANSLATE, false)) return true
+        val idsToRemove = retiredImportedIds(importedIds(), migrationCompleted = false)
+            .ifEmpty { setOf(RETIRED_TENCENT_TRANSLATE_ID) }
+        if (idsToRemove.any { !uninstall(it, setOf(it)) }) return false
+        return preferences.edit().putBoolean(KEY_MIGRATED_RETIRED_TENCENT_TRANSLATE, true).commit()
     }
 
     @Synchronized

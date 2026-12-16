@@ -123,7 +123,17 @@ function stringsFor(locale) {
 
 const MAX_FLASH_AUDIO_SECONDS = 30;
 const DEFAULT_STRIP_CHARACTERS = ".,!?;:，。！？；：、…⋯~～";
-let state = { mode: "streaming", chunks: [], bytes: 0, stripPunctuation: false, stripChars: "" };
+let state = newSessionState();
+
+function newSessionState(mode = "streaming") {
+  return {
+    mode,
+    chunks: [],
+    bytes: 0,
+    stripPunctuation: false,
+    stripChars: ""
+  };
+}
 
 function platform(context) {
   return context.platform === "qwen-ai" ? "qwen-ai" : "bailian";
@@ -172,9 +182,9 @@ function parseTranscript(body) {
 swan.plugin.register({
   id: "qwen-asr",
   name: stringsFor(swan.locale).name,
-  version: "1.6.3",
+  version: "1.8.0",
   hosts: ["dashscope.aliyuncs.com", "maas.qianwenaiapi.com", "cn-beijing.maas.qianwenaiapi.com"],
-  features: [{type: "voice.asr", id: "qwen-asr", label: stringsFor(swan.locale).name, sampleRate: 16000}],
+  features: [{type: "voice.asr", id: "qwen-asr", label: "Qwen ASR", sampleRate: 16000}],
   configure(ui, locale) {
     const t = stringsFor(locale);
     ui.secret("apiKey", t.apiKey, {
@@ -226,13 +236,9 @@ swan.plugin.register({
     });
   },
   async start(context) {
-    state = {
-      mode: context.mode === "flash" ? "flash" : "streaming",
-      chunks: [],
-      bytes: 0,
-      stripPunctuation: context.stripPunctuation !== "false",
-      stripChars: context.stripCharacters != null ? String(context.stripCharacters) : DEFAULT_STRIP_CHARACTERS
-    };
+    state = newSessionState(context.mode === "flash" ? "flash" : "streaming");
+    state.stripPunctuation = context.stripPunctuation !== "false";
+    state.stripChars = context.stripCharacters != null ? String(context.stripCharacters) : DEFAULT_STRIP_CHARACTERS;
     if (state.mode === "flash") {
       swan.voice.ready();
       return "flash";
@@ -276,10 +282,9 @@ swan.plugin.register({
   },
   async stop(context) {
     if (state.mode === "flash") {
+      const session = state;
       const pcm = swan.binary.concatBase64(state.chunks);
-      const stripPunctuation = state.stripPunctuation;
-      const stripChars = state.stripChars;
-      state = {mode: "streaming", chunks: [], bytes: 0, stripPunctuation: false, stripChars: ""};
+      state = newSessionState();
       if (!pcm) return {ended: true};
 
       const endpoint = resolve(context, "flashEndpoint");
@@ -303,7 +308,7 @@ swan.plugin.register({
         },
         parameters: parameters
       }), JSON.stringify({"X-DashScope-SSE": "disable"}));
-      const text = finalText(parseTranscript(body), stripPunctuation, stripChars);
+      const text = finalText(parseTranscript(body), session.stripPunctuation, session.stripChars);
       return text ? {final: text, ended: true} : {ended: true};
     }
 

@@ -65,7 +65,11 @@ class VoiceInputChoicesTest {
         val scripts = File("src/main/assets/bundled/js-voice").listFiles()
             ?.filter { it.extension == "js" }
             .orEmpty()
-        assertEquals(4, scripts.size)
+        assertEquals(3, scripts.size)
+        assertEquals(
+            setOf("doubao-asr.js", "qwen-asr.js", "tencent-asr.js"),
+            scripts.map { it.name }.toSet(),
+        )
         scripts.forEach { script ->
             val source = script.readText()
             assertEquals(false, source.contains("foxy."))

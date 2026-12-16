@@ -28,7 +28,7 @@ const ENGINES = [
 
 const STRINGS = {
   en: {
-    name: "Tencent Cloud Real-Time ASR (Standard)",
+    name: "Tencent Cloud Real-Time ASR",
     appId: "AppID",
     appIdDescription: "10-digit APPID from Console > Account Information, not the 12-digit UIN.",
     appIdRequired: "Tencent Cloud ASR: AppID is required",
@@ -53,7 +53,7 @@ const STRINGS = {
     filterModal: "Filler word filter",
     filterPartial: "Partial",
     filterStrict: "Strict",
-    convertNum: "Number conversion strategy",
+    convertNum: "Smart number conversion",
     convertNumbersNever: "Keep Chinese numerals",
     convertNumbersSmart: "Smart conversion",
     convertNumbersMath: "Math-aware conversion",
@@ -62,7 +62,7 @@ const STRINGS = {
     stripCharactersDescription: "Characters removed from the end of each final result."
   },
   "zh-CN": {
-    name: "腾讯云实时语音识别（普通版）",
+    name: "腾讯云实时语音识别",
     appId: "AppID",
     appIdDescription: "控制台「账号信息」中的 10 位 APPID，不是 12 位账号 ID（UIN）。",
     appIdRequired: "腾讯云语音识别：请填写 AppID",
@@ -87,7 +87,7 @@ const STRINGS = {
     filterModal: "语气词过滤",
     filterPartial: "部分过滤",
     filterStrict: "严格过滤",
-    convertNum: "数字转换策略",
+    convertNum: "数字智能转换",
     convertNumbersNever: "保留中文数字",
     convertNumbersSmart: "智能转换",
     convertNumbersMath: "数学相关转换",
@@ -96,7 +96,7 @@ const STRINGS = {
     stripCharactersDescription: "从每次最终结果的末尾移除这些字符。"
   },
   "zh-TW": {
-    name: "騰訊雲即時語音辨識（普通版）",
+    name: "騰訊雲即時語音辨識",
     appId: "AppID",
     appIdDescription: "主控台「帳號資訊」中的 10 位 APPID，不是 12 位帳號 ID（UIN）。",
     appIdRequired: "騰訊雲語音辨識：請填寫 AppID",
@@ -121,7 +121,7 @@ const STRINGS = {
     filterModal: "語氣詞過濾",
     filterPartial: "部分過濾",
     filterStrict: "嚴格過濾",
-    convertNum: "數字轉換策略",
+    convertNum: "數字智慧轉換",
     convertNumbersNever: "保留中文數字",
     convertNumbersSmart: "智慧轉換",
     convertNumbersMath: "數學相關轉換",
@@ -363,7 +363,7 @@ function sendEnd(socket) {
 swan.plugin.register({
   id: "tencent-asr",
   name: stringsFor(swan.locale).name,
-  version: "1.0.7",
+  version: "1.2.0",
   hosts: [HOST],
   features: [{type: "voice.asr", id: "tencent-asr", label: stringsFor(swan.locale).name, sampleRate: 16000}],
   configure(ui, locale) {

@@ -1301,7 +1301,6 @@
     <string name="js_voice_import_failed_no_hosts">Скрипт не объявляет ни одного допустимого хоста</string>
     <string name="js_voice_import_failed_read">Не удалось прочитать файл: %1$s</string>
     <string name="js_voice_import_failed_save">Не удалось сохранить плагин: %1$s</string>
-    <string name="js_voice_provider_tencent_translate">Перевод речи Tencent Cloud</string>
     <string name="js_voice_plugins_settings">Настройки голосовых JS-плагинов</string>
     <string name="js_voice_network_title">Разрешить плагину доступ к сети</string>
     <string name="js_voice_network_message">%1$s может отправлять аудио и сохранённые учётные данные на эти хосты:\n\n%2$s\n\nРазрешайте только доверенные хосты.</string>

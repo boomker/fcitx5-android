@@ -1443,7 +1443,6 @@
     <string name="js_voice_import_failed_no_hosts">Script declares no valid host</string>
     <string name="js_voice_import_failed_read">Could not read the file: %1$s</string>
     <string name="js_voice_import_failed_save">Could not save the plugin: %1$s</string>
-    <string name="js_voice_provider_tencent_translate">Tencent Cloud Speech Translation</string>
     <string name="js_voice_plugins_settings">JS voice plugin settings</string>
     <string name="voice_engine_system">System voice input</string>
     <string name="voice_engine_javascript">JavaScript plugin</string>

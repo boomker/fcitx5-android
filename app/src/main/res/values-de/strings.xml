@@ -1418,7 +1418,6 @@
     <string name="js_voice_import_failed_no_hosts">Das Skript deklariert keine gültige Adresse</string>
     <string name="js_voice_import_failed_read">Datei konnte nicht gelesen werden: %1$s</string>
     <string name="js_voice_import_failed_save">Plugin konnte nicht gespeichert werden: %1$s</string>
-    <string name="js_voice_provider_tencent_translate">Tencent Cloud-Sprachübersetzung</string>
     <string name="js_voice_plugins_settings">Einstellungen der JS-Sprach-Plugins</string>
     <string name="js_voice_network_title">Netzwerkzugriff des Plugins erlauben</string>
     <string name="js_voice_network_message">%1$s kann Audio und gespeicherte Zugangsdaten an diese Adressen senden:\n\n%2$s\n\nErlauben Sie nur Adressen, denen Sie vertrauen.</string>

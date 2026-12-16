@@ -1301,7 +1301,6 @@
     <string name="js_voice_import_failed_no_hosts">El archivo no declara ningún host válido</string>
     <string name="js_voice_import_failed_read">No se pudo leer el archivo: %1$s</string>
     <string name="js_voice_import_failed_save">No se pudo guardar el complemento: %1$s</string>
-    <string name="js_voice_provider_tencent_translate">Traducción de voz de Tencent Cloud</string>
     <string name="js_voice_plugins_settings">Ajustes de los complementos de voz JS</string>
     <string name="js_voice_network_title">Aprobar el acceso a la red del complemento</string>
     <string name="js_voice_network_message">%1$s puede enviar audio y credenciales guardadas a estos hosts:\n\n%2$s\n\nAprueba solo los hosts de confianza.</string>

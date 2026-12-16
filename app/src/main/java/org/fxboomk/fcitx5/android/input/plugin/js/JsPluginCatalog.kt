@@ -13,8 +13,8 @@ internal object JsPluginCatalog {
     const val QWEN_ASR_ID = "js:qwen-asr"
     const val DOUBAO_ASR_ID = "js:doubao-asr"
     const val TENCENT_ASR_ID = "js:tencent-asr"
-    const val TENCENT_TRANSLATE_ID = "js:tencent-translate"
     const val LLM_ASSISTANT_ID = "js:llm-assistant"
+    private const val RETIRED_TENCENT_TRANSLATE_ID = "js:tencent-translate"
 
     /** 脚本正文的来源。内置读 asset，用户导入的读私有目录文件。 */
     internal sealed interface Source {
@@ -50,7 +50,7 @@ internal object JsPluginCatalog {
             label = JsPluginStore.displayName(
                 "qwen-asr", appContext.getString(R.string.js_voice_provider_qwen_asr)
             ),
-            version = "1.6.3",
+            version = "1.8.0",
             hosts = setOf(
                 "dashscope.aliyuncs.com",
                 "maas.qianwenaiapi.com",
@@ -67,7 +67,7 @@ internal object JsPluginCatalog {
             label = JsPluginStore.displayName(
                 "doubao-asr", appContext.getString(R.string.js_voice_provider_doubao_asr)
             ),
-            version = "1.2.0",
+            version = "1.3.0",
             // 火山引擎语音识别只开这两个口子：bigmodel_async（流式）与 bigmodel_nostream（单次）。
             hosts = setOf("openspeech.bytedance.com"),
             sampleRate = 16000,
@@ -81,26 +81,13 @@ internal object JsPluginCatalog {
             label = JsPluginStore.displayName(
                 "tencent-asr", appContext.getString(R.string.js_voice_provider_tencent_asr)
             ),
-            version = "1.0.7",
+            version = "1.2.0",
             hosts = setOf("asr.cloud.tencent.com"),
             sampleRate = 16000,
             source = Source.Asset("bundled/js-voice/tencent-asr.js"),
             builtIn = true,
             originName = "tencent-asr.js",
             tags = JsPluginStore.tags("tencent-asr", setOf(VOICE_TAG)),
-        ),
-        Spec(
-            id = TENCENT_TRANSLATE_ID,
-            label = JsPluginStore.displayName(
-                "tencent-translate", appContext.getString(R.string.js_voice_provider_tencent_translate)
-            ),
-            version = "1.0.0",
-            hosts = setOf("asr.cloud.tencent.com"),
-            sampleRate = 16000,
-            source = Source.Asset("bundled/js-voice/tencent-translate.js"),
-            builtIn = true,
-            originName = "tencent-translate.js",
-            tags = JsPluginStore.tags("tencent-translate", setOf(VOICE_TAG)),
         ),
     )
 
@@ -148,6 +135,7 @@ internal object JsPluginCatalog {
     // Imported scripts can replace bundled plugins. Uninstalled bundled IDs stay hidden across
     // app upgrades until the user imports that ID again.
     private fun buildSpecs(): List<Spec> {
+        val retiredTranslationMigrationComplete = JsPluginStore.migrateRetiredTencentTranslate()
         val imported = importedSpecs()
         val builtInApps = builtInAppSpecs()
         val bundledAssistant = builtInApps.firstOrNull { it.id == LLM_ASSISTANT_ID }
@@ -162,6 +150,7 @@ internal object JsPluginCatalog {
             builtInSpecs = builtInSpecs() + effectiveBuiltInApps,
             importedSpecs = imported,
             disabledBuiltInIds = JsPluginStore.disabledBuiltInIds(),
+            retiredTranslationMigrationComplete = retiredTranslationMigrationComplete,
         )
     }
 
@@ -169,9 +158,13 @@ internal object JsPluginCatalog {
         builtInSpecs: List<Spec>,
         importedSpecs: List<Spec>,
         disabledBuiltInIds: Set<String>,
+        retiredTranslationMigrationComplete: Boolean = true,
     ): List<Spec> {
         val builtInById = builtInSpecs.associateBy { it.id }
         val activeImported = importedSpecs.filter { imported ->
+            if (!retiredTranslationMigrationComplete && imported.id == RETIRED_TENCENT_TRANSLATE_ID) {
+                return@filter false
+            }
             val bundled = builtInById[imported.id]
             bundled == null || bundled.apps.isEmpty() || isNewerVersion(imported.version, bundled.version)
         }

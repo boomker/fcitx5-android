@@ -1418,7 +1418,6 @@
     <string name="js_voice_import_failed_no_hosts">スクリプトに有効なホストが宣言されていません</string>
     <string name="js_voice_import_failed_read">ファイルを読み込めませんでした: %1$s</string>
     <string name="js_voice_import_failed_save">プラグインを保存できませんでした: %1$s</string>
-    <string name="js_voice_provider_tencent_translate">Tencent Cloud 音声翻訳</string>
     <string name="js_voice_plugins_settings">JS 音声プラグイン設定</string>
     <string name="keyboard_category_voice">音声入力</string>
     <string name="voice_engine_system">システム音声入力</string>

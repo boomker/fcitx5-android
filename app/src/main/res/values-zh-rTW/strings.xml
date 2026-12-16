@@ -1269,7 +1269,6 @@
     <string name="js_plugin_export_success">JS 原始碼已匯出</string>
     <string name="js_plugin_export_failed">匯出 JS 原始碼失敗：%1$s</string>
     <string name="js_plugin_details_save_failed">儲存外掛資訊失敗</string>
-    <string name="js_voice_provider_tencent_translate">騰訊雲語音翻譯</string>
     <string name="js_voice_plugins_settings">JS 語音外掛設定</string>
     <string name="voice_engine_system">系統語音輸入</string>
     <string name="voice_engine_javascript">JavaScript 外掛</string>

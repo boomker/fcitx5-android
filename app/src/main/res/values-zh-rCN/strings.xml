@@ -1322,7 +1322,6 @@
     <string name="js_voice_import_failed_no_hosts">脚本没有声明任何合法域名</string>
     <string name="js_voice_import_failed_read">无法读取文件：%1$s</string>
     <string name="js_voice_import_failed_save">无法保存插件：%1$s</string>
-    <string name="js_voice_provider_tencent_translate">腾讯云语音翻译</string>
     <string name="js_voice_plugins_settings">JS 语音插件设置</string>
     <string name="voice_engine_system">系统语音输入</string>
     <string name="voice_engine_javascript">JavaScript 插件</string>

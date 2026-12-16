@@ -209,16 +209,15 @@ function boolOf(value, fallback) {
 }
 
 // Default trailing punctuation (CJK + ASCII + fullwidth); user can override via stripTrailingPuncChars.
-const DEFAULT_STRIP_CHARACTERS = "。．.！？!?；;，,、~～…";
+const DEFAULT_STRIP_CHARACTERS = ".,!?;:，。！？；：、…⋯~～";
 
-// Drop trailing marks listed in `chars`, keep inner punctuation. Empty `chars` strips nothing.
-function stripTrailingPunc(text, chars) {
-  const set = chars == null ? DEFAULT_STRIP_CHARACTERS : String(chars);
-  const value = String(text || "");
-  if (!set) return value;
-  let end = value.length;
-  while (end > 0 && set.indexOf(value.charAt(end - 1)) !== -1) end--;
-  return value.slice(0, end);
+function newSessionState() {
+  return {
+    ending: false,
+    lastPartial: "",
+    stripChars: new Set(),
+    finalUtterances: new Map()
+  };
 }
 
 // Full client request: type=1, flags=0 (no sequence), JSON, Gzip. Host appends be32(gzipLen)+gzip(json).
@@ -280,74 +279,219 @@ function connectVolc(endpoint, context) {
 }
 
 // Parse one server binary frame from message.binaryBase64 (fallback message.message).
-// onMessage is invoked with only the message argument, so the strip options are captured by the
-// plugin through `settings` set in start().
-let settings = { stripTrailingPunc: false, stripChars: DEFAULT_STRIP_CHARACTERS };
+// onMessage is invoked with only the message argument, so session options are captured in `state`.
+let state = newSessionState();
 
 function parseVolcFrame(message) {
-  const raw = message.binaryBase64 || message.message;
-  if (!raw) return {};
-  const total = swan.binary.byteLength(raw);
-  if (!total || total < 4) return {};
-
-  const b1 = swan.binary.readUInt8(raw, 1);
-  const b2 = swan.binary.readUInt8(raw, 2);
-  const messageType = (b1 >> 4) & 0x0f;
-  const flags = b1 & 0x0f;
-  const compression = b2 & 0x0f;
-  const isFinal = (flags & 0x02) !== 0;
-
-  // Error frame: [Header 4B][code 4B][msgSize 4B][msg UTF-8] — no payload-size field.
-  if (messageType === 0x0f) {
-    let detail = "Volc ASR error";
-    let code = 0;
-    if (total >= 12) {
-      code = swan.binary.readInt32BE(raw, 4);
-      const msgSize = swan.binary.readInt32BE(raw, 8);
-      if (msgSize > 0 && 12 + msgSize <= total) {
-        detail = swan.binary.base64Utf8(swan.binary.sliceBase64(raw, 12, msgSize)) || detail;
-      }
+  if (message.binaryBase64) {
+    const decoded = decodeServerFrame(message.binaryBase64);
+    if (!decoded) return {};
+    if (decoded.error) return { error: decoded.error };
+    return transcriptAction(decoded.payload, decoded.isLast);
+  }
+  if (message.message) {
+    try {
+      return transcriptAction(JSON.parse(message.message), false);
+    } catch (e) {
+      return {};
     }
-    return { error: (code ? code + ": " : "") + detail };
   }
-  // Full server response: type=9, flags 0b0001 (seq) / 0b0011 (final, negative seq).
-  if (messageType !== 0x09) return {};
+  return {};
+}
 
-  const seqBytes = (flags & 0x01) !== 0 ? 4 : 0;
-  const sizeOffset = 4 + seqBytes;
-  if (total < sizeOffset + 4) return isFinal ? { ended: true } : {};
-  const payloadSize = swan.binary.readInt32BE(raw, sizeOffset);
-  if (payloadSize <= 0 || sizeOffset + 4 + payloadSize > total) return isFinal ? { ended: true } : {};
+function decodeServerFrame(base64) {
+  const total = swan.binary.byteLength(base64);
+  if (total < 4) return null;
+  const first = swan.binary.readUInt8(base64, 0);
+  const headerBytes = (first & 0x0f) * 4;
+  if (headerBytes < 4 || headerBytes > total) throw new Error("Invalid V3 response header");
+  const typeAndFlags = swan.binary.readUInt8(base64, 1);
+  const type = typeAndFlags >>> 4;
+  const flags = typeAndFlags & 0x0f;
+  const isLast = (flags & 0x02) !== 0;
+  const compression = swan.binary.readUInt8(base64, 2) & 0x0f;
+  let offset = headerBytes;
+  if ((flags & 0x01) !== 0) {
+    if (total < offset + 4) return incompleteResponse(isLast);
+    offset += 4;
+  }
 
-  const payload = swan.binary.sliceBase64(raw, sizeOffset + 4, payloadSize);
-  let text;
-  try {
-    text = compression === 0x01 ? swan.binary.gunzipUtf8(payload) : swan.binary.base64Utf8(payload);
-  } catch (e) {
-    return { error: "Failed to decode Volc ASR response" };
+  if (type === 0x0f) {
+    if (total < offset + 8) throw new Error("Truncated V3 error frame");
+    const code = swan.binary.readInt32BE(base64, offset);
+    offset += 4;
+    const size = swan.binary.readInt32BE(base64, offset);
+    offset += 4;
+    const message = decodePayload(base64, offset, size, compression);
+    let detail = message;
+    try {
+      const error = JSON.parse(message);
+      detail = error.message || (error.error && error.error.message) || message;
+    } catch (e) {}
+    return { error: "Doubao ASR error " + code + ": " + detail };
   }
-  let json;
+  if (type !== 0x09 && type !== 0x0b) return null;
+  if (total < offset + 4) return incompleteResponse(isLast);
+  const size = swan.binary.readInt32BE(base64, offset);
+  offset += 4;
+  if (size <= 0) return incompleteResponse(isLast);
+  if (total < offset + size) throw new Error("Truncated V3 response payload");
+  const payload = decodePayload(base64, offset, size, compression);
+  if (!payload.trim()) return incompleteResponse(isLast);
   try {
-    json = JSON.parse(text);
+    return { isLast: isLast, payload: JSON.parse(payload) };
   } catch (e) {
-    return isFinal ? { ended: true } : {};
+    return incompleteResponse(isLast);
   }
-  const result = json && json.result;
-  let transcript =
-    result && typeof result.text === "string"
-      ? result.text
-      : typeof json.text === "string"
-        ? json.text
-        : "";
-  if (settings.stripTrailingPunc) transcript = stripTrailingPunc(transcript, settings.stripChars);
-  if (!transcript) return isFinal ? { ended: true } : {};
-  return isFinal ? { final: transcript, ended: true } : { partial: transcript };
+}
+
+function incompleteResponse(isLast) {
+  return isLast ? { error: "Doubao ASR returned an incomplete final response" } : null;
+}
+
+function decodePayload(base64, offset, size, compression) {
+  if (size < 0) throw new Error("Invalid V3 payload size");
+  const payload = swan.binary.sliceBase64(base64, offset, size);
+  if (compression === 0x01) return swan.binary.gunzipUtf8(payload);
+  if (compression === 0x00) return swan.binary.base64Utf8(payload);
+  throw new Error("Unsupported V3 response compression: " + compression);
+}
+
+function transcriptAction(payload, isLast) {
+  const error = extractError(payload);
+  if (error) return { error: error };
+  const utterances = extractUtterances(payload);
+  let transcript = "";
+  if (utterances.length > 0) {
+    let partial = "";
+    utterances.forEach(utterance => {
+      if (utterance.definite) {
+        const key = utterance.start !== "" || utterance.end !== ""
+          ? utterance.start + ":" + utterance.end
+          : utterance.resultIndex + ":" + utterance.utteranceIndex + ":" + utterance.text;
+        state.finalUtterances.set(key, utterance.text);
+      } else {
+        partial = utterance.text;
+      }
+    });
+    transcript = joinTexts(Array.from(state.finalUtterances.values()).concat(partial));
+  } else {
+    transcript = extractText(payload).trim();
+  }
+  if (transcript) state.lastPartial = transcript;
+  if (isLast && state.ending) {
+    const finalText = stripTrailingCharacters(transcript || state.lastPartial, state.stripChars);
+    return finalText ? { final: finalText, ended: true } : { ended: true };
+  }
+  return transcript ? { partial: transcript } : {};
+}
+
+function stripTrailingCharacters(text, characters) {
+  if (!characters.size) return text;
+  let end = text.length;
+  while (end > 0) {
+    const start = end - (end >= 2 && text.codePointAt(end - 2) > 0xffff ? 2 : 1);
+    if (!characters.has(text.slice(start, end))) break;
+    end = start;
+  }
+  return text.slice(0, end);
+}
+
+function extractError(value) {
+  if (!value || typeof value !== "object") return "";
+  const code = Number(value.code || 0);
+  if (code !== 0 && code !== 1000 && code !== 1002) return value.message || "Doubao ASR failed";
+  if (value.error && value.error.message) return value.error.message;
+  if (value.payload_msg) return extractError(value.payload_msg);
+  return "";
+}
+
+function extractUtterances(value) {
+  if (!value || typeof value !== "object") return [];
+  if (value.payload_msg) return extractUtterances(value.payload_msg);
+  const out = [];
+  appendUtterances(value.utterances, out);
+  if (value.result && !Array.isArray(value.result)) appendUtterances(value.result.utterances, out);
+  appendResults(value.result, out);
+  appendResults(value.results, out);
+  return out;
+}
+
+function appendResults(results, out) {
+  if (!Array.isArray(results)) return;
+  results.forEach((result, index) => {
+    if (result && typeof result === "object") appendUtterances(result.utterances, out, index);
+  });
+}
+
+function appendUtterances(items, out, resultIndex = -1) {
+  if (!Array.isArray(items)) return;
+  items.forEach((item, utteranceIndex) => {
+    if (!item || typeof item !== "object") return;
+    const text = String(item.text || item.utterance || "").trim();
+    if (!text) return;
+    out.push({
+      text: text,
+      definite: !!item.definite,
+      start: firstPresent(item.start_time, item.startTime, item.start),
+      end: firstPresent(item.end_time, item.endTime, item.end),
+      resultIndex: resultIndex,
+      utteranceIndex: utteranceIndex
+    });
+  });
+}
+
+function firstPresent(...values) {
+  for (const value of values) {
+    if (value !== undefined && value !== null && value !== "") return String(value);
+  }
+  return "";
+}
+
+function extractText(value) {
+  if (!value || typeof value !== "object") return "";
+  if (typeof value.text === "string" && value.text.trim()) return value.text.trim();
+  if (value.result && typeof value.result.text === "string") return value.result.text.trim();
+  if (Array.isArray(value.result)) {
+    return joinTexts(value.result.map(item => item && (item.text || item.utterance || "")));
+  }
+  if (Array.isArray(value.results)) {
+    return joinTexts(value.results.map(item => item && (item.text || item.utterance || "")));
+  }
+  if (value.payload_msg) return extractText(value.payload_msg);
+  return "";
+}
+
+function joinTexts(parts) {
+  let output = "";
+  parts.filter(Boolean).forEach(part => {
+    const text = String(part).trim();
+    if (!text) return;
+    if (output && needsSpace(output[output.length - 1], text[0])) output += " ";
+    output += text;
+  });
+  return output;
+}
+
+function needsSpace(previous, next) {
+  const noSpaceBefore = "，。！？、；：,.!?;:)]}）】》";
+  const noSpaceAfter = "([{（【《";
+  if (/\s/.test(previous) || /\s/.test(next) || noSpaceBefore.includes(next) || noSpaceAfter.includes(previous)) return false;
+  return !isCjk(previous) && !isCjk(next);
+}
+
+function isCjk(char) {
+  const code = char.charCodeAt(0);
+  return (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0xac00 && code <= 0xd7af);
 }
 
 swan.plugin.register({
   id: "doubao-asr",
   name: stringsFor(swan.locale).name,
-  version: "1.2.0",
+  version: "1.3.0",
   hosts: ["openspeech.bytedance.com"],
   features: [{ type: "voice.asr", id: "doubao-asr", label: "Doubao ASR", sampleRate: 16000 }],
   configure(ui, locale) {
@@ -409,7 +553,7 @@ swan.plugin.register({
     ui.switch("enableDdc", t.enableDdc, false, { visibleWhen: { key: "mode", value: "streaming" } });
     ui.switch("enableNonstream", t.enableNonstream, false, { visibleWhen: { key: "mode", value: "streaming" } });
     ui.switch("showUtterances", t.showUtterances, true, { visibleWhen: { key: "mode", value: "streaming" } });
-    ui.switch("stripTrailingPunc", t.stripTrailingPunc, false, {
+    ui.switch("stripTrailingPunc", t.stripTrailingPunc, true, {
       description: t.stripTrailingPuncDescription
     });
     ui.text("stripTrailingPuncChars", t.stripTrailingPuncChars, DEFAULT_STRIP_CHARACTERS, {
@@ -418,12 +562,14 @@ swan.plugin.register({
     });
   },
   async start(context) {
+    state = newSessionState();
     const t = stringsFor(swan.locale);
     const isFlash = context.mode === "flash";
-    settings.stripTrailingPunc = boolOf(context.stripTrailingPunc, false);
-    settings.stripChars = context.stripTrailingPuncChars != null
-      ? String(context.stripTrailingPuncChars)
-      : DEFAULT_STRIP_CHARACTERS;
+    if (boolOf(context.stripTrailingPunc, true)) {
+      state.stripChars = new Set(context.stripTrailingPuncChars != null
+        ? String(context.stripTrailingPuncChars)
+        : DEFAULT_STRIP_CHARACTERS);
+    }
     if (context.authMode === "legacy" && !context.appId) {
       throw new Error(t.errorMissingAppId);
     }
@@ -444,6 +590,7 @@ swan.plugin.register({
     await sendAudioPacket(context.socket, context.pcm, false);
   },
   async stop(context) {
+    state.ending = true;
     // Last packet flag 0x22 closes the audio stream; the server then returns the final result.
     await sendAudioPacket(context.socket, "", true);
   },

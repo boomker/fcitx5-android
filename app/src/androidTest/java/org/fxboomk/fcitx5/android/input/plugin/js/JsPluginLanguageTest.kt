@@ -103,11 +103,11 @@ class JsPluginLanguageTest {
             JsPluginCatalog.QWEN_ASR_ID to R.string.js_voice_provider_qwen_asr,
             JsPluginCatalog.DOUBAO_ASR_ID to R.string.js_voice_provider_doubao_asr,
             JsPluginCatalog.TENCENT_ASR_ID to R.string.js_voice_provider_tencent_asr,
-            JsPluginCatalog.TENCENT_TRANSLATE_ID to R.string.js_voice_provider_tencent_translate,
             JsPluginCatalog.LLM_ASSISTANT_ID to R.string.ai_assistant,
         )
         val bundled = JsPluginCatalog.all().filter { it.builtIn && it.id in labels }
         assertTrue("No bundled plugins available for the language regression test", bundled.isNotEmpty())
+        assertTrue("js:tencent-translate" !in JsPluginCatalog.builtInIds())
         bundled.forEach { spec ->
             assertEquals(appContext.getString(labels.getValue(spec.id)), spec.label)
             if (spec.hasVoice) {

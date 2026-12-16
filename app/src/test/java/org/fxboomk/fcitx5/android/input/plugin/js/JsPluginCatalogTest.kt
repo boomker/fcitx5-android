@@ -48,6 +48,49 @@ class JsPluginCatalogTest {
     }
 
     @Test
+    fun retiredBundledPluginMigrationTargetsOnlyItsFormerImportedId() {
+        assertEquals(
+            setOf("tencent-translate"),
+            JsPluginStore.retiredImportedIds(
+                importedIds = setOf("tencent-translate", "custom-plugin"),
+                migrationCompleted = false,
+            ),
+        )
+        assertEquals(
+            emptySet<String>(),
+            JsPluginStore.retiredImportedIds(
+                importedIds = setOf("tencent-translate", "custom-plugin"),
+                migrationCompleted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun failedRetiredPluginMigrationHidesOnlyThatImportAndSuccessfulMigrationAllowsReimport() {
+        val retiredTranslation = spec("js:tencent-translate", builtIn = false)
+        val unrelatedImport = spec("js:custom-plugin", builtIn = false)
+
+        assertEquals(
+            listOf(unrelatedImport),
+            JsPluginCatalog.activeSpecs(
+                builtInSpecs = emptyList(),
+                importedSpecs = listOf(retiredTranslation, unrelatedImport),
+                disabledBuiltInIds = emptySet(),
+                retiredTranslationMigrationComplete = false,
+            ),
+        )
+        assertEquals(
+            listOf(retiredTranslation, unrelatedImport),
+            JsPluginCatalog.activeSpecs(
+                builtInSpecs = emptyList(),
+                importedSpecs = listOf(retiredTranslation, unrelatedImport),
+                disabledBuiltInIds = emptySet(),
+                retiredTranslationMigrationComplete = true,
+            ),
+        )
+    }
+
+    @Test
     fun legacyAssistantMigrationRestoresItsDefaultTagOnceAndKeepsOtherUninstalls() {
         val migrated = JsPluginStore.legacyAssistantMigrationState(
             currentTags = emptySet(),
