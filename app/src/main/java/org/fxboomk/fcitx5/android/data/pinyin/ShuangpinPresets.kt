@@ -19,11 +19,10 @@ object ShuangpinPresets {
     /**
      * 一套内置预设。
      *
-     * @param id 该方案建议的输入法 id（`shuangpin-<id>`），需满足
-     *   [ShuangpinLayoutKeys.isValidCustomSuffix]。套用预设时不会自动改 id：
-     *   改 id 牵涉已启用输入法条目的迁移，由「输入法列表」里的改名入口负责。
+     * @param id 该方案的输入法 id（`shuangpin-<id>`），需满足
+     *   [ShuangpinLayoutKeys.isValidCustomSuffix]。套用预设时使用此 id，并迁移关联配置。
      * @param name 方案名称，不能与 [CustomShuangpinSchemeCodec.BUILTIN_NAMES] 重名。
-     * @param scheme 完整映射；`id` 字段在这里留空，由调用方决定是否改名。
+     * @param scheme 完整映射，包含方案名称与输入法 id。
      */
     data class Preset(
         val id: String,
@@ -67,6 +66,7 @@ object ShuangpinPresets {
         name = "首道双拼",
         scheme = CustomShuangpinScheme(
             name = "首道双拼",
+            id = "shoudao",
             zeroInitial = "o",
             initials = mapOf(
                 "zh" to "v",

@@ -86,6 +86,9 @@ interface FcitxAPI {
 
     suspend fun setEnabledIme(array: Array<String>)
 
+    /** Rename an enabled entry while retaining its group order, layouts and default. */
+    suspend fun renameIme(previousName: String, name: String)
+
     suspend fun toggleIme()
     suspend fun activateIme(ime: String)
     suspend fun enumerateIme(forward: Boolean = true)

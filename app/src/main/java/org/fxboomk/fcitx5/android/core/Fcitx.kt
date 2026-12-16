@@ -197,6 +197,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun setEnabledIme(array: Array<String>) =
         withFcitxContext { setEnabledInputMethods(array) }
 
+    override suspend fun renameIme(previousName: String, name: String) =
+        withFcitxContext { renameEnabledInputMethod(previousName, name) }
+
     override suspend fun toggleIme() = withFcitxContext { toggleInputMethod() }
     override suspend fun activateIme(ime: String) = withFcitxContext { setInputMethod(ime) }
     override suspend fun enumerateIme(forward: Boolean) =
@@ -473,6 +476,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun setEnabledInputMethods(array: Array<String>)
+
+        @JvmStatic
+        external fun renameEnabledInputMethod(previousName: String, name: String)
 
         @JvmStatic
         external fun getFcitxGlobalConfig(): RawConfig?

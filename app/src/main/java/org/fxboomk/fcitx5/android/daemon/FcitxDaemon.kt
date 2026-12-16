@@ -64,6 +64,9 @@ object FcitxDaemon {
 
             override suspend fun refreshImEntry() = realFcitx.refreshImEntry()
 
+            override suspend fun renameIme(previousName: String, name: String) =
+                realFcitx.renameIme(previousName, name)
+
             override suspend fun setCandidateCursor(idx: Int) = realFcitx.setCandidateCursor(idx)
 
             override suspend fun getWubiCodes(text: String) = realFcitx.getWubiCodes(text)

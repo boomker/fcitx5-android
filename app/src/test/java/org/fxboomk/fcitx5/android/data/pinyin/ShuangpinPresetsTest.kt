@@ -13,6 +13,13 @@ class ShuangpinPresetsTest {
     private val shoudao = ShuangpinPresets.shoudao()
 
     @Test
+    fun shoudaoUsesItsOwnInputMethodId() {
+        assertEquals("shoudao", shoudao.id)
+        assertEquals("shoudao", shoudao.scheme.id)
+        assertEquals("shuangpin-shoudao", ShuangpinLayoutKeys.uniqueNameForSuffix(shoudao.scheme.id))
+    }
+
+    @Test
     fun everyPresetIsSaveable() {
         ShuangpinPresets.presets.forEach { preset ->
             assertTrue(

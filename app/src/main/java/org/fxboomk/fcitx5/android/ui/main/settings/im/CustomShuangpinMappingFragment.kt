@@ -16,12 +16,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import androidx.preference.EditTextPreference
 import androidx.preference.EditTextPreferenceDialogFragmentCompat
 import androidx.preference.ListPreference
 import androidx.preference.ListPreferenceDialogFragmentCompat
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -342,8 +344,13 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
         if (presets.isEmpty()) return
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.custom_shuangpin_presets)
-            .setItems(presets.map { it.name }.toTypedArray()) { _, which ->
-                confirmPreset(presets[which])
+            .setSingleChoiceItems(
+                presets.map { it.name }.toTypedArray(),
+                presets.indexOfFirst { it.id == scheme.id }
+            ) { dialog, which ->
+                val preset = presets.getOrNull(which) ?: return@setSingleChoiceItems
+                dialog.dismiss()
+                confirmPreset(preset)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -365,18 +372,41 @@ class CustomShuangpinMappingFragment : PaddingPreferenceFragment() {
     }
 
     /**
-     * 套用内置预设：整体替换当前自定义方案的映射与名称。
-     *
-     * 方案 id（也就是输入法 uniqueName `shuangpin-<id>`）保持不变：改 id 需要同步迁移
-     * 已启用的输入法条目，改名入口在「输入法列表」里，那里已经处理好了条目与子类型
-     * 的迁移；预设只想换一套键位，不应该顺手把用户已启用的输入法条目改掉。
+     * 套用内置预设：替换映射、名称与输入法 id，并迁移关联配置和已启用的输入法条目。
      */
     private fun applyPreset(preset: ShuangpinPresets.Preset) {
-        val context = requireContext()
-        if (!persist(preset.scheme.copy(id = scheme.id))) return
-        rebuildPreferences()
-        viewModel.setToolbarTitle(CustomShuangpinSchemeStore.displayName(context))
-        context.toast(R.string.custom_shuangpin_preset_applied)
+        val previousUniqueName = CustomShuangpinSchemeStore.currentUniqueName()
+        val currentUniqueName = CustomShuangpinSchemeStore.uniqueNameFor(preset.id)
+        viewModel.viewModelScope.launch {
+            try {
+                viewModel.fcitx.applyShuangpinPresetWhenReady(
+                    savePreset = { CustomShuangpinSchemeStore.applyPreset(preset) }
+                ) {
+                    val previousCurrent = currentIme().uniqueName
+                    reloadConfig()
+                    if (previousUniqueName != currentUniqueName) {
+                        renameIme(previousUniqueName, currentUniqueName)
+                        if (previousCurrent == previousUniqueName) activateIme(currentUniqueName)
+                    }
+                    refreshImEntry()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        SubtypeManager.syncWith(enabledIme())
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (isAdded) requireContext().toast(error)
+                return@launch
+            }
+
+            dirty = false
+            if (!isAdded) return@launch
+            scheme = CustomShuangpinSchemeStore.load()
+            rebuildPreferences()
+            viewModel.setToolbarTitle(CustomShuangpinSchemeStore.displayName(requireContext()))
+            requireContext().toast(R.string.custom_shuangpin_preset_applied)
+        }
     }
 
     private fun rebuildPreferences() {

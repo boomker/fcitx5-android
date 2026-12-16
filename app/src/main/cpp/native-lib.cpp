@@ -290,6 +290,24 @@ public:
         imMgr.save();
     }
 
+    void renameEnabledInputMethod(const std::string &previousName, const std::string &name) {
+        auto &imMgr = p_instance->inputMethodManager();
+        if (previousName == name || !imMgr.entry(name)) return;
+        auto group = imMgr.currentGroup();
+        bool renamed = false;
+        for (auto &item : group.inputMethodList()) {
+            if (item.name() != previousName) continue;
+            const auto layout = item.layout();
+            item = fcitx::InputMethodGroupItem(name);
+            item.setLayout(layout);
+            renamed = true;
+        }
+        if (!renamed) return;
+        if (group.defaultInputMethod() == previousName) group.setDefaultInputMethod(name);
+        imMgr.setGroup(std::move(group));
+        imMgr.save();
+    }
+
     static fcitx::RawConfig mergeConfigDesc(const fcitx::Configuration &conf) {
         fcitx::RawConfig topLevel;
         auto cfg = topLevel.get("cfg", true);
@@ -1290,6 +1308,14 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_setEnabledInputMethods(JNIEnv *env, j
         entries.emplace_back(CString(env, string));
     }
     Fcitx::Instance().setEnabledInputMethods(entries);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_renameEnabledInputMethod(
+        JNIEnv *env, jclass clazz, jstring previousName, jstring name) {
+    RETURN_IF_NOT_RUNNING
+    Fcitx::Instance().renameEnabledInputMethod(CString(env, previousName), CString(env, name));
 }
 
 extern "C"

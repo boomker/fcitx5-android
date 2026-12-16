@@ -187,7 +187,18 @@ Configurable=True
 
         save(previous.copy(name = name, id = id)).getOrThrow()
 
-        val oldUniqueName = uniqueNameFor(previous.id)
+        migrateId(previous.id, id)
+    }
+
+    /** 保存预设的完整方案，并迁移旧 id 下的输入法配置与键盘布局。 */
+    fun applyPreset(preset: ShuangpinPresets.Preset): Result<Unit> = runCatching {
+        val previous = load()
+        save(preset.scheme.copy(id = preset.id)).getOrThrow()
+        migrateId(previous.id, preset.id)
+    }
+
+    private fun migrateId(previousId: String, id: String) {
+        val oldUniqueName = uniqueNameFor(previousId)
         val newUniqueName = uniqueNameFor(id)
         if (oldUniqueName != newUniqueName) {
             renameImConfig(oldUniqueName, newUniqueName)
