@@ -45,6 +45,25 @@ class JsPluginFieldsTest {
     }
 
     @Test
+    fun currentValuesFallBackForInvalidFixedSelectionsAndPreserveCustomValues() {
+        val fields = JsPluginFields.parse("""[
+            {"kind":"select","key":"resourceId","default":"second",
+             "options":[{"value":"first"},{"value":"second"}]},
+            {"kind":"select","key":"fixedModel","default":"first",
+             "options":[{"value":"first"},{"value":"second"}]},
+            {"kind":"select","key":"customModel","default":"first","allowCustom":true,
+             "options":[{"value":"first"},{"value":"second"}]}
+        ]""")
+
+        val values = JsPluginFields.currentValues(
+            fields,
+            mapOf("resourceId" to "custom-resource", "fixedModel" to "second", "customModel" to "custom-model"),
+        )
+
+        assertEquals(listOf("first", "second", "custom-model"), fields.map { values[it.key] })
+    }
+
+    @Test
     fun secretsAndFieldsWithoutResetActionsDoNotOfferDefaults() {
         val fields = JsPluginFields.parse("""[
             {"kind":"secret","key":"key","default":""},

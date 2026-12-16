@@ -56,11 +56,11 @@ class JsBundledVoicePluginContractTest {
         )
 
         val expectedPlugins = listOf(
-            ExpectedPlugin("doubao-asr.js", "doubao-asr", "1.3.0", setOf("openspeech.bytedance.com")),
+            ExpectedPlugin("doubao-asr.js", "doubao-asr", "1.3.1", setOf("openspeech.bytedance.com")),
             ExpectedPlugin(
                 "qwen-asr.js",
                 "qwen-asr",
-                "1.8.0",
+                "1.8.1",
                 setOf("dashscope.aliyuncs.com", "maas.qianwenaiapi.com", "cn-beijing.maas.qianwenaiapi.com"),
             ),
             ExpectedPlugin("tencent-asr.js", "tencent-asr", "1.2.0", setOf("asr.cloud.tencent.com")),
@@ -88,6 +88,18 @@ class JsBundledVoicePluginContractTest {
                 val numberConversion = fields.single { it.key == "convertNum" }
                 assertEquals(listOf("1", "0", "3"), numberConversion.options.map(JsPluginFieldOption::value))
                 assertEquals("1", numberConversion.defaultValue)
+            }
+            if (expected.id == "doubao-asr") {
+                val resourceId = fields.single { it.key == "resourceId" }
+                assertFalse(resourceId.allowCustom)
+                assertEquals(
+                    listOf("大模型 1.0 · 按小时", "大模型 1.0 · 并发版", "大模型 2.0 · 按小时", "大模型 2.0 · 并发版"),
+                    resourceId.options.map(JsPluginFieldOption::label),
+                )
+                assertFalse(fields.single { it.key == "streamModel" }.allowCustom)
+            }
+            if (expected.id == "qwen-asr") {
+                assertFalse(fields.single { it.key == "streamModel" }.allowCustom)
             }
         }
     }

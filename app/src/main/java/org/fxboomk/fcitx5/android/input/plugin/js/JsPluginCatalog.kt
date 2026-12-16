@@ -50,7 +50,7 @@ internal object JsPluginCatalog {
             label = JsPluginStore.displayName(
                 "qwen-asr", appContext.getString(R.string.js_voice_provider_qwen_asr)
             ),
-            version = "1.8.0",
+            version = "1.8.1",
             hosts = setOf(
                 "dashscope.aliyuncs.com",
                 "maas.qianwenaiapi.com",
@@ -67,7 +67,7 @@ internal object JsPluginCatalog {
             label = JsPluginStore.displayName(
                 "doubao-asr", appContext.getString(R.string.js_voice_provider_doubao_asr)
             ),
-            version = "1.3.0",
+            version = "1.3.1",
             // 火山引擎语音识别只开这两个口子：bigmodel_async（流式）与 bigmodel_nostream（单次）。
             hosts = setOf("openspeech.bytedance.com"),
             sampleRate = 16000,

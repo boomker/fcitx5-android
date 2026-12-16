@@ -47,7 +47,7 @@ const STRINGS = {
     streamEndpoint: "Streaming endpoint",
     streamEndpointDescription: "Keep the default to use the selected platform's endpoint.",
     streamModel: "Streaming model",
-    streamModelDescription: "Choose a preset or enter a model ID.",
+    streamModelDescription: "Select a preset model.",
     heartbeat: "Keep connection during silence",
     flashEndpoint: "Flash endpoint",
     flashEndpointDescription: "Keep the default to use the selected platform's endpoint.",
@@ -73,7 +73,7 @@ const STRINGS = {
     streamEndpoint: "流式识别地址",
     streamEndpointDescription: "保持默认值即可使用所选平台的地址。",
     streamModel: "流式识别模型",
-    streamModelDescription: "可选预设模型，也可输入模型 ID。",
+    streamModelDescription: "选择预设模型。",
     heartbeat: "静音时保持连接",
     flashEndpoint: "Flash 识别地址",
     flashEndpointDescription: "保持默认值即可使用所选平台的地址。",
@@ -99,7 +99,7 @@ const STRINGS = {
     streamEndpoint: "串流辨識端點",
     streamEndpointDescription: "保持預設值即可使用所選平台的端點。",
     streamModel: "串流辨識模型",
-    streamModelDescription: "可選預設模型，也可輸入模型 ID。",
+    streamModelDescription: "選擇預設模型。",
     heartbeat: "靜音時保持連線",
     flashEndpoint: "Flash 辨識端點",
     flashEndpointDescription: "保持預設值即可使用所選平台的端點。",
@@ -182,7 +182,7 @@ function parseTranscript(body) {
 swan.plugin.register({
   id: "qwen-asr",
   name: stringsFor(swan.locale).name,
-  version: "1.8.0",
+  version: "1.8.1",
   hosts: ["dashscope.aliyuncs.com", "maas.qianwenaiapi.com", "cn-beijing.maas.qianwenaiapi.com"],
   features: [{type: "voice.asr", id: "qwen-asr", label: "Qwen ASR", sampleRate: 16000}],
   configure(ui, locale) {
@@ -213,7 +213,6 @@ swan.plugin.register({
     });
     ui.select("streamModel", t.streamModel, STREAM_MODELS, DEFAULTS.bailian.streamModel, {
       visibleWhen: {key: "mode", value: "streaming"},
-      allowCustom: true,
       description: t.streamModelDescription
     });
     ui.switch("heartbeat", t.heartbeat, true, {

@@ -28,10 +28,10 @@ const STREAM_MODELS = ["bigmodel", "doubao-seed-asr-2.0"];
 const FLASH_MODELS = ["bigmodel", "doubao-seed-asr-2.0"];
 
 const RESOURCE_IDS = {
-  "volc.bigasr.sauc.duration": "1.0 小时版",
-  "volc.bigasr.sauc.concurrent": "1.0 并发版",
-  "volc.seedasr.sauc.duration": "2.0 小时版",
-  "volc.seedasr.sauc.concurrent": "2.0 并发版"
+  "volc.bigasr.sauc.duration": "大模型 1.0 · 按小时",
+  "volc.bigasr.sauc.concurrent": "大模型 1.0 · 并发版",
+  "volc.seedasr.sauc.duration": "大模型 2.0 · 按小时",
+  "volc.seedasr.sauc.concurrent": "大模型 2.0 · 并发版"
 };
 
 const STRINGS = {
@@ -55,7 +55,7 @@ const STRINGS = {
     streamEndpoint: "Streaming endpoint",
     streamEndpointDescription: "Keep the default for Volcengine bigmodel_async.",
     streamModel: "Streaming model",
-    streamModelDescription: "Choose a preset or enter a model name.",
+    streamModelDescription: "Select a preset model.",
     enableItn: "Normalize spoken numbers and dates",
     enablePunc: "Enable punctuation",
     enableDdc: "Semantic smoothing",
@@ -95,7 +95,7 @@ const STRINGS = {
     streamEndpoint: "流式识别地址",
     streamEndpointDescription: "保持默认值即可使用火山引擎 bigmodel_async。",
     streamModel: "流式识别模型",
-    streamModelDescription: "可选预设模型，也可输入模型名称。",
+    streamModelDescription: "选择预设模型。",
     enableItn: "规范化口语数字和日期",
     enablePunc: "启用标点",
     enableDdc: "语义顺滑",
@@ -135,7 +135,7 @@ const STRINGS = {
     streamEndpoint: "串流辨識端點",
     streamEndpointDescription: "保持預設值即可使用火山引擎 bigmodel_async。",
     streamModel: "串流辨識模型",
-    streamModelDescription: "可選預設模型，也可輸入模型名稱。",
+    streamModelDescription: "選擇預設模型。",
     enableItn: "正規化口語數字和日期",
     enablePunc: "啟用標點",
     enableDdc: "語義順滑",
@@ -491,7 +491,7 @@ function isCjk(char) {
 swan.plugin.register({
   id: "doubao-asr",
   name: stringsFor(swan.locale).name,
-  version: "1.3.0",
+  version: "1.3.1",
   hosts: ["openspeech.bytedance.com"],
   features: [{ type: "voice.asr", id: "doubao-asr", label: "Doubao ASR", sampleRate: 16000 }],
   configure(ui, locale) {
@@ -514,7 +514,6 @@ swan.plugin.register({
     ui.select("resourceId", t.resourceId, Object.keys(RESOURCE_IDS).map(function (v) {
       return { label: RESOURCE_IDS[v], value: v };
     }), DEFAULTS.resourceIds.apiKey, {
-      allowCustom: true,
       defaultWhen: { key: "authMode", values: DEFAULTS.resourceIds },
       description: t.resourceIdDescription
     });
@@ -529,7 +528,6 @@ swan.plugin.register({
     });
     ui.select("streamModel", t.streamModel, STREAM_MODELS, "bigmodel", {
       visibleWhen: { key: "mode", value: "streaming" },
-      allowCustom: true,
       description: t.streamModelDescription
     });
     ui.select("resultType", t.resultType, [

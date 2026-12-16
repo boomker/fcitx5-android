@@ -137,10 +137,17 @@ internal object JsPluginFields {
         val values = LinkedHashMap<String, String>(fields.size)
         fields.forEach { field ->
             if (field.isSecret) return@forEach
-            values[field.key] = stored[field.key] ?: field.defaultValue
+            val value = stored[field.key] ?: field.defaultValue
+            values[field.key] = if (
+                field.kind == JsPluginField.KIND_SELECT && !field.allowCustom &&
+                field.options.none { it.value == value }
+            ) {
+                field.options.firstOrNull()?.value.orEmpty()
+            } else value
         }
         // Resolve after collecting every control value, regardless of declaration order.
-        // An explicitly saved resource still wins when opening settings or starting a session.
+        // Valid saved values win; unset fields can still resolve dependent defaults after every
+        // control value has been collected, regardless of declaration order.
         fields.filterNot { it.isSecret || stored.containsKey(it.key) }.forEach { field ->
             dependentDefault(field, values)?.let { values[field.key] = it }
         }
