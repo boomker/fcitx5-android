@@ -157,6 +157,41 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
+    fun compactGroupedSelectionPromotesTheRepeatedlyChosenCandidate() = withIsolatedLearning { scene ->
+        val groups = listOf("h", "xc", "bn") // The h, xc, and b keys.
+        suspend fun typeCompactGroups(): List<CandidateWord> = scene.api {
+            reset()
+            setCompact(true)
+            for (groupId in groups) {
+                val group = Shuangpin18Keys.groups.indexOf(groupId)
+                assertTrue("Missing 18-key group $groupId", group >= 0)
+                val key = KeySym(0x0200E000 + group)
+                sendKey(key, KeyStates.Virtual)
+                sendKey(key, KeyStates.Virtual, up = true)
+            }
+            delay(100)
+            allCandidates()
+        }
+
+        val initial = typeCompactGroups()
+        val learnedWordIndex = initial.indexOfFirst { it.text == "好吧" }
+        val abbreviationIndex = initial.indexOfFirst { it.text == "红细胞" }
+        assertTrue("The grouped input lost 好吧: $initial", learnedWordIndex >= 0)
+        if (abbreviationIndex >= 0) {
+            assertTrue("Score ordering left 好吧 behind 红细胞: $initial",
+                learnedWordIndex < abbreviationIndex)
+        }
+
+        var learned = initial
+        repeat(5) {
+            scene.choose("好吧")
+            learned = typeCompactGroups()
+        }
+        assertEquals("Repeated compact selections did not promote 好吧: $learned",
+            "好吧", learned.first().text)
+    }
+
+    @Test
     fun correctionUsesSecondSlotOnlyWhenFourCandidatesFitTheRealRow() = withIsolatedLearning { scene ->
         val cases = (1..4).map { slots ->
             Triple(slots, 300, HorizontalCandidateMode.AutoFillWidth)
