@@ -53,8 +53,9 @@ sealed class StatusAreaEntry(
         label: String,
         icon: Int,
         active: Boolean,
-        glyph: String? = null
-    ) : StatusAreaEntry(label, icon, null, active, glyph = glyph)
+        glyph: String? = null,
+        iconText: String? = null
+    ) : StatusAreaEntry(label, icon, iconText, active, glyph = glyph)
 
     companion object {
         private fun drawableFromIconName(icon: String) = when (icon) {
@@ -98,7 +99,8 @@ sealed class StatusAreaEntry(
                 selector?.first ?: localizedLabel(context, it),
                 drawableFromIconName(it.icon),
                 active,
-                glyph = selector?.second?.let { value -> firstCharacter(value) }
+                glyph = selector?.second?.let { value -> firstCharacter(value) },
+                iconText = if (it.name == "pinyin-english") "\uE071" else null
             )
         }
 

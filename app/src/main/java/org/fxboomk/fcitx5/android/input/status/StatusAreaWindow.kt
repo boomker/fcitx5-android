@@ -4,6 +4,7 @@
  */
 package org.fxboomk.fcitx5.android.input.status
 
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.view.MotionEvent
@@ -18,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.Action
+import org.fxboomk.fcitx5.android.core.InputMethodEntry
 import org.fxboomk.fcitx5.android.core.SubtypeManager
 import org.fxboomk.fcitx5.android.daemon.FcitxConnection
 import org.fxboomk.fcitx5.android.daemon.launchOnReady
@@ -36,6 +38,7 @@ import org.fxboomk.fcitx5.android.input.dependency.fcitx
 import org.fxboomk.fcitx5.android.input.dependency.inputMethodService
 import org.fxboomk.fcitx5.android.input.dependency.theme
 import org.fxboomk.fcitx5.android.input.editorinfo.EditorInfoWindow
+import org.fxboomk.fcitx5.android.input.font.TextIconDrawable
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fxboomk.fcitx5.android.input.status.StatusAreaEntry.ActionEntry
 import org.fxboomk.fcitx5.android.input.wm.InputWindow
@@ -419,7 +422,23 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
         }
     }
 
+    override fun onImeUpdate(ime: InputMethodEntry) {
+        inputMethodTabButton.apply {
+            when {
+                ime.addon == "rime" -> setIconDrawable(
+                    TextIconDrawable("㞢", Typeface.DEFAULT_BOLD, resources.displayMetrics.density)
+                )
+                ime.uniqueName == "shuangpin" || ime.uniqueName.startsWith("shuangpin-") ||
+                    ime.icon == "fcitx-shuangpin" -> setIconText("\uE065")
+                ime.addon == "pinyin" -> setIconText("\uE064")
+                ime.uniqueName == "wbx" || ime.icon == "fcitx-wubi" -> setIconText("\uE066")
+                else -> setIcon(R.drawable.ic_baseline_language_24)
+            }
+        }
+    }
+
     override fun onStatusAreaUpdate(actions: Array<Action>) {
+        onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
         // Reload the button config before rendering.
         currentButtonsConfig = loadButtonsConfig()
         renderEntries(actions)
