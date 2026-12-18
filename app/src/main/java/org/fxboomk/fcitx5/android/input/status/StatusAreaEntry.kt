@@ -4,6 +4,7 @@
  */
 package org.fxboomk.fcitx5.android.input.status
 
+import android.content.Context
 import androidx.annotation.DrawableRes
 import android.graphics.drawable.Drawable
 import android.icu.text.BreakIterator
@@ -68,6 +69,12 @@ sealed class StatusAreaEntry(
             "fcitx-fullwidth-inactive" -> R.drawable.ic_fcitx_status_fullwidth_inactive
             "fcitx-remind-active" -> R.drawable.ic_fcitx_status_prediction_active
             "fcitx-remind-inactive" -> R.drawable.ic_fcitx_status_prediction_inactive
+            "fcitx-pinyin-english-active", "fcitx-pinyin-english-inactive" ->
+                R.drawable.ic_baseline_language_24
+            "fcitx-pinyin-symbols-active", "fcitx-pinyin-symbols-inactive" ->
+                R.drawable.ic_baseline_emoji_symbols_24
+            "fcitx-pinyin-extb-active", "fcitx-pinyin-extb-inactive" ->
+                R.drawable.ic_baseline_text_format_24
             // fcitx5-unikey
             "document-edit" -> R.drawable.ic_baseline_edit_24
             "character-set" -> R.drawable.ic_baseline_text_format_24
@@ -83,16 +90,23 @@ sealed class StatusAreaEntry(
             }
         }
 
-        fun fromAction(it: Action): Fcitx {
+        fun fromAction(context: Context, it: Action): Fcitx {
             val active = it.icon.endsWith("-active") || it.isChecked
             val selector = selectorParts(it)
             return Fcitx(
                 it,
-                selector?.first ?: it.shortText,
+                selector?.first ?: localizedLabel(context, it),
                 drawableFromIconName(it.icon),
                 active,
                 glyph = selector?.second?.let { value -> firstCharacter(value) }
             )
+        }
+
+        private fun localizedLabel(context: Context, action: Action): String = when (action.name) {
+            "pinyin-english" -> context.getString(R.string.pinyin_config_english_candidates)
+            "pinyin-symbols" -> context.getString(R.string.pinyin_config_symbol_candidates)
+            "pinyin-extb" -> context.getString(R.string.pinyin_config_extension_b)
+            else -> action.shortText
         }
 
         /**

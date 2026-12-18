@@ -4,7 +4,6 @@
  */
 package org.fxboomk.fcitx5.android.input.status
 
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.view.MotionEvent
@@ -37,7 +36,6 @@ import org.fxboomk.fcitx5.android.input.dependency.fcitx
 import org.fxboomk.fcitx5.android.input.dependency.inputMethodService
 import org.fxboomk.fcitx5.android.input.dependency.theme
 import org.fxboomk.fcitx5.android.input.editorinfo.EditorInfoWindow
-import org.fxboomk.fcitx5.android.input.font.TextIconDrawable
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fxboomk.fcitx5.android.input.status.StatusAreaEntry.ActionEntry
 import org.fxboomk.fcitx5.android.input.wm.InputWindow
@@ -88,26 +86,14 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     }
 
     /**
-     * Pages of the status area grid: Main shows the app-configurable buttons
-     * (plus non-Rime fcitx actions when the Rime engine is not active), Rime
-     * shows the actions provided by the Rime engine.
+     * Pages of the status area grid: Main shows the app-configurable buttons,
+     * while InputMethod shows the actions provided by the active Fcitx input
+     * method, such as pinyin, Wubi, or Rime options.
      */
-    private enum class StatusPage { Main, Rime }
+    private enum class StatusPage { Main, InputMethod }
 
     private var currentPage = StatusPage.Main
     private var latestActions: Array<Action> = emptyArray()
-
-    /**
-     * Whether the active fcitx input method belongs to the rime engine; only
-     * then are the page tabs (and the dedicated Rime page) shown.
-     */
-    private var isRimeEngine = false
-
-    private fun refreshRimeEngineState() {
-        isRimeEngine = runCatching {
-            fcitx.runImmediately { inputMethodEntryCached }.addon == "rime"
-        }.getOrDefault(false)
-    }
 
     private fun staticEntries(): Array<StatusAreaEntry> {
         val config = currentButtonsConfig.ifEmpty { loadButtonsConfig() }
@@ -157,7 +143,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     }
 
     private fun fcitxActionEntries(): Array<StatusAreaEntry> =
-        Array(latestActions.size) { StatusAreaEntry.fromAction(latestActions[it]) }
+        Array(latestActions.size) { StatusAreaEntry.fromAction(context, latestActions[it]) }
 
     private fun renderEntries(actions: Array<Action>) {
         latestActions = actions
@@ -165,25 +151,23 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     }
 
     private fun renderCurrentPage() {
-        val rimeTabAvailable = isRimeEngine && latestActions.isNotEmpty()
-        if (currentPage == StatusPage.Rime && !rimeTabAvailable) {
+        val inputMethodTabAvailable = latestActions.isNotEmpty()
+        if (currentPage == StatusPage.InputMethod && !inputMethodTabAvailable) {
             currentPage = StatusPage.Main
         }
         adapter.entries = when (currentPage) {
-            StatusPage.Main ->
-                if (isRimeEngine) staticEntries()
-                else arrayOf(*staticEntries(), *fcitxActionEntries())
-            StatusPage.Rime -> fcitxActionEntries()
+            StatusPage.Main -> staticEntries()
+            StatusPage.InputMethod -> fcitxActionEntries()
         }
-        tabExtension.isVisible = rimeTabAvailable
+        tabExtension.isVisible = inputMethodTabAvailable
         mainTabButton.setActive(currentPage == StatusPage.Main)
-        rimeTabButton.setActive(currentPage == StatusPage.Rime)
+        inputMethodTabButton.setActive(currentPage == StatusPage.InputMethod)
     }
 
     private fun switchPage(page: StatusPage) {
         val target = when (page) {
-            StatusPage.Rime ->
-                page.takeIf { isRimeEngine && latestActions.isNotEmpty() } ?: return
+            StatusPage.InputMethod ->
+                page.takeIf { latestActions.isNotEmpty() } ?: return
             StatusPage.Main -> page
         }
         if (currentPage == target) return
@@ -194,7 +178,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
 
     private fun animatePageTransition(page: StatusPage) {
         // The incoming page slides in from the side it was swiped/tapped towards
-        view.translationX = (if (page == StatusPage.Rime) context.dp(48) else -context.dp(48)).toFloat()
+        view.translationX =
+            (if (page == StatusPage.InputMethod) context.dp(48) else -context.dp(48)).toFloat()
         view.alpha = 0.3f
         view.animate()
             .translationX(0f)
@@ -419,7 +404,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                         val quick = System.currentTimeMillis() - swipeDownTime < 500L
                         val horizontal = abs(dx) > dp(64) && abs(dx) > abs(dy) * 2
                         if (quick && horizontal) {
-                            switchPage(if (dx < 0) StatusPage.Rime else StatusPage.Main)
+                            switchPage(if (dx < 0) StatusPage.InputMethod else StatusPage.Main)
                         }
                     }
                 }
@@ -435,8 +420,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     }
 
     override fun onStatusAreaUpdate(actions: Array<Action>) {
-        // Reload engine state and config before rendering
-        refreshRimeEngineState()
+        // Reload the button config before rendering.
         currentButtonsConfig = loadButtonsConfig()
         renderEntries(actions)
     }
@@ -457,13 +441,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
         }
     }
 
-    private val rimeTabButton by lazy {
-        ToolButton(context, R.drawable.ic_baseline_code_24, theme).apply {
-            contentDescription = context.getString(R.string.status_area_rime)
-            setIconDrawable(
-                TextIconDrawable("㞢", Typeface.DEFAULT_BOLD, resources.displayMetrics.density)
-            )
-            setOnClickListener { switchPage(StatusPage.Rime) }
+    private val inputMethodTabButton by lazy {
+        ToolButton(context, R.drawable.ic_baseline_language_24, theme).apply {
+            contentDescription = context.getString(R.string.input_method_options)
+            setOnClickListener { switchPage(StatusPage.InputMethod) }
         }
     }
 
@@ -477,7 +458,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     private val tabExtension by lazy {
         context.horizontalLayout {
             add(mainTabButton, lParams(dp(40), dp(40)))
-            add(rimeTabButton, lParams(dp(40), dp(40)))
+            add(inputMethodTabButton, lParams(dp(40), dp(40)))
         }.apply { isVisible = false }
     }
 
@@ -498,7 +479,6 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
         // Load config when attached and start from the Main page
         ConfigProviders.addButtonsLayoutListener(onButtonsLayoutChangeListener)
         currentPage = StatusPage.Main
-        refreshRimeEngineState()
         currentButtonsConfig = loadButtonsConfig()
         fcitx.launchOnReady {
             val data = it.statusArea()

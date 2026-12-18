@@ -806,7 +806,6 @@
     <string name="haptic_on_repeat">Vibration on key repeat</string>
     <string name="redo">Redo</string>
     <string name="status_area">Status area</string>
-    <string name="status_area_rime" translatable="false">Rime</string>
     <string name="status_area_main_tab">Fcitx5 default buttons</string>
     <string name="commit_first_candidate_character">Commit first character</string>
     <string name="commit_last_candidate_character">Commit last character</string>
