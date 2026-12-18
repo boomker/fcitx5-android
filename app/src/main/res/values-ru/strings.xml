@@ -1114,6 +1114,8 @@
     <string name="pinyin_config_english_candidates">Английские кандидаты</string>
     <string name="pinyin_config_symbol_candidates">Кандидаты-символы</string>
     <string name="pinyin_config_fold_symbols">Сворачивать эмодзи</string>
+    <string name="pinyin_status_fold_symbols">Сворачивать эмодзи</string>
+    <string name="pinyin_status_full_pinyin">Показывать полный пиньинь</string>
     <string name="pinyin_config_fold_symbols_summary">Объединять эмодзи и символы одной группы в один кандидат; остальные доступны при раскрытии. При отключении каждый отображается отдельно.</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy">Нечёткие сокращения</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy_summary">В сокращениях шуанпинь считать z/zh, c/ch и s/sh взаимозаменяемыми.</string>

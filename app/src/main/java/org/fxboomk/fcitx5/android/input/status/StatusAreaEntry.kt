@@ -74,6 +74,10 @@ sealed class StatusAreaEntry(
                 R.drawable.ic_baseline_language_24
             "fcitx-pinyin-symbols-active", "fcitx-pinyin-symbols-inactive" ->
                 R.drawable.ic_baseline_emoji_symbols_24
+            "fcitx-pinyin-fold-symbols-active", "fcitx-pinyin-fold-symbols-inactive" ->
+                R.drawable.ic_baseline_expand_less_24
+            "fcitx-pinyin-full-pinyin-active", "fcitx-pinyin-full-pinyin-inactive" ->
+                R.drawable.ic_baseline_code_24
             "fcitx-pinyin-extb-active", "fcitx-pinyin-extb-inactive" ->
                 R.drawable.ic_baseline_text_format_24
             // fcitx5-unikey
@@ -107,6 +111,8 @@ sealed class StatusAreaEntry(
         private fun localizedLabel(context: Context, action: Action): String = when (action.name) {
             "pinyin-english" -> context.getString(R.string.pinyin_config_english_candidates)
             "pinyin-symbols" -> context.getString(R.string.pinyin_config_symbol_candidates)
+            "pinyin-fold-symbols" -> context.getString(R.string.pinyin_status_fold_symbols)
+            "pinyin-full-pinyin" -> context.getString(R.string.pinyin_status_full_pinyin)
             "pinyin-extb" -> context.getString(R.string.pinyin_config_extension_b)
             else -> action.shortText
         }

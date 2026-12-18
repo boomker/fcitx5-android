@@ -1115,6 +1115,8 @@
     <string name="pinyin_config_english_candidates">영어 후보</string>
     <string name="pinyin_config_symbol_candidates">기호 후보</string>
     <string name="pinyin_config_fold_symbols">이모지 접기</string>
+    <string name="pinyin_status_fold_symbols">이모지 접기</string>
+    <string name="pinyin_status_full_pinyin">전체 병음 표시</string>
     <string name="pinyin_config_fold_symbols_summary">같은 그룹의 이모지와 기호를 하나의 후보로 묶고 펼쳐서 나머지를 선택합니다. 끄면 각각 표시합니다.</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy">약식 입력 유사 일치</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy_summary">쌍병 약식 입력에서 z/zh, c/ch, s/sh를 서로 일치시킵니다.</string>

@@ -1244,6 +1244,8 @@
     <string name="pinyin_config_english_candidates">English candidates</string>
     <string name="pinyin_config_symbol_candidates">Symbol candidates</string>
     <string name="pinyin_config_fold_symbols">Fold emoji</string>
+    <string name="pinyin_status_fold_symbols">Fold emoji</string>
+    <string name="pinyin_status_full_pinyin">Show full pinyin</string>
     <string name="pinyin_config_fold_symbols_summary">Group matching emoji and symbols into one candidate; expand it to choose the rest. Show each separately when off.</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy">Fuzzy abbreviations</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy_summary">For shuangpin abbreviations, match z/zh, c/ch and s/sh interchangeably.</string>

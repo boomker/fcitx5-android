@@ -1124,6 +1124,8 @@
     <string name="pinyin_config_english_candidates">英文候选</string>
     <string name="pinyin_config_symbol_candidates">表情候选</string>
     <string name="pinyin_config_fold_symbols">折叠表情</string>
+    <string name="pinyin_status_fold_symbols">表情折叠</string>
+    <string name="pinyin_status_full_pinyin">全拼显示</string>
     <string name="pinyin_config_fold_symbols_summary">将同组表情和符号折叠为一个候选，其余可展开选择；关闭时逐个显示。</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy">简拼模糊</string>
     <string name="pinyin_config_shuangpin_initial_fuzzy_summary">双拼简拼允许 z/zh、c/ch、s/sh 模糊匹配。</string>
