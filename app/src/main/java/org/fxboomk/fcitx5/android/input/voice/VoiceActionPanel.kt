@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
@@ -41,6 +42,9 @@ internal class VoiceActionPanel(
     private val position = IntArray(2)
     private var collection: Job? = null
     private var trigger: VoiceInputTrigger? = null
+    private var selectedAction: ActionButton? = null
+    private var selectedPointerId = -1
+    private var voiceAiAvailable = false
     private var keyboardAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
 
     private val translate = button(R.string.gesture_action_translate, R.drawable.ic_baseline_translate_24, Edge.Left)
@@ -48,6 +52,17 @@ internal class VoiceActionPanel(
     private val polish = button(R.string.gesture_action_polish, R.drawable.ic_baseline_auto_awesome_24, Edge.Right)
     private val finish = button(R.string.voice_action_finish, R.drawable.ic_voice_action_finish)
     private val actions = arrayOf(translate, pause, polish)
+    private val releaseHint = TextView(context).apply {
+        setText(R.string.voice_action_release_to_end)
+        contentDescription = text
+        setTextColor(input.theme.keyTextColor)
+        textSize = 16f
+        gravity = Gravity.CENTER
+        maxLines = 1
+        includeFontPadding = false
+        visibility = GONE
+        addView(this, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    }
 
     init {
         visibility = GONE
@@ -80,6 +95,17 @@ internal class VoiceActionPanel(
 
     private fun activate(button: Button): Boolean {
         InputFeedbacks.hapticFeedback(button)
+        if (button === translate && !voiceAiAvailable) {
+            if (!manager.retractTextForAction(input.service)) {
+                input.service.clearVoiceComposingText()
+                manager.stop(input.service)
+            }
+            return true
+        }
+        if (button === polish && !voiceAiAvailable) {
+            manager.finish(input.service)
+            return true
+        }
         val action = when (button) {
             translate -> AiCandidateAction.Translate
             polish -> AiCandidateAction.Polish
@@ -118,6 +144,8 @@ internal class VoiceActionPanel(
                 gesture.reset()
             }
             trigger = null
+            clearSelection()
+            releaseHint.visibility = GONE
             visibility = GONE
             if (wasVisible) input.onVoiceActionPanelVisibilityChanged(false)
             return
@@ -137,15 +165,44 @@ internal class VoiceActionPanel(
         else pause.setLabel(R.string.voice_action_pause, R.drawable.ic_voice_action_pause)
         val handsFree = state.trigger == VoiceInputTrigger.ToolbarTap
         finish.visibility = if (handsFree) VISIBLE else GONE
+        releaseHint.visibility = if (handsFree) GONE else VISIBLE
         val finishOnly = handsFree && state.finishOnly
-        val aiEnabled = !finishOnly && state.hasText && canUseVoiceAi(input.service)
+        voiceAiAvailable = canUseVoiceAi(input.service)
+        if (voiceAiAvailable) {
+            translate.setLabel(R.string.gesture_action_translate, R.drawable.ic_baseline_translate_24)
+            polish.setLabel(R.string.gesture_action_polish, R.drawable.ic_baseline_auto_awesome_24)
+        } else {
+            translate.setLabel(R.string.voice_action_retract, R.drawable.ic_baseline_undo_24)
+            polish.setLabel(R.string.voice_action_send, R.drawable.ic_baseline_send_24)
+        }
+        val actionsEnabled = !finishOnly && state.hasText
         for (button in actions) {
-            button.isEnabled = if (button === pause) !finishOnly else aiEnabled
+            button.isEnabled = if (button === pause) !finishOnly else actionsEnabled
             button.alpha = if (button.isEnabled) 1f else 0.4f
             button.isClickable = handsFree && button.isEnabled
         }
+        if (handsFree) clearSelection() else selectAction(selectedAction)
         visibility = VISIBLE
         if (!wasVisible) input.onVoiceActionPanelVisibilityChanged(true)
+    }
+
+    private fun clearSelection() {
+        selectedPointerId = -1
+        selectAction(null)
+    }
+
+    private fun selectAction(target: ActionButton?, pointerId: Int? = null) {
+        if (pointerId != null) selectedPointerId = pointerId
+        selectedAction = target?.takeIf { trigger == VoiceInputTrigger.SpaceHold && it.isEnabled }
+        val colors = input.theme
+        for (button in actions) {
+            button.isSelected = button === selectedAction
+            val accent = button.isSelected || (button === pause && trigger != VoiceInputTrigger.SpaceHold)
+            button.setColors(
+                if (accent) colors.accentKeyBackgroundColor else colors.keyBackgroundColor,
+                if (accent) colors.accentKeyTextColor else colors.keyTextColor,
+            )
+        }
     }
 
     private fun View.hit(x: Float, y: Float): Boolean {
@@ -156,33 +213,78 @@ internal class VoiceActionPanel(
         return localX >= 0 && localX < width && localY >= 0 && localY < height
     }
 
-    // The space key owns the existing stream. Observe MOVE without stealing its UP/CANCEL.
+    // The space key owns the existing stream. MOVE only selects; release activates the selection.
     fun observeInputTouch(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) gesture.reset()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    gesture.reset()
+                    clearSelection()
+                }
                 val i = event.actionIndex
                 gesture.down(event.getPointerId(i), event.getX(i), event.getY(i))
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> gesture.reset()
-            MotionEvent.ACTION_POINTER_UP -> gesture.up(event.getPointerId(event.actionIndex))
+            MotionEvent.ACTION_UP -> {
+                releaseAction(event)
+                gesture.reset()
+                clearSelection()
+                releaseHint.visibility = GONE
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                gesture.reset()
+                clearSelection()
+                releaseHint.visibility = GONE
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val id = event.getPointerId(event.actionIndex)
+                if (id == gesture.owner || id == selectedPointerId) {
+                    releaseAction(event)
+                    clearSelection()
+                    releaseHint.visibility = GONE
+                }
+                gesture.up(id)
+            }
             MotionEvent.ACTION_MOVE -> {
-                val id = gesture.owner
-                if (id < 0 || manager.actionState.value?.trigger != VoiceInputTrigger.SpaceHold) return
+                if (manager.actionState.value?.trigger != VoiceInputTrigger.SpaceHold) return
+                val id = if (gesture.owner >= 0) gesture.owner else selectedPointerId
+                if (id < 0) return
                 val i = event.findPointerIndex(id)
                 if (i < 0) return
                 input.getLocationInWindow(origin)
                 val target = actions.firstOrNull { it.hit(event.getX(i), event.getY(i)) }
-                gesture.enter(id, target, target?.isEnabled == true) { button ->
-                    button.isPressed = true
-                    button.postDelayed({ button.isPressed = false }, 120L)
-                    activate(button)
-                }
+                selectAction(target, id)
+                gesture.select(id, target, target?.isEnabled == true)
             }
         }
     }
 
+    private fun releaseAction(event: MotionEvent): Boolean {
+        if (manager.actionState.value?.trigger != VoiceInputTrigger.SpaceHold) return false
+        val id = event.getPointerId(event.actionIndex)
+        if (id != gesture.owner && id != selectedPointerId) return false
+        val index = event.actionIndex
+        input.getLocationInWindow(origin)
+        val target = actions.firstOrNull { it.hit(event.getX(index), event.getY(index)) }
+        selectAction(target, id)
+        return gesture.release(id, target, target?.isEnabled == true, ::activate)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = trigger == VoiceInputTrigger.SpaceHold
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (releaseHint.visibility == GONE) return
+        val space = keyboard.allViews.firstOrNull { it.tag == R.id.button_space && it.isShown } ?: return
+        getLocationInWindow(origin)
+        space.getLocationInWindow(position)
+        val x = position[0] - origin[0]
+        val y = position[1] - origin[1]
+        releaseHint.measure(
+            MeasureSpec.makeMeasureSpec(space.width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(space.height, MeasureSpec.EXACTLY),
+        )
+        releaseHint.layout(x, y, x + space.width, y + space.height)
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -230,6 +332,17 @@ internal class VoiceActionPanel(
         val surface = ShapeDrawable(object : Shape() {
             override fun draw(canvas: Canvas, paint: Paint) = canvas.drawPath(path, paint)
         })
+
+        fun setColors(fill: Int, foreground: Int) {
+            if (surface.paint.color != fill) {
+                surface.paint.color = fill
+                surface.invalidateSelf()
+            }
+            if (currentTextColor != foreground) {
+                setTextColor(foreground)
+                compoundDrawables.filterNotNull().forEach { it.setTint(foreground) }
+            }
+        }
 
         fun setLabel(label: Int, icon: Int) {
             val title = context.getString(label)

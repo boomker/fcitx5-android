@@ -11,16 +11,20 @@ class VoiceActionGestureTest {
     private val ai = Any()
     private val pause = Any()
 
-    private fun move(id: Int, target: Any?) = gesture.enter(id, target, enabled = true) { true }
+    private fun select(id: Int, target: Any?, enabled: Boolean = true) =
+        gesture.select(id, target, enabled)
+
+    private fun release(id: Int, target: Any?, enabled: Boolean = true, activate: (Any) -> Boolean = { true }) =
+        gesture.release(id, target, enabled, activate)
 
     @Test
     fun toolbarAndFreshTouchesNeverArmSlides() {
         gesture.down(0, 24f, 50f)
-        assertFalse(move(0, pause))
+        assertFalse(select(0, pause))
         gesture.reset()
         gesture.startHold { _, _ -> true }
         gesture.down(0, 24f, 50f)
-        assertFalse(move(0, pause))
+        assertFalse(select(0, pause))
     }
 
     @Test
@@ -30,38 +34,39 @@ class VoiceActionGestureTest {
         gesture.startHold { x, y -> x == 100f && y == 300f }
         assertEquals(31, gesture.owner)
         gesture.down(6, 100f, 300f)
-        assertFalse(move(6, pause))
+        assertFalse(select(6, pause))
         gesture.up(2)
         gesture.up(6)
-        assertTrue(move(31, pause))
+        assertTrue(select(31, pause))
+        assertTrue(release(31, pause))
     }
 
     @Test
-    fun enablingButtonUnderStationaryOwnerDoesNotActivateIt() {
+    fun enablingButtonUnderStationaryOwnerNeedsReleaseToActivate() {
         gesture.down(5, 100f, 300f)
         gesture.startHold { _, _ -> true }
-        assertFalse(gesture.enter(5, ai, enabled = false) { error("Disabled action") })
+        assertFalse(select(5, ai, enabled = false))
         gesture.down(6, 0f, 0f)
-        assertFalse(move(6, pause))
-        assertFalse(move(5, ai))
-        assertFalse(move(6, null))
-        assertFalse(move(5, ai))
+        assertFalse(select(6, pause))
+        assertTrue(select(5, ai))
+        assertFalse(select(6, null))
         assertEquals(5, gesture.owner)
-        assertFalse(move(5, null))
-        assertTrue(move(5, ai))
+        var activations = 0
+        assertTrue(release(5, ai) {
+            activations++
+            true
+        })
+        assertEquals(1, activations)
     }
 
     @Test
     fun disabledButtonDoesNotConsumeSlideAndPauseCannotRetriggerOnReentry() {
         gesture.down(5, 100f, 300f)
         gesture.startHold { _, _ -> true }
-        assertFalse(gesture.enter(5, ai, enabled = false) { error("Disabled action") })
-        assertTrue(move(5, pause))
-        assertFalse(move(5, null))
-        assertFalse(move(5, pause))
-        gesture.up(5)
-        gesture.down(5, 100f, 300f)
-        assertFalse(move(5, pause))
+        assertFalse(select(5, ai, enabled = false))
+        assertTrue(select(5, pause))
+        assertFalse(release(5, null))
+        assertEquals(-1, gesture.owner)
     }
 
     @Test
@@ -69,29 +74,27 @@ class VoiceActionGestureTest {
         gesture.down(5, 100f, 300f)
         gesture.startHold { _, _ -> true }
         var attempts = 0
-        assertFalse(gesture.enter(5, ai, enabled = true) {
+        assertTrue(select(5, ai, enabled = true))
+        assertFalse(release(5, ai, enabled = true) {
             attempts++
             false
         })
         assertEquals(1, attempts)
-        assertEquals(5, gesture.owner)
-        assertFalse(move(5, ai))
-        assertTrue(move(5, pause))
-        assertFalse(move(5, ai))
+        assertEquals(-1, gesture.owner)
     }
 
     @Test
     fun failedRequestCanRetryOnlyAfterExitAndSuccessConsumesHold() {
         gesture.down(5, 100f, 300f)
         gesture.startHold { _, _ -> true }
-        assertFalse(gesture.enter(5, ai, enabled = true) { false })
-        assertFalse(gesture.enter(5, ai, enabled = true) { error("Repeated request") })
-        assertFalse(move(5, null))
-        assertTrue(move(5, ai))
+        assertTrue(select(5, ai, enabled = true))
+        assertFalse(release(5, ai, enabled = true) { false })
         assertEquals(-1, gesture.owner)
-        assertFalse(move(5, null))
-        assertFalse(move(5, ai))
-        assertFalse(move(5, pause))
+        assertFalse(select(5, null))
+        gesture.down(5, 100f, 300f)
+        gesture.startHold { _, _ -> true }
+        assertTrue(select(5, ai))
+        assertTrue(release(5, ai))
     }
 
     @Test
@@ -99,13 +102,13 @@ class VoiceActionGestureTest {
         gesture.down(1, 0f, 0f)
         gesture.startHold { _, _ -> true }
         gesture.up(1)
-        assertFalse(move(1, pause))
+        assertFalse(select(1, pause))
         gesture.down(1, 0f, 0f)
         gesture.startHold { _, _ -> true }
         gesture.reset()
-        assertFalse(move(1, pause))
+        assertFalse(select(1, pause))
         gesture.startHold { _, _ -> true }
-        assertFalse(move(1, pause))
+        assertFalse(select(1, pause))
     }
 
     @Test
@@ -113,7 +116,7 @@ class VoiceActionGestureTest {
         gesture.down(0, 1f, 2f)
         gesture.down(1, 3f, 4f)
         gesture.startHold { _, _ -> true }
-        assertFalse(move(0, pause))
-        assertFalse(move(1, pause))
+        assertFalse(select(0, pause))
+        assertFalse(select(1, pause))
     }
 }

@@ -2,6 +2,10 @@
 package org.fxboomk.fcitx5.android.input.voice
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.ShapeDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -11,6 +15,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inspector.WindowInspector
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import androidx.core.view.allViews
 import androidx.preference.PreferenceManager
 import androidx.test.filters.SdkSuppress
@@ -161,11 +166,18 @@ class VoiceSessionImeTest {
     private fun waveShown() = input.allViews.any { it is VoiceWaveView && it.isShown }
     private fun spaceKey() = input.allViews.firstOrNull { it.tag == R.id.button_space && it.isShown }
 
+    private fun translateActionLabel() =
+        if (canUseVoiceAi(input.service)) R.string.gesture_action_translate else R.string.voice_action_retract
+
+    private fun polishActionLabel() =
+        if (canUseVoiceAi(input.service)) R.string.gesture_action_polish else R.string.voice_action_send
+
     private fun keyboardRestored() = manager.actionState.value == null && spaceKey() != null &&
         button(R.string.voice_action_finish) == null &&
         button(R.string.voice_action_pause) == null &&
         button(R.string.voice_action_resume) == null && button(R.string.gesture_action_translate) == null &&
-        button(R.string.gesture_action_polish) == null
+        button(R.string.gesture_action_polish) == null && button(R.string.voice_action_retract) == null &&
+        button(R.string.voice_action_send) == null
 
     private fun awaitEnd() = await("session or waveform still active, or keyboard not restored") {
         !manager.isActive() && !waveShown() && keyboardRestored()
@@ -255,6 +267,28 @@ class VoiceSessionImeTest {
         assertTrue("$label needs ${layout.height} px vertically, has $availableHeight px", layout.height <= availableHeight)
     }
 
+    private fun assertSelectedAction(action: Button) {
+        assertTrue("${action.contentDescription} must stay selected under the holding finger", action.isSelected)
+        val surface = (action.background as RippleDrawable).getDrawable(0) as ShapeDrawable
+        assertEquals(input.theme.accentKeyBackgroundColor, surface.paint.color)
+        assertEquals(input.theme.accentKeyTextColor, action.currentTextColor)
+        val icon = action.compoundDrawables.firstNotNullOf { it }
+        val expectedIcon = requireNotNull(icon.constantState).newDrawable().mutate().apply {
+            bounds = icon.bounds
+            setTint(input.theme.accentKeyTextColor)
+        }
+        val actual = Bitmap.createBitmap(icon.bounds.width(), icon.bounds.height(), Bitmap.Config.ARGB_8888)
+        val expected = Bitmap.createBitmap(actual.width, actual.height, Bitmap.Config.ARGB_8888)
+        try {
+            icon.draw(Canvas(actual))
+            expectedIcon.draw(Canvas(expected))
+            assertTrue("selected icon must use accent text color", actual.sameAs(expected))
+        } finally {
+            actual.recycle()
+            expected.recycle()
+        }
+    }
+
     private fun keyboardFinishReady(): Boolean {
         val finish = laidOutAction(R.string.voice_action_finish) ?: return false
         assertTrue("finish must be on the keyboard", finish.parent is VoiceActionPanel)
@@ -269,14 +303,27 @@ class VoiceSessionImeTest {
             val ready = state.trigger == trigger && state.paused == paused && !state.finishOnly &&
                 manager.isActive() && waveShown() && provider.packets.get() > afterPackets
             if (!ready) return@await false
-            val left = laidOutAction(R.string.gesture_action_translate) ?: return@await false
+            val aiAvailable = canUseVoiceAi(input.service)
+            val leftLabel = if (aiAvailable) R.string.gesture_action_translate else R.string.voice_action_retract
+            val rightLabel = if (aiAvailable) R.string.gesture_action_polish else R.string.voice_action_send
+            val left = laidOutAction(leftLabel) ?: return@await false
             val centerLabel = if (paused) R.string.voice_action_resume else R.string.voice_action_pause
             val middle = laidOutAction(centerLabel) ?: return@await false
-            val right = laidOutAction(R.string.gesture_action_polish) ?: return@await false
+            val right = laidOutAction(rightLabel) ?: return@await false
             if (trigger == VoiceInputTrigger.ToolbarTap) {
                 if (!keyboardFinishReady()) return@await false
             } else {
                 assertNull(button(R.string.voice_action_finish))
+            }
+            if (trigger == VoiceInputTrigger.SpaceHold && !paused) {
+                val hint = button(R.string.voice_action_release_to_end) as? TextView ?: return@await false
+                if (!hint.isLaidOut || hint.isLayoutRequested) return@await false
+                assertEquals(input.context.getString(R.string.voice_action_release_to_end), hint.text.toString())
+            } else {
+                assertNull(button(R.string.voice_action_release_to_end))
+            }
+            if (trigger == VoiceInputTrigger.ToolbarTap) {
+                for (action in listOf(left, middle, right)) assertFalse(action.isSelected)
             }
             assertActionLabel(left, IconPosition.Right)
             assertActionLabel(middle, IconPosition.Top)
@@ -308,14 +355,19 @@ class VoiceSessionImeTest {
         onMain {
             finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.voice_action_pause)))
             val state = requireNotNull(manager.actionState.value)
-            assertTrue("pause must take effect on MOVE", state.paused)
-            assertEquals(VoiceInputTrigger.ToolbarTap, state.trigger)
+            assertFalse("pause must wait for the holding finger to release", state.paused)
+            assertEquals(VoiceInputTrigger.SpaceHold, state.trigger)
+        }
+        // The selected button only performs its action when the original pointer is lifted.
+        onMain {
+            assertTrue(requireNotNull(button(R.string.voice_action_pause)).isSelected)
+            finger.send(MotionEvent.ACTION_UP)
         }
         awaitActions(VoiceInputTrigger.ToolbarTap, paused = true)
         onMain {
             finger.send(MotionEvent.ACTION_MOVE)
             assertTrue(requireNotNull(manager.actionState.value).paused)
-            finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.gesture_action_translate)))
+            finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(translateActionLabel())))
             finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.voice_action_resume)))
             assertTrue(requireNotNull(manager.actionState.value).paused)
             finger.send(MotionEvent.ACTION_UP)
@@ -341,12 +393,14 @@ class VoiceSessionImeTest {
         awaitActions(VoiceInputTrigger.SpaceHold)
         onMain {
             val pause = requireNotNull(button(R.string.voice_action_pause))
-            val outside = requireNotNull(button(R.string.gesture_action_translate))
+            val outside = requireNotNull(button(translateActionLabel()))
             val index = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
             finger.send(MotionEvent.ACTION_POINTER_DOWN or index, second = outside)
             finger.send(MotionEvent.ACTION_MOVE, second = pause)
+            assertFalse("another finger must not select pause", pause.isSelected)
             assertFalse(requireNotNull(manager.actionState.value).paused)
             finger.send(MotionEvent.ACTION_POINTER_UP or index, second = pause)
+            assertFalse(pause.isSelected)
             assertFalse(requireNotNull(manager.actionState.value).paused)
         }
         pauseHeldSpaceAndRelease(finger)
@@ -357,7 +411,7 @@ class VoiceSessionImeTest {
         }
         awaitActions(VoiceInputTrigger.ToolbarTap, afterPackets = pausedPackets)
         onMain {
-            finger.send(MotionEvent.ACTION_DOWN, requireNotNull(button(R.string.gesture_action_translate)))
+            finger.send(MotionEvent.ACTION_DOWN, requireNotNull(button(translateActionLabel())))
             finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.voice_action_pause)))
             finger.send(MotionEvent.ACTION_UP)
         }
@@ -508,12 +562,25 @@ class VoiceSessionImeTest {
     @Test
     fun releasingSpaceWithoutPauseStillFinishesRecording() = withVoiceIme { _, dialog ->
         val finger = Finger()
-        onMain { finger.send(MotionEvent.ACTION_DOWN, requireNotNull(spaceKey())) }
+        lateinit var spaceCenter: Pair<Float, Float>
+        onMain {
+            val space = requireNotNull(spaceKey())
+            spaceCenter = space.centerOnScreen()
+            finger.send(MotionEvent.ACTION_DOWN, space)
+        }
         awaitActions(VoiceInputTrigger.SpaceHold)
-        onMain { finger.send(MotionEvent.ACTION_UP) }
+        onMain {
+            val hint = requireNotNull(button(R.string.voice_action_release_to_end))
+            assertEquals(spaceCenter.first, hint.centerOnScreen().first, 1f)
+            assertEquals(spaceCenter.second, hint.centerOnScreen().second, 1f)
+            finger.send(MotionEvent.ACTION_UP)
+        }
         awaitEnd()
         assertEquals(1, provider.ends)
-        onMain { assertEquals("", dialog.panel.input.text.toString()) }
+        onMain {
+            assertEquals("", dialog.panel.input.text.toString())
+            assertNull(button(R.string.voice_action_release_to_end))
+        }
     }
 
     @Test
@@ -593,14 +660,14 @@ class VoiceSessionImeTest {
         dictate(editor)
         onMain {
             assertFalse(canUseVoiceAi(input.service))
-            for (label in listOf(R.string.gesture_action_translate, R.string.gesture_action_polish)) {
-                assertFalse(requireNotNull(button(label)).isEnabled)
-                finger.tap(label)
-            }
+            assertNull(button(R.string.gesture_action_translate))
+            assertNull(button(R.string.gesture_action_polish))
+            assertTrue(requireNotNull(button(R.string.voice_action_retract)).isEnabled)
+            assertTrue(requireNotNull(button(R.string.voice_action_send)).isEnabled)
             assertFalse(requestVoiceAiAction(input, AiCandidateAction.Translate))
             assertFalse(requestVoiceAiAction(input, AiCandidateAction.Polish))
             assertTrue(manager.isActive())
-            finger.send(MotionEvent.ACTION_DOWN, requireNotNull(button(R.string.gesture_action_translate)))
+            finger.send(MotionEvent.ACTION_DOWN, requireNotNull(button(R.string.voice_action_retract)))
             finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(R.string.voice_action_pause)))
             assertFalse(requireNotNull(manager.actionState.value).paused)
             finger.send(MotionEvent.ACTION_UP)
@@ -629,6 +696,40 @@ class VoiceSessionImeTest {
         onMain { finger.tap(R.string.voice_action_finish) }
         awaitEnd()
         awaitText(editor, "前文今天天气好", "后文")
+    }
+
+    @Test
+    fun unavailableAiRetractButtonRemovesTheVoicePreview() = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val finger = Finger()
+        dictate(editor)
+        onMain {
+            assertFalse(canUseVoiceAi(input.service))
+            assertTrue(requireNotNull(button(R.string.voice_action_retract)).isEnabled)
+            finger.tap(R.string.voice_action_retract)
+        }
+        awaitEnd()
+        awaitText(editor, "前文", "后文")
+    }
+
+    @Test
+    fun unavailableAiSendButtonCommitsTheVoicePreview() = withVoiceIme { _, dialog ->
+        val editor = dialog.panel.input
+        val finger = Finger()
+        dictate(editor)
+        onMain {
+            assertFalse(canUseVoiceAi(input.service))
+            assertTrue(requireNotNull(button(R.string.voice_action_send)).isEnabled)
+            finger.tap(R.string.voice_action_send)
+        }
+        awaitEnd()
+        awaitText(editor, "前文今天天气好", "后文")
+        onMain {
+            assertEquals(1, provider.ends)
+            val text = requireNotNull(editor.text)
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(text))
+            assertEquals(-1, BaseInputConnection.getComposingSpanEnd(text))
+        }
     }
 
     private class VoiceBackend(val answer: String) : LlmPredictionBackend {
@@ -741,6 +842,9 @@ class VoiceSessionImeTest {
                         assertFalse(requireNotNull(manager.actionState.value).paused)
                         assertEquals(0, backend.calls.get())
                         hold.send(MotionEvent.ACTION_MOVE, polish)
+                        assertTrue("polish must be selected before release", polish.isSelected)
+                        assertEquals(0, backend.calls.get())
+                        hold.send(MotionEvent.ACTION_UP)
                     }
                 }
                 await("missing voice result preview") {
@@ -755,7 +859,6 @@ class VoiceSessionImeTest {
                 assertEquals(task, request.taskMode)
                 assertEquals(output, request.outputMode)
                 onMain {
-                    hold?.send(MotionEvent.ACTION_UP)
                     assertFalse(manager.isActive())
                     assertNull(manager.actionState.value)
                     assertEquals("前文今天天气好后文", editor.text.toString())
@@ -791,6 +894,7 @@ class VoiceSessionImeTest {
                 val translate = requireNotNull(button(label))
                 assertFalse(translate.isEnabled)
                 finger.send(MotionEvent.ACTION_MOVE, translate)
+                assertFalse("disabled translation must not be selected", translate.isSelected)
                 provider.callback.onPartialResult("今天天气好")
             }
             awaitText(editor, "今天天气好", "")
@@ -811,11 +915,13 @@ class VoiceSessionImeTest {
                 finger.send(MotionEvent.ACTION_MOVE, requireNotNull(spaceKey()))
                 assertTrue(manager.isActive())
                 finger.send(MotionEvent.ACTION_MOVE, requireNotNull(button(label)))
+                assertTrue(requireNotNull(button(label)).isSelected)
+                assertEquals(0, backend.calls.get())
+                finger.send(MotionEvent.ACTION_UP)
             }
             await("reentering translation did not open the preview") {
                 input.currentAiSuggestionPresentationState().singleTextCommitText == backend.answer
             }
-            onMain { finger.send(MotionEvent.ACTION_UP) }
             awaitEnd()
             assertEquals(1, backend.calls.get())
             val request = requireNotNull(backend.request)
@@ -846,6 +952,14 @@ class VoiceSessionImeTest {
                 finger.send(MotionEvent.ACTION_MOVE, translate)
                 assertTrue(manager.isActive())
                 assertEquals(VoiceInputTrigger.SpaceHold, requireNotNull(manager.actionState.value).trigger)
+                assertEquals(0, backend.calls.get())
+            }
+            SystemClock.sleep(200) // Selection must outlive the old 120 ms pressed flash.
+            onMain {
+                val translate = requireNotNull(button(label)) as Button
+                assertSelectedAction(translate)
+                finger.send(MotionEvent.ACTION_MOVE, requireNotNull(spaceKey()))
+                assertFalse("leaving translation must clear selection", translate.isSelected)
             }
             pauseHeldSpaceAndRelease(finger)
             onMain { finger.tap(R.string.voice_action_finish) }

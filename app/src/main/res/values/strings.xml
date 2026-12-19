@@ -1342,6 +1342,9 @@
     <string name="voice_action_pause">Pause</string>
     <string name="voice_action_resume">Resume</string>
     <string name="voice_action_finish">Finish</string>
+    <string name="voice_action_retract">Retract</string>
+    <string name="voice_action_send">Send</string>
+    <string name="voice_action_release_to_end">Release to end</string>
     <string name="voice_status_paused">Paused</string>
     <string name="voice_status_committed">Done</string>
 

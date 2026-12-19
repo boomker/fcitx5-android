@@ -1128,6 +1128,9 @@
     <string name="voice_action_pause">一時停止</string>
     <string name="voice_action_resume">再開</string>
     <string name="voice_action_finish">終了</string>
+    <string name="voice_action_retract">取り消し</string>
+    <string name="voice_action_send">送信</string>
+    <string name="voice_action_release_to_end">指を離して終了</string>
     <string name="voice_status_paused">一時停止中</string>
     <string name="voice_status_committed">完了</string>
     <string name="voice_error_no_permission">RECORD_AUDIO 権限が付与されていません</string>

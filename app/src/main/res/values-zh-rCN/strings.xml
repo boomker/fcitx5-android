@@ -1222,6 +1222,9 @@
     <string name="voice_action_pause">暂停</string>
     <string name="voice_action_resume">继续</string>
     <string name="voice_action_finish">结束</string>
+    <string name="voice_action_retract">撤回</string>
+    <string name="voice_action_send">发送</string>
+    <string name="voice_action_release_to_end">松手结束</string>
     <string name="voice_status_paused">已暂停</string>
     <string name="voice_status_committed">完成</string>
 

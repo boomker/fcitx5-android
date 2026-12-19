@@ -416,6 +416,34 @@ object VoiceInputProviderManager {
         }
     }
 
+    /** Remove the complete text produced by the current voice session and stop recording. */
+    internal fun retractTextForAction(service: FcitxInputMethodService): Boolean {
+        val session = currentActionSession(service) ?: return false
+        if (service.jsAppInputConnection != null) return false
+        val connection = service.currentInputConnection ?: return false
+        val (start, end) = service.currentInputSelection
+        val text = session.snapshot(start, end) { length ->
+            runCatching { connection.getTextBeforeCursor(length, 0) }.getOrNull()
+        } ?: return false
+        val editor = activeEditorSession ?: return false
+        if (service.currentInputConnection !== connection || !editor.isCurrent()) return false
+        val generation = sessionGeneration
+        val totalCodePoints = text.codePointCount(0, text.length)
+        val partialText = session.partial.orEmpty()
+        val partialCodePoints = partialText.codePointCount(0, partialText.length)
+        voiceSessionTerminalized = true
+        try {
+            if (partialCodePoints > 0) service.clearVoiceComposingText()
+            connection.deleteSurroundingTextInCodePoints(totalCodePoints - partialCodePoints, 0)
+            service.clearVoiceComposingText()
+        } finally {
+            if (actionSession === session) stopSession(service, keepConnectionWarm = false)
+        }
+        if (generation != sessionGeneration || !editor.isCurrent()) return false
+        session.onFinished()
+        return true
+    }
+
     // Toggle helper for UI buttons that should "stop if running, start otherwise".
     // Returns true if a new session was started, false if the previous one was stopped.
     fun toggle(

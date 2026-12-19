@@ -1125,6 +1125,9 @@
     <string name="voice_action_pause">Pause</string>
     <string name="voice_action_resume">Fortsetzen</string>
     <string name="voice_action_finish">Beenden</string>
+    <string name="voice_action_retract">Zurücknehmen</string>
+    <string name="voice_action_send">Senden</string>
+    <string name="voice_action_release_to_end">Zum Beenden loslassen</string>
     <string name="voice_status_paused">Pausiert</string>
     <string name="voice_status_committed">Fertig</string>
     <string name="voice_error_no_permission">Berechtigung RECORD_AUDIO nicht erteilt</string>

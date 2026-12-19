@@ -1008,6 +1008,9 @@
     <string name="voice_action_pause">일시정지</string>
     <string name="voice_action_resume">계속</string>
     <string name="voice_action_finish">종료</string>
+    <string name="voice_action_retract">되돌리기</string>
+    <string name="voice_action_send">전송</string>
+    <string name="voice_action_release_to_end">손을 떼면 종료</string>
     <string name="voice_status_paused">일시정지됨</string>
     <string name="voice_status_committed">완료</string>
     <string name="keyboard_category_voice">음성 입력</string>

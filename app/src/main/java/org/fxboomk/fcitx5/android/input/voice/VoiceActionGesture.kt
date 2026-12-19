@@ -6,7 +6,6 @@ internal class VoiceActionGesture<T : Any> {
     private val downX = FloatArray(32)
     private val downY = FloatArray(32)
     private var pointers = 0
-    private var previousTarget: T? = null
     var owner = -1
         private set
 
@@ -24,22 +23,23 @@ internal class VoiceActionGesture<T : Any> {
     fun reset() {
         pointers = 0
         owner = -1
-        previousTarget = null
     }
 
     fun startHold(onSpace: (Float, Float) -> Boolean) {
-        previousTarget = null
         owner = downX.indices.singleOrNull { id ->
             pointers and (1 shl id) != 0 && onSpace(downX[id], downY[id])
         } ?: -1
     }
 
-    inline fun enter(id: Int, target: T?, enabled: Boolean, activate: (T) -> Boolean): Boolean {
-        if (owner < 0 || id != owner || target === previousTarget) return false
-        // Track disabled targets and exits too. Another pointer's MOVE can repeat the owner's hit.
-        previousTarget = target
-        if (target == null || !enabled || !activate(target)) return false
+    fun select(id: Int, target: T?, enabled: Boolean): Boolean {
+        if (owner < 0 || id != owner) return false
+        return target != null && enabled
+    }
+
+    inline fun release(id: Int, target: T?, enabled: Boolean, activate: (T) -> Boolean): Boolean {
+        if (owner < 0 || id != owner) return false
         owner = -1
-        return true
+        if (target == null || !enabled) return false
+        return activate(target)
     }
 }
