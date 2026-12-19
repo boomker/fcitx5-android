@@ -44,7 +44,11 @@ sealed class StatusAreaEntry(
             ReloadConfig,
             Keyboard,
             ThemeList,
-            OneHandKeyboard
+            OneHandKeyboard,
+            KeyboardGlass,
+            ThemeMode,
+            KeyBorder,
+            UppercaseLabels
         }
     }
 

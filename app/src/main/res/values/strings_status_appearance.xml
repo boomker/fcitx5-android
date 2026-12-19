@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+  SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <string name="status_area_appearance_tab">Keyboard appearance</string>
+    <string name="status_area_glass_effect">Glass effect</string>
+    <string name="status_area_theme_mode">Theme mode</string>
+    <string name="status_area_uppercase_labels">Uppercase key labels</string>
+</resources>

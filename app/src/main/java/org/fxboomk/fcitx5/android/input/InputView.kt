@@ -1516,6 +1516,13 @@ class InputView(
             picker.groupSelection?.let { picker.key to it }
         }.toMap()
 
+    internal fun saveStatusAreaPage() =
+        (windowManager.currentWindowOrNull() as? StatusAreaWindow)?.currentPage
+
+    internal fun restoreStatusAreaPage(page: StatusAreaWindow.Page) {
+        windowManager.attachWindow(StatusAreaWindow(page))
+    }
+
     private val buttonsAdjustingOverlayView by lazy {
         ButtonsAdjustingWindow.onCreateView().apply {
             visibility = GONE

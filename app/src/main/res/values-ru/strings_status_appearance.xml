@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+  SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+-->
+<resources>
+    <string name="status_area_appearance_tab">Внешний вид клавиатуры</string>
+    <string name="status_area_glass_effect">Эффект стекла</string>
+    <string name="status_area_theme_mode">Режим темы</string>
+    <string name="status_area_uppercase_labels">Заглавные буквы на клавишах</string>
+</resources>

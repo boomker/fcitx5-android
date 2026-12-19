@@ -59,8 +59,8 @@ import splitties.views.recyclerview.gridLayoutManager
 import timber.log.Timber
 import kotlin.math.abs
 
-class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
-    InputBroadcastReceiver {
+class StatusAreaWindow(private val initialPage: Page = Page.Main) :
+    InputWindow.ExtendedInputWindow<StatusAreaWindow>(), InputBroadcastReceiver {
 
     private val service: FcitxInputMethodService by manager.inputMethodService()
     private val fcitx: FcitxConnection by manager.fcitx()
@@ -90,13 +90,15 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
 
     /**
      * Pages of the status area grid: Main shows the app-configurable buttons,
-     * while InputMethod shows the actions provided by the active Fcitx input
-     * method, such as pinyin, Wubi, or Rime options.
+     * InputMethod shows engine actions, and Appearance holds keyboard style switches.
      */
-    private enum class StatusPage { Main, InputMethod }
+    enum class Page { Main, InputMethod, Appearance }
 
-    private var currentPage = StatusPage.Main
+    internal var currentPage = initialPage
+        private set
     private var latestActions: Array<Action> = emptyArray()
+    @Volatile
+    private var attachmentGeneration = 0
 
     private fun staticEntries(): Array<StatusAreaEntry> {
         val config = currentButtonsConfig.ifEmpty { loadButtonsConfig() }
@@ -148,6 +150,37 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     private fun fcitxActionEntries(): Array<StatusAreaEntry> =
         Array(latestActions.size) { StatusAreaEntry.fromAction(context, latestActions[it]) }
 
+    private fun appearanceEntries(): Array<StatusAreaEntry> {
+        val prefs = ThemeManager.prefs
+        val dark = ThemeManager.activeTheme.isDark
+        return arrayOf(
+            StatusAreaEntry.Android(
+                context.getString(R.string.status_area_glass_effect),
+                R.drawable.ic_baseline_auto_awesome_24,
+                StatusAreaEntry.Android.Type.KeyboardGlass,
+                prefs.keyboardGlassEnabled.getValue()
+            ),
+            StatusAreaEntry.Android(
+                context.getString(R.string.status_area_theme_mode),
+                if (dark) R.drawable.ic_baseline_dark_mode_24 else R.drawable.ic_baseline_light_mode_24,
+                StatusAreaEntry.Android.Type.ThemeMode,
+                dark
+            ),
+            StatusAreaEntry.Android(
+                context.getString(R.string.key_border),
+                R.drawable.ic_baseline_keyboard_24,
+                StatusAreaEntry.Android.Type.KeyBorder,
+                prefs.keyBorder.getValue()
+            ),
+            StatusAreaEntry.Android(
+                context.getString(R.string.status_area_uppercase_labels),
+                R.drawable.ic_baseline_text_format_24,
+                StatusAreaEntry.Android.Type.UppercaseLabels,
+                AppPrefs.getInstance().keyboard.keepLettersUppercase.getValue()
+            )
+        )
+    }
+
     private fun renderEntries(actions: Array<Action>) {
         latestActions = actions
         renderCurrentPage()
@@ -155,34 +188,37 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
 
     private fun renderCurrentPage() {
         val inputMethodTabAvailable = latestActions.isNotEmpty()
-        if (currentPage == StatusPage.InputMethod && !inputMethodTabAvailable) {
-            currentPage = StatusPage.Main
+        if (currentPage == Page.InputMethod && !inputMethodTabAvailable) {
+            currentPage = Page.Main
         }
         adapter.entries = when (currentPage) {
-            StatusPage.Main -> staticEntries()
-            StatusPage.InputMethod -> fcitxActionEntries()
+            Page.Main -> staticEntries()
+            Page.InputMethod -> fcitxActionEntries()
+            Page.Appearance -> appearanceEntries()
         }
-        tabExtension.isVisible = inputMethodTabAvailable
-        mainTabButton.setActive(currentPage == StatusPage.Main)
-        inputMethodTabButton.setActive(currentPage == StatusPage.InputMethod)
+        inputMethodTabButton.isVisible = inputMethodTabAvailable
+        mainTabButton.setActive(currentPage == Page.Main)
+        inputMethodTabButton.setActive(currentPage == Page.InputMethod)
+        appearanceTabButton.setActive(currentPage == Page.Appearance)
     }
 
-    private fun switchPage(page: StatusPage) {
+    private fun switchPage(page: Page) {
         val target = when (page) {
-            StatusPage.InputMethod ->
+            Page.InputMethod ->
                 page.takeIf { latestActions.isNotEmpty() } ?: return
-            StatusPage.Main -> page
+            Page.Main, Page.Appearance -> page
         }
         if (currentPage == target) return
+        val forward = target.ordinal > currentPage.ordinal
         currentPage = target
         renderCurrentPage()
-        animatePageTransition(target)
+        animatePageTransition(forward)
     }
 
-    private fun animatePageTransition(page: StatusPage) {
+    private fun animatePageTransition(forward: Boolean) {
         // The incoming page slides in from the side it was swiped/tapped towards
         view.translationX =
-            (if (page == StatusPage.InputMethod) context.dp(48) else -context.dp(48)).toFloat()
+            (if (forward) context.dp(48) else -context.dp(48)).toFloat()
         view.alpha = 0.3f
         view.animate()
             .translationX(0f)
@@ -344,6 +380,33 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                             service.toggleOneHandKeyboard()
                             renderEntries(fcitx.runImmediately { statusAreaActionsCached })
                         }
+                        StatusAreaEntry.Android.Type.KeyboardGlass -> {
+                            val pref = ThemeManager.prefs.keyboardGlassEnabled
+                            pref.setValue(!pref.getValue())
+                            renderCurrentPage()
+                        }
+                        StatusAreaEntry.Android.Type.ThemeMode -> {
+                            val nextTheme = if (ThemeManager.activeTheme.isDark) {
+                                ThemeManager.getCurrentLightTheme()
+                            } else {
+                                ThemeManager.getCurrentDarkTheme()
+                            }
+                            ThemeManager.prefs.followSystemDayNightTheme.setValue(false)
+                            ThemeManager.setNormalModeTheme(nextTheme)
+                            renderCurrentPage()
+                        }
+                        StatusAreaEntry.Android.Type.KeyBorder -> {
+                            val pref = ThemeManager.prefs.keyBorder
+                            pref.setValue(!pref.getValue())
+                            renderCurrentPage()
+                        }
+                        StatusAreaEntry.Android.Type.UppercaseLabels -> {
+                            val pref = AppPrefs.getInstance().keyboard.keepLettersUppercase
+                            pref.setValue(!pref.getValue())
+                            (windowManager.getEssentialWindow(KeyboardWindow) as? KeyboardWindow)
+                                ?.refreshAllKeyboards()
+                            renderCurrentPage()
+                        }
                     }
                     is StatusAreaEntry.ActionEntry -> {
                         // Execute the button action
@@ -407,7 +470,17 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                         val quick = System.currentTimeMillis() - swipeDownTime < 500L
                         val horizontal = abs(dx) > dp(64) && abs(dx) > abs(dy) * 2
                         if (quick && horizontal) {
-                            switchPage(if (dx < 0) StatusPage.InputMethod else StatusPage.Main)
+                            val pages = Page.entries.filter {
+                                it != Page.InputMethod || latestActions.isNotEmpty()
+                            }
+                            val index = pages.indexOf(currentPage) + if (dx < 0) 1 else -1
+                            pages.getOrNull(index)?.let(::switchPage)
+                            val cancel = MotionEvent.obtain(ev).apply {
+                                action = MotionEvent.ACTION_CANCEL
+                            }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            return true
                         }
                     }
                 }
@@ -463,14 +536,21 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     private val inputMethodTabButton by lazy {
         ToolButton(context, R.drawable.ic_baseline_language_24, theme).apply {
             contentDescription = context.getString(R.string.input_method_options)
-            setOnClickListener { switchPage(StatusPage.InputMethod) }
+            setOnClickListener { switchPage(Page.InputMethod) }
         }
     }
 
     private val mainTabButton by lazy {
         ToolButton(context, R.drawable.ic_baseline_tune_24, theme).apply {
             contentDescription = context.getString(R.string.status_area_main_tab)
-            setOnClickListener { switchPage(StatusPage.Main) }
+            setOnClickListener { switchPage(Page.Main) }
+        }
+    }
+
+    private val appearanceTabButton by lazy {
+        ToolButton(context, R.drawable.ic_baseline_palette_24, theme).apply {
+            contentDescription = context.getString(R.string.status_area_appearance_tab)
+            setOnClickListener { switchPage(Page.Appearance) }
         }
     }
 
@@ -478,7 +558,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
         context.horizontalLayout {
             add(mainTabButton, lParams(dp(40), dp(40)))
             add(inputMethodTabButton, lParams(dp(40), dp(40)))
-        }.apply { isVisible = false }
+            add(appearanceTabButton, lParams(dp(40), dp(40)))
+        }
     }
 
     private val barExtension by lazy {
@@ -495,19 +576,27 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
     override fun onCreateBarExtension() = barExtension
 
     override fun onAttached() {
-        // Load config when attached and start from the Main page
+        // A restored window keeps its page across appearance changes.
+        val generation = ++attachmentGeneration
         ConfigProviders.addButtonsLayoutListener(onButtonsLayoutChangeListener)
-        currentPage = StatusPage.Main
+        currentPage = initialPage
         currentButtonsConfig = loadButtonsConfig()
+        latestActions = fcitx.runImmediately { statusAreaActionsCached }
+        renderCurrentPage()
         fcitx.launchOnReady {
-            val data = it.statusArea()
-            service.lifecycleScope.launch {
-                onStatusAreaUpdate(data)
+            if (generation == attachmentGeneration) {
+                val data = it.statusArea()
+                service.lifecycleScope.launch {
+                    if (generation == attachmentGeneration) {
+                        onStatusAreaUpdate(data)
+                    }
+                }
             }
         }
     }
 
     override fun onDetached() {
+        attachmentGeneration++
         ConfigProviders.removeButtonsLayoutListener(onButtonsLayoutChangeListener)
         popupMenu?.dismiss()
         popupMenu = null

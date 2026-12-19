@@ -13,6 +13,10 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.Switch
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.input.AutoScaleTextView
@@ -43,6 +47,7 @@ import splitties.views.imageDrawable
 class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : Ui {
 
     private val bkgDrawable = ShapeDrawable(OvalShape())
+    private var accessibilityToggle = false
 
     val bkg = frameLayout {
         background = bkgDrawable
@@ -96,7 +101,39 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
         }
     }
 
+    init {
+        ViewCompat.setAccessibilityDelegate(root, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: AccessibilityNodeInfoCompat
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (!accessibilityToggle) return
+                info.className = Switch::class.java.name
+                info.isCheckable = true
+                info.setChecked(
+                    if (host.isActivated) AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
+                    else AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
+                )
+            }
+        })
+    }
+
     fun setEntry(entry: StatusAreaEntry) {
+        accessibilityToggle = entry is StatusAreaEntry.Android && entry.type in setOf(
+            StatusAreaEntry.Android.Type.KeyboardGlass,
+            StatusAreaEntry.Android.Type.ThemeMode,
+            StatusAreaEntry.Android.Type.KeyBorder,
+            StatusAreaEntry.Android.Type.UppercaseLabels
+        )
+        root.isActivated = entry.active
+        root.contentDescription = entry.label.takeIf { accessibilityToggle }
+        root.isFocusable = accessibilityToggle
+        root.importantForAccessibility = if (accessibilityToggle) {
+            View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        } else {
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
         val contentColor =
             if (entry.active) theme.genericActiveForegroundColor else theme.keyTextColor
         if (entry.iconText != null) {
