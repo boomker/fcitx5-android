@@ -104,6 +104,21 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun fullPinyinDoesNotExposeInnerOrBareTrailingSyllables() = withIme("pinyin", syllableBar = true) {
+        reset()
+        typeCode("buh")
+        awaitPanel("a bare trailing initial has no syllable action") {
+            it.syllables?.none { action -> action.text == "h" } == true
+        }
+        reset()
+        typeCode("chua")
+        awaitPanel("a complete chua syllable has one whole-range action") { panel ->
+            panel.syllables?.any { action -> action.text == "chua" } == true &&
+                panel.syllables.none { action -> action.text == "a" || action.text == "an" }
+        }
+    }
+
+    @Test
     fun compactInitialsRejectUnrequestedRetroflexWhileKeepingCommonWords() = withIme {
         setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("PartialSpLength").value = "3"
