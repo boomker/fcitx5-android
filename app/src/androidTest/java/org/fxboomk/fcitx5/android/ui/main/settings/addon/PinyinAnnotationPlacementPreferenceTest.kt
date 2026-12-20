@@ -3,6 +3,7 @@ package org.fxboomk.fcitx5.android.ui.main.settings.addon
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Bundle
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -10,6 +11,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AlertDialog
+import androidx.fragment.app.DialogFragment
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceManager
@@ -23,6 +26,7 @@ import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.ui.common.preference.resetToDefault
+import org.fxboomk.fcitx5.android.ui.common.preference.ResettablePreferenceFragment
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.PreferenceScreenFactory
 import org.junit.Assert.assertEquals
@@ -34,6 +38,75 @@ import org.junit.Test
 /** Exercise the generated preferences and their real change/save lifecycle. */
 class PinyinAnnotationPlacementPreferenceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test
+    fun annotationDialogShowsSelectableChoicesAndRestoresTheDefault() = withHost { activity ->
+        val host = AnnotationDialogHostFragment()
+        try {
+            onMain {
+                activity.supportFragmentManager.beginTransaction()
+                    .add(android.R.id.content, host, "annotation_dialog_test_host")
+                    .commitNow()
+            }
+            for (scope in listOf(Scope.GLOBAL_ADDON, Scope.INPUT_METHOD)) {
+                val fixture = onMain {
+                    fixture(activity, scope, RARE, RIGHT, Locale.ENGLISH).also {
+                        host.preferenceScreen = it.screen
+                        it.screen.preferenceManager.setOnDisplayPreferenceDialogListener { preference ->
+                            host.onDisplayPreferenceDialog(preference)
+                        }
+                    }
+                }
+                fun open(): AlertDialog {
+                    val dialog = onMain {
+                        bind(fixture.annotation).performClick()
+                        activity.supportFragmentManager.executePendingTransactions()
+                        (activity.supportFragmentManager.findFragmentByTag(host.javaClass.name)
+                            as DialogFragment).requireDialog() as AlertDialog
+                    }
+                    instrumentation.waitForIdleSync()
+                    return dialog
+                }
+                val dialog = open()
+                onMain {
+                    val list = dialog.listView
+                    assertTrue("Annotation choices must be visible", list.isShown)
+                    assertEquals(fixture.annotation.entries.toList(),
+                        (0 until list.count).map { list.getItemAtPosition(it) })
+                    assertEquals(1, list.checkedItemPosition)
+                    val item = requireNotNull(list.getChildAt(3 - list.firstVisiblePosition))
+                    assertTrue(list.performItemClick(item, 3, list.adapter.getItemId(3)))
+                }
+                instrumentation.waitForIdleSync()
+                onMain {
+                    assertFalse(dialog.isShowing)
+                    assertEquals(ALL, fixture.cfg[ANNOTATION].value)
+                    assertEquals("All single characters", fixture.annotation.summary)
+                    assertEquals(1, fixture.saves.get())
+                }
+                val resetDialog = open()
+                onMain { resetDialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
+                instrumentation.waitForIdleSync()
+                onMain {
+                    assertEquals(RARE, fixture.cfg[ANNOTATION].value)
+                    assertEquals("Only rare characters", fixture.annotation.summary)
+                    assertEquals(2, fixture.saves.get())
+                }
+            }
+        } finally {
+            onMain {
+                (activity.supportFragmentManager.findFragmentByTag(host.javaClass.name)
+                    as? DialogFragment)?.dismissNow()
+                if (host.isAdded) activity.supportFragmentManager.beginTransaction().remove(host).commitNow()
+            }
+        }
+    }
+
+    class AnnotationDialogHostFragment : ResettablePreferenceFragment() {
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
+        }
+    }
 
     @Test
     fun disabledAnnotationStartsGrayAndCannotRequestAPlacementDialog() = withHost { activity ->

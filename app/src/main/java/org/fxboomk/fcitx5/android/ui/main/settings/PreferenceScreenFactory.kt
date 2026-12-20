@@ -506,7 +506,10 @@ object PreferenceScreenFactory {
             preferenceDataStore = optionStore
             if (this is DialogPreference) {
                 dialogTitle = title
-                dialogMessage = summaryText
+                // AlertDialog displays the message instead of the single-choice list.
+                if (this !is ListPreference) {
+                    dialogMessage = summaryText
+                }
             }
             setOnPreferenceChangeListener { _, _ ->
                 // setOnPreferenceChangeListener runs before preferenceDataStore was updated,
