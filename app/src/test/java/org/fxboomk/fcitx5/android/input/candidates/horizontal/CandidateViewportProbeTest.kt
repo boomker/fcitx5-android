@@ -232,6 +232,23 @@ class CandidateViewportProbeTest {
     }
 
     @Test
+    fun aDeferredHeadAndLuaResultKeepTheSingleVisibleSlotAndAllLaterIndices() {
+        val input = snapshot(
+            word(0, "延后纠错").copy(isDeferredFallback = true),
+            word(1, "完整双拼"),
+            word(2, "最佳简拼").copy(isAbbreviation = true, isBestAbbreviation = true),
+            word(3, "时间").copy(isLuaCandidate = true),
+        )
+        val page = abbreviationProbe(input, width = 50, slots = 1)
+        assertArrayEquals(intArrayOf(1), page.firstPageIndices)
+        val next = nativeCandidateContinuation(0, page.candidates, emptySet())
+        val rest = nativeCandidatesAfterConsumedFallbacks(
+            input.candidates.drop(next.nextOffset).toTypedArray(), next.nextOffset, next.excludedIndices, false,
+        )
+        assertEquals(listOf(0, 2, 3), rest.map { it.nativeIndex })
+    }
+
+    @Test
     fun oneSlotKeepsTheFirstEligibleNativeIndexWhenTheBestIsAppended() {
         val input = snapshot(
             word(0, "延后纠错").copy(isDeferredFallback = true),

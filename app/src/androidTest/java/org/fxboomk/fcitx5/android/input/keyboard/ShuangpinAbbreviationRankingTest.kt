@@ -7,12 +7,14 @@ package org.fxboomk.fcitx5.android.input.keyboard
 import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -911,7 +913,10 @@ class ShuangpinAbbreviationRankingTest {
             onMain { host.getSystemService(InputMethodManager::class.java).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
             awaitUi("final attached input method view") {
                 service.isInputViewShown &&
-                    service.inputView?.let { it.isAttachedToWindow && it.isShown && it.handleEvents } == true &&
+                    service.inputView?.let {
+                        it.isAttachedToWindow && it.isShown && it.handleEvents && it.isLaidOut && !it.isLayoutRequested
+                    } == true &&
+                    (Build.VERSION.SDK_INT < 30 || editor.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) &&
                     service.currentInputEditorInfo?.fieldId == editor.id
             }
             val inputView = requireNotNull(service.inputView)
@@ -948,7 +953,14 @@ class ShuangpinAbbreviationRankingTest {
                         session.row.layoutParams = session.originalRowParams
                         session.row.requestLayout()
                     }
-                    activity?.finish()
+                    activity?.let { host ->
+                        try {
+                            host.getSystemService(InputMethodManager::class.java)
+                                .hideSoftInputFromWindow(host.window.decorView.windowToken, 0)
+                        } finally {
+                            host.finish()
+                        }
+                    }
                     FontProviders.provider = originalFontProvider
                     FontProviders.markNeedsRefresh()
                     prefs.keyboard.toolbarDynamicHeight.setValue(originalDynamicHeight)
@@ -956,6 +968,15 @@ class ShuangpinAbbreviationRankingTest {
                     prefs.keyboard.expandedCandidateGridSpanCount.setValue(originalPortraitSpanCount)
                     prefs.keyboard.expandedCandidateGridSpanCountLandscape.setValue(originalLandscapeSpanCount)
                     prefs.candidates.mode.setValue(originalMode)
+                }
+                // finish() returns before Android unbinds the editor. Let the
+                // service finish that handoff before restarting the daemon.
+                activity?.let { host ->
+                    val editorId = ui?.editor?.id
+                    awaitUi("the test editor released its input connection") {
+                        host.isDestroyed && (editorId == null ||
+                            runningService()?.currentInputEditorInfo?.fieldId != editorId)
+                    }
                 }
                 instrumentation.waitForIdleSync()
                 scene.usesRealEditor = false
@@ -1007,7 +1028,9 @@ class ShuangpinAbbreviationRankingTest {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             onMain {
                 inputView.service.finishComposing()
-                editor.setText("")
+                // Replacing the Editable restarts the input connection. Clear
+                // it in place so a late restart cannot reset the next code.
+                editor.text.clear()
                 editor.setSelection(0)
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -1138,6 +1161,8 @@ class ShuangpinAbbreviationRankingTest {
                 helper.javaClass.getDeclaredMethod("hasPendingUpdates").apply { isAccessible = true }.invoke(helper)
             }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
             return "pending=${row.hasPendingAdapterUpdates()}; computingLayout=${row.isComputingLayout}; " +
+                "rowShown=${row.isShown}; attached=${row.isAttachedToWindow}; items=${row.adapter?.itemCount}; " +
+                "currentView=${inputView === runningService()?.inputView}; " +
                 "layoutRequested=${row.isLayoutRequested}; firstLayoutComplete=${field("mFirstLayoutComplete")}; " +
                 "dataSetChangedAfterLayout=${field("mDataSetHasChangedAfterLayout")}; adapterQueue=$adapterQueue; " +
                 "inputViewShown=${inputView.service.isInputViewShown}; viewShown=${inputView.isShown}; handles=${inputView.handleEvents}; " +
