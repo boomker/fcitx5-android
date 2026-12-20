@@ -74,11 +74,15 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.ClassRule
+import org.junit.Rule
 import org.junit.Test
 
 /** Real-dictionary ranking and native candidate identity, with all learning isolated. */
 class ShuangpinAbbreviationRankingTest {
+    // Each learning fixture restarts the native daemon. Bind and warm up the
+    // real editor for that fixture instead of sharing one IME across restarts.
+    @get:Rule val defaultIme = RequireDefaultImeRule()
+
     @Test
     fun completePairsKeepTheFirstRowAndTailConfirmationCommitsTheDisplayedWord() = withIsolatedLearning { scene ->
         val strip = AppPrefs.getInstance().keyboard.showPreeditSyllableStrip
@@ -1488,7 +1492,6 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     companion object {
-        @ClassRule @JvmField val defaultIme = RequireDefaultImeRule()
         private const val XIAOHE = "shuangpin-xiaohe"
         private const val TEST_CONTEXT_UID = -260023
         private const val READY_TIMEOUT_MS = 60_000L
