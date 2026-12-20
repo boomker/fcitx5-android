@@ -86,7 +86,12 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     @Keep
     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
-        launch { removeOutdated() }
+        launch {
+            mutex.withLock {
+                val trimmed = clbDb.withTransaction { removeOutdated() }
+                deleteClipboardCacheCopies(trimmed)
+            }
+        }
     }
 
     var lastEntry: ClipboardEntry? = null
@@ -184,12 +189,13 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 clbDao.updateTime(it.id, normalizedEntry.timestamp)
                 updated
             } ?: run {
-                val insertedEntry = clbDb.withTransaction {
+                val (insertedEntry, trimmed) = clbDb.withTransaction {
                     val rowId = clbDao.insert(normalizedEntry)
-                    removeOutdated()
+                    val trimmedMedia = removeOutdated()
                     // new entry can be deleted immediately if clipboard limit == 0
-                    clbDao.get(rowId) ?: normalizedEntry
+                    (clbDao.get(rowId) ?: normalizedEntry) to trimmedMedia
                 }
+                deleteClipboardCacheCopies(trimmed)
                 if (notifyListeners) {
                     updateLastEntry(insertedEntry)
                 }
@@ -402,10 +408,11 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun unpin(id: Int) {
         mutex.withLock {
-            clbDb.withTransaction {
+            val trimmed = clbDb.withTransaction {
                 clbDao.updatePinStatus(id, false)
                 removeOutdated()
             }
+            deleteClipboardCacheCopies(trimmed)
         }
     }
 
@@ -508,15 +515,24 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     suspend fun realDelete() {
-        val deletedMediaEntries = clbDao.getDeletedMediaEntries()
-        clbDao.realDelete()
-        deleteClipboardCacheCopies(deletedMediaEntries)
+        mutex.withLock {
+            val deleted = clbDb.withTransaction {
+                val entries = clbDao.getDeletedMediaEntries()
+                clbDao.realDelete()
+                entries
+            }
+            deleteClipboardCacheCopies(deleted.map { it.text })
+        }
     }
 
     suspend fun nukeTable() {
         withContext(coroutineContext) {
-            clbDb.clearAllTables()
-            updateItemCount()
+            mutex.withLock {
+                val uris = clbDao.getMediaUrisIncludingDeleted()
+                clbDb.clearAllTables()
+                updateItemCount()
+                deleteClipboardCacheCopies(uris)
+            }
         }
     }
 
@@ -586,7 +602,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
     }
 
-    private suspend fun removeOutdated() {
+    // Return cache candidates to the caller so no files are removed until the transaction commits.
+    private suspend fun removeOutdated(): List<String> {
         var deletedAny = false
         deletedAny = trimOutdatedEntries(
             clbDao.getAllUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE),
@@ -600,13 +617,16 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
             clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_REMOTE),
             remoteLimitPref.getValue()
         ) || deletedAny
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedMediaEntries(),
-            mediaLimitPref.getValue()
-        ) || deletedAny
-        if (deletedAny) {
+        val media = clbDao.getAllUnpinnedMediaEntries()
+        val ids = findClipboardIdsToTrim(media, mediaLimitPref.getValue())
+        // Only these rows are final. Batch large limit reductions within SQLite's bind limit.
+        ids.chunked(999).forEach { clbDao.deleteTrimmedEntries(it) }
+        if (deletedAny || ids.isNotEmpty()) {
             updateItemCount()
         }
+        if (ids.isEmpty()) return emptyList()
+        val trimmedIds = ids.toSet()
+        return media.mapNotNull { if (it.id in trimmedIds) it.text else null }
     }
 
     private suspend fun trimOutdatedEntries(entries: List<ClipboardEntry>, limit: Int): Boolean {
@@ -627,15 +647,12 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
     }
 
-    private suspend fun deleteClipboardCacheCopies(entries: Collection<ClipboardEntry>) {
-        val candidates = entries.map { it.text }
-            .filter { it.startsWith("content://") || it.startsWith("file://") }
-            .distinct()
-        if (candidates.isEmpty()) return
-
-        val retained = candidates.filter { clbDao.hasActiveEntryWithText(it) }.toSet()
+    private suspend fun deleteClipboardCacheCopies(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        // Both active rows and pending Snackbar deletions still need their shared copies.
+        val retained = clbDao.getMediaUrisIncludingDeleted().toSet()
         withContext(Dispatchers.IO) {
-            candidates.filterNot(retained::contains).forEach { rawUri ->
+            (uris.toSet() - retained).forEach { rawUri ->
                 runCatching { deleteClipboardCacheFile(appContext, rawUri) }
                     .onFailure { Timber.w(it, "Failed to delete clipboard cache file: %s", rawUri) }
             }

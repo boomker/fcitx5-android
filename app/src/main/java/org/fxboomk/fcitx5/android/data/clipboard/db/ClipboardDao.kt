@@ -179,6 +179,9 @@ interface ClipboardDao {
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=1 WHERE id in (:ids)")
     suspend fun markAsDeleted(vararg ids: Int)
 
+    @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE id IN (:ids) AND pinned=0 AND deleted=0")
+    suspend fun deleteTrimmedEntries(ids: List<Int>)
+
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET DELETED=1 WHERE timestamp<:timestamp AND pinned=0 AND deleted=0")
     suspend fun markUnpinnedAsDeletedEarlierThan(timestamp: Long)
 
@@ -195,8 +198,8 @@ interface ClipboardDao {
     suspend fun getDeletedMediaEntries(): List<ClipboardEntry>
 
     @Query(
-        "SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE text=:text AND deleted=0)"
+        "SELECT DISTINCT text FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE text LIKE 'content://%' OR text LIKE 'file://%'"
     )
-    suspend fun hasActiveEntryWithText(text: String): Boolean
+    suspend fun getMediaUrisIncludingDeleted(): List<String>
 }
