@@ -95,7 +95,7 @@ internal fun protectedCandidateRowWidthLimits(
     return IntArray(candidates.size) { low }
 }
 
-/** Keep the best abbreviation in score order if visible, otherwise reserve the final slot. */
+/** Keep the leading candidate and reserve the last slot for an unseen best abbreviation when possible. */
 internal fun placeAbbreviationCandidateInRow(
     candidates: Array<CandidateWord>,
     availableWidth: Int,
@@ -116,16 +116,9 @@ internal fun placeAbbreviationCandidateInRow(
     if (availableWidth <= 0 || maxCandidateCount <= 0) return emptyArray()
     val divider = dividerWidth.coerceAtLeast(0)
     val capacity = minOf(maxCandidateCount, (availableWidth / (divider + 1)).coerceAtLeast(1))
-    fun place(fallback: CandidateWord?): Array<CandidateWord> {
-        if (capacity == 1 && ordered.any { it.isLuaCandidate }) {
-            // A reservation must not replace the higher-ranked trigger word.
-            // Learned ranking already arrives in native order.
-            return arrayOf(ordered.first())
-        }
-        if (capacity == 1) return arrayOf(ordered.first().takeIf {
-            !it.isDeferredFallback && (it.isFallback || it.isPreferredFallback)
-        } ?: best)
+    if (capacity == 1) return arrayOf(ordered.first())
 
+    fun place(fallback: CandidateWord?): Array<CandidateWord> {
         val natural = if (fallback != null) {
             placeFallbackCandidateInRow(ordered, availableWidth, divider, capacity, measureCandidateWidth)
         } else {

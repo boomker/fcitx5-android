@@ -207,6 +207,99 @@ int main() {
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), config);
     frontend.resetInputContext();
+
+    // The strip only offers complete final syllables. The preedit and the
+    // expanded panel still represent a pending initial.
+    const auto stripLabels = [&projected]() {
+      std::vector<std::string> labels;
+      for (const auto &action : projected()) {
+        labels.push_back(action.isSeparator ? "|" : action.text);
+      }
+      return labels;
+    };
+    sendCompact(static_cast<KeySym>(0x0200e100));
+    const auto typeKeys = [&frontend](std::string_view keys) {
+      for (char key : keys) {
+        frontend.keyEvent(Key(static_cast<KeySym>(key), KeyState::Virtual),
+                          false, 0);
+      }
+    };
+    typeKeys("h");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "h");
+    FCITX_ASSERT(projected().empty());
+    frontend.resetInputContext();
+    typeKeys("buh");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bu h");
+    FCITX_ASSERT(stripLabels() == std::vector<std::string>{"bu"});
+    confirmProjected("bu");
+    FCITX_ASSERT(projected().empty());
+    const auto pendingTabs = syllables();
+    FCITX_ASSERT(std::any_of(pendingTabs.begin(), pendingTabs.end(),
+                             [](const auto &item) { return item.text() == "h"; }));
+    typeKeys("u");
+    FCITX_ASSERT(stripLabels() == std::vector<std::string>{"hu"});
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(projected().empty());
+    frontend.resetInputContext();
+    for (const auto input : {"bu'h", "buh'", "bui", "buu", "buv"}) {
+      typeKeys(input);
+      FCITX_ASSERT(stripLabels() == std::vector<std::string>{"bu"}) << input;
+      frontend.resetInputContext();
+    }
+    for (const auto tail : {"a", "e", "o", "hu"}) {
+      typeKeys("bu");
+      typeKeys(tail);
+      FCITX_ASSERT((stripLabels() == std::vector<std::string>{"bu", "|", tail}))
+          << tail;
+      confirmProjected(tail);
+      FCITX_ASSERT(stripLabels() == std::vector<std::string>{"bu"});
+      frontend.resetInputContext();
+    }
+    // A mixed bu+h+u reading must remain selectable behind the complete pairs.
+    // The single-character reading of 许 cannot override the phrase 不许.
+    const auto rankOf = [&frontend](std::string_view text) {
+      const auto words = frontend.getCandidates(0, 128);
+      const auto it = std::find_if(words.begin(), words.end(),
+                                   [text](const auto &word) {
+                                     return word.text == text;
+                                   });
+      return it == words.end() ? -1 : static_cast<int>(it - words.begin());
+    };
+    typeKeys("buhu");
+    FCITX_ASSERT(rankOf("不糊") == 0);
+    FCITX_ASSERT(rankOf("不许") == -1);
+    for (const auto word : {"不护", "不互"}) {
+      const auto rank = rankOf(word);
+      FCITX_ASSERT(rank > 0 && rank < 5) << word;
+      FCITX_ASSERT(rankOf("不合适") > rank);
+    }
+    confirmProjected("hu");
+    FCITX_ASSERT(rankOf("不糊") == 0);
+    FCITX_ASSERT(rankOf("不许") == -1);
+    FCITX_ASSERT(rankOf("不合适") == -1);
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(rankOf("不合适") > rankOf("不糊"));
+    frontend.resetInputContext();
+    typeKeys("bu'hu");
+    FCITX_ASSERT(rankOf("不糊") == 0);
+    confirmProjected("hu");
+    FCITX_ASSERT(rankOf("不许") == -1);
+    frontend.resetInputContext();
+    typeKeys("buxu");
+    confirmProjected("xu");
+    FCITX_ASSERT(rankOf("不许") >= 0);
+    frontend.resetInputContext();
+    sendCompact(static_cast<KeySym>(0x0200e101));
+    // The WE key contains both the unfinished w and the complete vowel e.
+    for (int index : {16, 4, 1}) {
+      sendCompact(static_cast<KeySym>(0x0200e000 + index));
+    }
+    const auto mixed = stripLabels();
+    const auto divider = std::find(mixed.begin(), mixed.end(), "|");
+    FCITX_ASSERT(divider != mixed.end() && mixed.end() - divider == 2 &&
+                 mixed.back() == "e");
+    frontend.resetInputContext();
+
     typeNiHao();
     FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
     FCITX_ASSERT(!ic->inputPanel().preedit().empty());

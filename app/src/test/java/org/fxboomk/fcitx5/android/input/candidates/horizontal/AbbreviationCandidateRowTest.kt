@@ -118,8 +118,11 @@ class AbbreviationCandidateRowTest {
     }
 
     @Test
-    fun `one available slot shows the best abbreviation without a correction`() {
-        assertEquals(listOf(6), row(words(), width = 50, slots = 1).map { it.nativeIndex })
+    fun `one available slot keeps the native head including a leading abbreviation`() {
+        for (best in listOf(0, 6)) {
+            val source = words(best = best)
+            assertEquals(source.first(), row(source, width = 50, slots = 1).single())
+        }
     }
 
     @Test
@@ -139,13 +142,17 @@ class AbbreviationCandidateRowTest {
     }
 
     @Test
-    fun `one slot retains abbreviation priority over a lower scoring correction`() {
+    fun `one slot keeps the native head and leaves both hints for later pages`() {
         val source = words(fallback = 4)
         val actual = row(source, width = 100, slots = 1)
-        assertEquals(listOf(6), actual.map { it.nativeIndex })
+        assertEquals(source.first(), actual.single())
         val next = nativeCandidateContinuation(0, actual, emptySet())
-        val later = nativeCandidatesAfterConsumedFallbacks(source, next.nextOffset, next.excludedIndices, false)
+        val later = nativeCandidatesAfterConsumedFallbacks(
+            source.drop(next.nextOffset).toTypedArray(), next.nextOffset, next.excludedIndices, isInitialRow = false,
+        )
         assertTrue(later.any { it.isFallback })
+        assertTrue(later.any { it.isBestAbbreviation })
+        assertEquals(source.toList(), (actual + later).toList())
     }
 
     @Test
@@ -217,7 +224,8 @@ class AbbreviationCandidateRowTest {
         for (slots in listOf(1, 2, 3, 4, 6)) {
             val actual = row(source, width = slots * 50, slots = slots)
             assertFalse(actual.any { it.isPreferredFallback || it.isDeferredFallback })
-            assertTrue(actual.any { it.isBestAbbreviation })
+            if (slots == 1) assertEquals(source[1], actual.single())
+            else assertTrue(actual.any { it.isBestAbbreviation })
         }
         assertEquals(source.toList(),
             nativeCandidatesAfterConsumedFallbacks(source, 0, emptySet(), false).toList())

@@ -8,14 +8,17 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.allViews
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,6 +63,7 @@ import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidat
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.font.FontProviderApi
 import org.fxboomk.fcitx5.android.input.font.FontProviders
+import org.fxboomk.fcitx5.android.input.preedit.SyllableStrip
 import org.fxboomk.fcitx5.android.input.config.UserConfigFiles
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
@@ -72,6 +76,83 @@ import org.junit.Test
 
 /** Real-dictionary ranking and native candidate identity, with all learning isolated. */
 class ShuangpinAbbreviationRankingTest {
+    @Test
+    fun completePairsKeepTheFirstRowAndTailConfirmationCommitsTheDisplayedWord() = withIsolatedLearning { scene ->
+        val strip = AppPrefs.getInstance().keyboard.showPreeditSyllableStrip
+        val original = strip.getValue()
+        try {
+            onMain { strip.setValue(true) }
+            withEditor(scene, rowWidthDp = 300, fontSizeSp = 16f, maxSpanCount = 5) { ui ->
+                scene.api {
+                    setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                        getOrCreate("PreeditMode").value = "Do not show"
+                        getOrCreate("PinyinAnnotation").value = "Do not show"
+                        getOrCreate("PartialSpLength").value = "2"
+                        getOrCreate("Fuzzy").getOrCreate("Correction").value = "QWERTY"
+                        getOrCreate("SymbolsEnabled").value = "True"
+                    })
+                    reset()
+                }
+                fun choices() = ui.inputView.allViews.filterIsInstance<SyllableStrip>()
+                    .flatMap { it.allViews.filterIsInstance<TextView>() }
+                    .filter { it.isShown && it.isClickable }.toList()
+
+                suspend fun tap(letter: String) {
+                    fun key() = ui.inputView.allViews.filterIsInstance<TextKeyView>()
+                        .firstOrNull { it.isShown && it.mainText.text.toString().equals(letter, ignoreCase = true) }
+                    awaitUi("visible $letter key") { key() != null }
+                    onMain {
+                        val view = requireNotNull(key())
+                        val now = SystemClock.uptimeMillis()
+                        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                            val event = MotionEvent.obtain(now, now + action * 16L, action, view.width / 2f, view.height / 2f, 0)
+                            try {
+                                assertTrue(view.onTouchEvent(event))
+                            } finally {
+                                event.recycle()
+                            }
+                        }
+                    }
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                }
+                for (letter in listOf("b", "u", "h")) tap(letter)
+                ui.awaitRow("buh keeps bu without an incomplete h") {
+                    choices().map { it.text.toString() } == listOf("bu") &&
+                        ui.visibleHolders().any { it.text == "不会" }
+                }
+                tap("u")
+                ui.awaitRow("both complete syllables") {
+                    choices().map { it.text.toString() } == listOf("bu", "hu")
+                }
+                val first = ui.awaitStableRow("complete bu hu candidates") { row ->
+                    row.candidates.firstOrNull()?.text == "不糊" &&
+                        row.candidates.map { it.text }.containsAll(listOf("不护", "不互"))
+                }
+                assertTrue(scene.api { allCandidates() }.any { it.text == "不合适" })
+                onMain { assertTrue(choices().single { it.text.toString() == "hu" }.performClick()) }
+                ui.awaitRow("only bu remains after confirming hu") {
+                    choices().map { it.text.toString() } == listOf("bu")
+                }
+                val confirmed = ui.awaitStableRow("confirmed bu hu candidates") {
+                    it.candidates.firstOrNull()?.text == "不糊"
+                }
+                assertFalse(scene.api { allCandidates() }.any { it.text == "不许" || it.text == "不合适" })
+                Log.i("ShuangpinRanking", "buhu=${first.candidates.map { it.text }} hu=${confirmed.candidates.map { it.text }}")
+                onMain {
+                    val head = ui.visibleHolders().first()
+                    assertEquals("不糊", head.text)
+                    assertTrue(head.itemView.performClick())
+                }
+                awaitUi("the actual editor committed 不糊", { ui.editorDiagnostics() }) {
+                    ui.editor.text.toString() == "不糊" &&
+                        BaseInputConnection.getComposingSpanStart(ui.editor.text) == -1 && choices().isEmpty()
+                }
+            }
+        } finally {
+            onMain { strip.setValue(original) }
+        }
+    }
+
     @Test
     fun oneLearnedCompletionCanOutrankTheBestThreeInitialAbbreviation() = withIsolatedLearning { scene ->
         val before = scene.candidates("wum")

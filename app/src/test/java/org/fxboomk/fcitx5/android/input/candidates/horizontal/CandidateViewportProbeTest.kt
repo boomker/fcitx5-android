@@ -232,6 +232,21 @@ class CandidateViewportProbeTest {
     }
 
     @Test
+    fun oneSlotKeepsTheFirstEligibleNativeIndexWhenTheBestIsAppended() {
+        val input = snapshot(
+            word(0, "延后纠错").copy(isDeferredFallback = true),
+            word(1, "完整双拼"), word(2, "其他"),
+            word(100, "最佳简拼").copy(isAbbreviation = true, isBestAbbreviation = true), total = 140,
+        )
+        val result = abbreviationProbe(input, width = 50, slots = 1)
+        assertArrayEquals(intArrayOf(1), result.firstPageIndices)
+        assertFalse(result.needsMoreCandidates)
+        val next = nativeCandidateContinuation(0, result.candidates, emptySet())
+        assertEquals(0, next.nextOffset)
+        assertEquals(setOf(1), next.excludedIndices)
+    }
+
+    @Test
     fun aDeepAppendedBestDoesNotPretendToConsumeTheNativePrefixBoundary() {
         val source = (0 until 6).map { word(it, "补全$it") } +
             word(100, "最佳简拼").copy(isAbbreviation = true, isBestAbbreviation = true)

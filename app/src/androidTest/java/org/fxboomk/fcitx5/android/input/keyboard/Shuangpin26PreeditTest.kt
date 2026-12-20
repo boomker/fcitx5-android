@@ -37,6 +37,73 @@ import org.junit.Test
 /** Verify ordinary 26-key input uses the same ordered confirmations as 18-key. */
 class Shuangpin26PreeditTest {
     @Test
+    fun polyphonicWordsRespectBothShuangpinLayouts() = withIme {
+        setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+            getOrCreate("PartialSpLength").value = "2"
+        })
+        for (compact in listOf(false, true)) {
+            reset()
+            setCompact(compact)
+            suspend fun candidates(code: String): List<String> {
+                reset()
+                if (compact) {
+                    for (letter in code) {
+                        val group = Shuangpin18Keys.groups.indexOfFirst { letter in it }
+                        assertTrue(group >= 0)
+                        val key = KeySym(0x0200E000 + group)
+                        sendKey(key, KeyStates.Virtual)
+                        sendKey(key, KeyStates.Virtual, up = true)
+                    }
+                } else {
+                    typeCode(code)
+                }
+                return allCandidates().map { it.text }
+            }
+            for ((code, expected, wrong) in listOf(
+                Triple("buhu", "不糊", "不许"),
+                Triple("vhda", "长大", "长城"),
+                Triple("ihig", "长城", "长大"),
+                Triple("vhd", "长大", "长度"),
+                Triple("ihd", "长度", "长大"),
+                Triple("ii", "长城", "长大"),
+            )) {
+                val words = candidates(code)
+                assertTrue("$code compact=$compact missing $expected", expected in words)
+                assertFalse("$code compact=$compact leaked $wrong", wrong in words)
+            }
+            assertFalse("长大" in candidates("ihda"))
+            assertFalse("长城" in candidates("vhig"))
+            assertTrue("不许" in candidates("buxu"))
+        }
+    }
+
+    @Test
+    fun fullPinyinFiltersConflictingReadingsAndKeepsValidAlternates() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("PartialSpLength").value = "2"
+        })
+        for ((code, word, expected) in listOf(
+            Triple("buhu", "不许", false),
+            Triple("bu'hu", "不许", false),
+            Triple("buxu", "不许", true),
+            Triple("tezhang", "特长", false),
+            Triple("techang", "特长", true),
+            Triple("zhangd", "长大", true),
+            Triple("changd", "长大", false),
+            Triple("chch", "长城", true),
+            Triple("zhch", "长城", false),
+            Triple("chaoyang", "朝阳", true),
+            Triple("zhaoyang", "朝阳", true),
+        )) {
+            reset()
+            typeCode(code)
+            val words = allCandidates()
+            assertTrue("No candidates for $code", words.isNotEmpty())
+            assertEquals("$code / $word", expected, words.any { it.text == word })
+        }
+    }
+
+    @Test
     fun compactInitialsRejectUnrequestedRetroflexWhileKeepingCommonWords() = withIme {
         setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("PartialSpLength").value = "3"
