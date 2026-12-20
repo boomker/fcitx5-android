@@ -25,6 +25,7 @@ import org.fxboomk.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.prefs.ManagedPreference
 import org.fxboomk.fcitx5.android.utils.ClipboardSourceDeletionTarget
+import org.fxboomk.fcitx5.android.utils.ClipboardUriStore.deleteClipboardCacheFile
 import org.fxboomk.fcitx5.android.utils.ClipboardUriStore.deleteClipboardSourceFile
 import org.fxboomk.fcitx5.android.utils.ClipboardUriStore.normalizeClipboardText
 import org.fxboomk.fcitx5.android.utils.ClipboardUriStore.originalClipboardTextOrEmpty
@@ -507,7 +508,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     suspend fun realDelete() {
+        val deletedMediaEntries = clbDao.getDeletedMediaEntries()
         clbDao.realDelete()
+        deleteClipboardCacheCopies(deletedMediaEntries)
     }
 
     suspend fun nukeTable() {
@@ -620,6 +623,21 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
             targets.forEach { target ->
                 runCatching { deleteClipboardSourceFile(appContext, target) }
                     .onFailure { Timber.w(it, "Failed to delete clipboard source file: %s", target.rawUri) }
+            }
+        }
+    }
+
+    private suspend fun deleteClipboardCacheCopies(entries: Collection<ClipboardEntry>) {
+        val candidates = entries.map { it.text }
+            .filter { it.startsWith("content://") || it.startsWith("file://") }
+            .distinct()
+        if (candidates.isEmpty()) return
+
+        val retained = candidates.filter { clbDao.hasActiveEntryWithText(it) }.toSet()
+        withContext(Dispatchers.IO) {
+            candidates.filterNot(retained::contains).forEach { rawUri ->
+                runCatching { deleteClipboardCacheFile(appContext, rawUri) }
+                    .onFailure { Timber.w(it, "Failed to delete clipboard cache file: %s", rawUri) }
             }
         }
     }

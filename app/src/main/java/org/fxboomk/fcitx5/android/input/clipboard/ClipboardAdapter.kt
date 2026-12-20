@@ -20,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.paging.PagingDataAdapter
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,6 +250,10 @@ abstract class ClipboardAdapter(
                     if (holder.boundThumbnailKey == thumbnailKey) {
                         holder.entryUi.setEntry(displayText, entry.pinned, bitmap)
                         holder.entryUi.setDragHandleVisible(draggable)
+                        holder.itemView.post {
+                            if (holder.boundThumbnailKey != thumbnailKey) return@post
+                            relayoutAfterEntryUpdate(holder)
+                        }
                     }
                 }
             }
@@ -280,6 +285,12 @@ abstract class ClipboardAdapter(
                 true
             }
         }
+    }
+
+    internal fun relayoutAfterEntryUpdate(holder: ViewHolder) {
+        holder.itemView.requestLayout()
+        val recyclerView = holder.itemView.parent as? RecyclerView ?: return
+        (recyclerView.layoutManager as? StaggeredGridLayoutManager)?.invalidateSpanAssignments()
     }
 
     private fun showEntryMenu(

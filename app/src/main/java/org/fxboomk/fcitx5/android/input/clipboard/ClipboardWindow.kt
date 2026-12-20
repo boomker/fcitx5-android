@@ -285,8 +285,10 @@ class ClipboardWindow(
         finishFavoriteDrag()
         currentCategory = category
         if (category != ClipboardCategory.Favorites) lastClipboardCategory = category
-        (ui.recyclerView.layoutManager as StaggeredGridLayoutManager).spanCount =
-            if (category == ClipboardCategory.Favorites) 1 else 2
+        (ui.recyclerView.layoutManager as StaggeredGridLayoutManager).apply {
+            spanCount = if (category == ClipboardCategory.Favorites) 1 else 2
+            invalidateSpanAssignments()
+        }
         ui.setSelectedCategory(category)
         stateMachine.push(
             ClipboardListeningUpdated,

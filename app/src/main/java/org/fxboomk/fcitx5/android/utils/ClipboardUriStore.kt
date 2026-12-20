@@ -96,6 +96,18 @@ object ClipboardUriStore {
         }
     }
 
+    fun deleteClipboardCacheFile(context: Context, raw: String): Boolean {
+        val uri = raw.toClipboardUriOrNull() ?: return false
+        if (uri.authority != context.packageName + FILE_PROVIDER_SUFFIX) return false
+        val pathSegments = uri.pathSegments
+        if (pathSegments.size != 2 || pathSegments[0] != CACHE_DIR) return false
+
+        val root = cacheRoot(context).canonicalFile
+        val target = File(root, pathSegments[1]).canonicalFile
+        if (target.parentFile != root) return false
+        return !target.exists() || target.delete()
+    }
+
     fun isClipboardSourceWithinRoot(context: Context, raw: String, root: String): Boolean {
         val uri = raw.toClipboardUriOrNull() ?: return false
         val rootUri = root.toClipboardUriOrNull() ?: return false

@@ -187,4 +187,16 @@ interface ClipboardDao {
 
     @Query("DELETE FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=1")
     suspend fun realDelete()
+
+    @Query(
+        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE (text LIKE 'content://%' OR text LIKE 'file://%') AND deleted=1"
+    )
+    suspend fun getDeletedMediaEntries(): List<ClipboardEntry>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} " +
+            "WHERE text=:text AND deleted=0)"
+    )
+    suspend fun hasActiveEntryWithText(text: String): Boolean
 }
