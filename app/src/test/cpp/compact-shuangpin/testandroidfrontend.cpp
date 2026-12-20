@@ -358,32 +358,57 @@ int main() {
     FCITX_ASSERT(ic->inputPanel().preedit().toString().starts_with("bi "));
     frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
     auto first = syllables();
-    FCITX_ASSERT(std::any_of(first.begin(), first.end(), [](const auto &a) {
-      return a.text() == "bi";
-    }));
+    FCITX_ASSERT(std::any_of(first.begin(), first.end(),
+                             [](const auto &a) { return a.text() == "bi"; }));
+    frontend.resetInputContext();
+
+    // Keys appended after confirmations must be removed before the last
+    // confirmation is made available again.
+    typeNiHao();
+    confirm("bi");
+    confirm("hua");
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx");
+    sendCompact(static_cast<KeySym>(0x0200e010)); // BN (n)
+    sendCompact(static_cast<KeySym>(0x0200e005)); // IO (i)
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx ni")
+        << ic->inputPanel().preedit().toString();
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx b")
+        << ic->inputPanel().preedit().toString();
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx")
+        << ic->inputPanel().preedit().toString();
+    FCITX_ASSERT(syllables().empty());
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    const auto restoredAfterTyped = syllables();
+    FCITX_ASSERT(
+        std::any_of(restoredAfterTyped.begin(), restoredAfterTyped.end(),
+                    [](const auto &action) { return action.text() == "hua"; }));
     frontend.resetInputContext();
 
     // Tail actions retain their input range. Confirming the last pair first
     // must leave the first pair pending, and undo follows confirmation order.
     typeNiHao();
     const auto tailFirst = projected();
-    const auto tailAction = std::find_if(
-        tailFirst.begin(), tailFirst.end(), [](const auto &action) {
-          return action.text == "hua";
-        });
+    const auto tailAction =
+        std::find_if(tailFirst.begin(), tailFirst.end(),
+                     [](const auto &action) { return action.text == "hua"; });
     FCITX_ASSERT(tailAction != tailFirst.end());
     frontend.triggerCandidateListTabAction(tailAction->id);
     FCITX_ASSERT(ic->inputPanel().preedit().toString().ends_with(" hx"))
         << ic->inputPanel().preedit().toString();
     const auto afterTail = projected();
     FCITX_ASSERT(!afterTail.empty());
-    FCITX_ASSERT(std::none_of(afterTail.begin(), afterTail.end(),
-                              [](const auto &action) { return action.text == "hua"; }));
+    FCITX_ASSERT(
+        std::none_of(afterTail.begin(), afterTail.end(),
+                     [](const auto &action) { return action.text == "hua"; }));
     const auto pendingHead = syllables();
-    FCITX_ASSERT(std::any_of(pendingHead.begin(), pendingHead.end(),
-                             [](const auto &action) { return action.text() == "bi"; }));
-    FCITX_ASSERT(std::any_of(pendingHead.begin(), pendingHead.end(),
-                             [](const auto &action) { return action.text() == "ni"; }));
+    FCITX_ASSERT(
+        std::any_of(pendingHead.begin(), pendingHead.end(),
+                    [](const auto &action) { return action.text() == "bi"; }));
+    FCITX_ASSERT(
+        std::any_of(pendingHead.begin(), pendingHead.end(),
+                    [](const auto &action) { return action.text() == "ni"; }));
     confirm("bi");
     FCITX_ASSERT(ic->inputPanel().preedit().toString() == "bi hx");
     FCITX_ASSERT(projected().empty());

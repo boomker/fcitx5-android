@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CandidateWord
+import org.fxboomk.fcitx5.android.core.CandidateViewportSnapshot
 import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
 import org.fxboomk.fcitx5.android.core.FcitxAPI
@@ -553,14 +554,38 @@ class ShuangpinAbbreviationRankingTest {
 
                 // A horizontal row supplies explicit native IDs; floating mode
                 // must restore the automatic policy without promoting rare English.
-                val measured = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
-                assertTrue("The custom scheme must use native viewport paging", measured.foldingEnabled)
-                val firstRow = measured.candidates.filter { it.symbolSourceId < 0 && it.text != "ywca" }
-                    .take(2).map { it.nativeIndex }.toIntArray()
-                assertEquals(2, firstRow.size)
-                assertTrue(setCandidateViewportIfCurrent(measured.revision, 2, firstRow, -1))
-                val floating = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
-                assertTrue(setCandidateViewportIfCurrent(floating.revision, 0, intArrayOf(), -2))
+                suspend fun applyViewport(automatic: Boolean) {
+                    fun indices(snapshot: CandidateViewportSnapshot): IntArray =
+                        if (automatic) intArrayOf() else snapshot.candidates
+                            .filter { it.symbolSourceId < 0 && it.text != "ywca" }
+                            .take(2).map { it.nativeIndex }.toIntArray().also { assertEquals(2, it.size) }
+
+                    val size = if (automatic) 0 else 2
+                    val symbol = if (automatic) -2 else -1
+                    val measured = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
+                    assertTrue("The custom scheme must use native viewport paging", measured.foldingEnabled)
+                    val firstRow = indices(measured)
+                    if (setCandidateViewportIfCurrent(measured.revision, size, firstRow, symbol)) return
+
+                    // Two-key Shuangpin rebuilds its candidate list when the
+                    // quota changes (6 <-> 2). That invalidates this revision
+                    // and its indices; only a proven replacement permits one
+                    // further submission, using identities from the new list.
+                    val refreshed = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
+                    val diagnostics = "automatic=$automatic; revision=${measured.revision}->${refreshed.revision}; " +
+                        "folding=${refreshed.foldingEnabled}; preedit=$clientPreeditCached"
+                    assertTrue("The viewport was rejected without a list replacement: $diagnostics",
+                        refreshed.revision > measured.revision)
+                    assertTrue("The replacement lost native viewport paging: $diagnostics", refreshed.foldingEnabled)
+                    assertEquals("The viewport transition changed the input: $diagnostics", "yw",
+                        clientPreeditCached.toString().replace(" ", ""))
+                    assertFalse("A replaced viewport accepted stale native identities: $diagnostics",
+                        setCandidateViewportIfCurrent(measured.revision, size, firstRow, symbol))
+                    assertTrue("The replacement rejected its own native identities: $diagnostics",
+                        setCandidateViewportIfCurrent(refreshed.revision, size, indices(refreshed), symbol))
+                }
+                applyViewport(automatic = false)
+                applyViewport(automatic = true)
 
                 suspend fun currentPage(): FcitxEvent.PagedCandidateEvent.Data = coroutineScope {
                     val next = async(start = CoroutineStart.UNDISPATCHED) {
@@ -829,7 +854,10 @@ class ShuangpinAbbreviationRankingTest {
         try {
             scene.clearSyntheticContext()
             onMain {
-                prefs.candidates.mode.setValue(FloatingCandidatesMode.InputDevice)
+                // This fixture measures the on-screen row. InputDevice retains
+                // the previous test's physical-keyboard state and can leave
+                // InputView attached but hidden and no longer handling events.
+                prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
                 prefs.keyboard.horizontalCandidateStyle.setValue(candidateStyle)
                 maxSpanCount?.let {
                     prefs.keyboard.expandedCandidateGridSpanCount.setValue(it)
@@ -877,8 +905,13 @@ class ShuangpinAbbreviationRankingTest {
             }
             scene.awaitRealEditorInputMethod()
             instrumentation.waitForIdleSync()
+            // Subtype changes can finish the preceding input view after the
+            // initial show request. Show the settled editor before capturing
+            // the view whose real layout and candidate identities we test.
+            onMain { host.getSystemService(InputMethodManager::class.java).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
             awaitUi("final attached input method view") {
-                service.inputView?.let { it.isAttachedToWindow && it.isShown } == true &&
+                service.isInputViewShown &&
+                    service.inputView?.let { it.isAttachedToWindow && it.isShown && it.handleEvents } == true &&
                     service.currentInputEditorInfo?.fieldId == editor.id
             }
             val inputView = requireNotNull(service.inputView)
@@ -956,6 +989,18 @@ class ShuangpinAbbreviationRankingTest {
         }
         private val applyingViewport = HorizontalCandidateComponent::class.java.getDeclaredField("viewportApplying")
             .apply { isAccessible = true }
+        private val completedGeometry = HorizontalCandidateComponent::class.java.getDeclaredField("completedViewportGeometry")
+            .apply { isAccessible = true }
+        private val currentGeometry = HorizontalCandidateComponent::class.java.getDeclaredMethod("viewportGeometry")
+            .apply { isAccessible = true }
+        private val completedSource = HorizontalCandidateComponent::class.java.getDeclaredField("completedViewportSource")
+            .apply { isAccessible = true }
+        private val currentSource = HorizontalCandidateComponent::class.java.getDeclaredField("nativeCandidateSnapshot")
+            .apply { isAccessible = true }
+        private val completedInputVersion = HorizontalCandidateComponent::class.java.getDeclaredField("completedViewportInputVersion")
+            .apply { isAccessible = true }
+        private val currentInputVersion = HorizontalCandidateComponent::class.java.getDeclaredField("viewportInputVersion")
+            .apply { isAccessible = true }
 
         suspend fun type(code: String) {
             scene.api { focus(); reset() }
@@ -973,11 +1018,13 @@ class ShuangpinAbbreviationRankingTest {
                     serviceComposingText().isEmpty() && serviceComposingRange().let { it[0] == it[1] }
             }
             scene.awaitRealEditorInputMethod()
-            scene.typeRealEditorCode(code)
-            awaitRow("visible $code candidates") {
-                row.isShown && row.width in 1..(row.layoutParams.width + 2) &&
-                    visibleHolders().isNotEmpty()
+            awaitUi("the real keyboard handles input before typing $code", { editorDiagnostics() }) {
+                inputView === runningService()?.inputView && inputView.service.isInputViewShown &&
+                    inputView.isShown && inputView.isAttachedToWindow && inputView.handleEvents &&
+                    inputView.service.currentInputEditorInfo?.fieldId == editor.id
             }
+            scene.typeRealEditorCode(code)
+            awaitStableRow("visible $code candidates") { true }
             awaitComposingEditor()
         }
 
@@ -1005,7 +1052,8 @@ class ShuangpinAbbreviationRankingTest {
                 "clientPreedit='${scene.clientPreeditNow()}'; focused=${editor.hasFocus()}; " +
                 "fieldId=${editor.id}; serviceFieldId=${runningService()?.currentInputEditorInfo?.fieldId}; " +
                 "serviceComposingText='${serviceComposingText()}'; serviceComposing=${serviceComposingRange().contentToString()}; " +
-                "inputConnection=${inputView.service.currentInputConnection}; inputStarted=${inputView.service.currentInputStarted}"
+                "inputConnection=${inputView.service.currentInputConnection}; inputStarted=${inputView.service.currentInputStarted}; " +
+                "inputViewShown=${inputView.service.isInputViewShown}; viewShown=${inputView.isShown}; handles=${inputView.handleEvents}"
 
         fun visibleHolders(): List<CandidateViewHolder> {
             val rect = Rect()
@@ -1020,7 +1068,11 @@ class ShuangpinAbbreviationRankingTest {
         fun boundRowSnapshot(revision: Long): CandidateRowSnapshot? {
             if (inputView !== runningService()?.inputView || !inputView.isAttachedToWindow ||
                 !row.isShown || !row.isAttachedToWindow || row.isComputingLayout || row.isLayoutRequested ||
-                row.hasPendingAdapterUpdates() || applyingViewport.getBoolean(horizontalCandidate) || row.width <= 0) return null
+                row.hasPendingAdapterUpdates() || applyingViewport.getBoolean(horizontalCandidate) ||
+                row.width != row.layoutParams.width || row.measuredWidth != row.layoutParams.width || row.width <= 0 ||
+                completedSource.get(horizontalCandidate) !== currentSource.get(horizontalCandidate) ||
+                completedGeometry.get(horizontalCandidate) != currentGeometry.invoke(horizontalCandidate) ||
+                completedInputVersion.getLong(horizontalCandidate) != currentInputVersion.getLong(horizontalCandidate)) return null
             val adapter = row.adapter as? HorizontalCandidateViewAdapter ?: return null
             val visible = visibleHolders()
             if (visible.isEmpty() || visible.size != adapter.itemCount) return null
@@ -1087,7 +1139,12 @@ class ShuangpinAbbreviationRankingTest {
             }.getOrElse { "unavailable:${it.javaClass.simpleName}" }
             return "pending=${row.hasPendingAdapterUpdates()}; computingLayout=${row.isComputingLayout}; " +
                 "layoutRequested=${row.isLayoutRequested}; firstLayoutComplete=${field("mFirstLayoutComplete")}; " +
-                "dataSetChangedAfterLayout=${field("mDataSetHasChangedAfterLayout")}; adapterQueue=$adapterQueue"
+                "dataSetChangedAfterLayout=${field("mDataSetHasChangedAfterLayout")}; adapterQueue=$adapterQueue; " +
+                "inputViewShown=${inputView.service.isInputViewShown}; viewShown=${inputView.isShown}; handles=${inputView.handleEvents}; " +
+                "viewportApplying=${applyingViewport.getBoolean(horizontalCandidate)}; " +
+                "viewportInput=${completedInputVersion.getLong(horizontalCandidate)}/${currentInputVersion.getLong(horizontalCandidate)}; " +
+                "viewportSourceCurrent=${completedSource.get(horizontalCandidate) === currentSource.get(horizontalCandidate)}; " +
+                "viewportGeometry=${completedGeometry.get(horizontalCandidate)}/${currentGeometry.invoke(horizontalCandidate)}"
         }
 
         suspend fun awaitRow(label: String, predicate: () -> Boolean) = awaitUi(label, {

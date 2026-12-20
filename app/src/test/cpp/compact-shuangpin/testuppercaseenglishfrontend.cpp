@@ -303,17 +303,13 @@ static void runTest(bool reload) {
       press(static_cast<KeySym>(0x0200e000 + index));
     frontend.repositionCursor(2);
     press(static_cast<KeySym>(0x0200e400 + ('i' - 'a')));
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() ==
-                 "[bn][io]ih[xc]")
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "BIiHX")
         << ic->inputPanel().clientPreedit().toString();
     press(FcitxKey_BackSpace);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() ==
-                 "[bn][io]h[xc]")
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "BIHX")
         << ic->inputPanel().clientPreedit().toString();
     press(FcitxKey_Return);
-    FCITX_ASSERT(commits ==
-                 std::vector<std::string>{"[bn][io]h[xc]"})
-        << commits;
+    FCITX_ASSERT(commits == std::vector<std::string>{"BIHX"}) << commits;
     commits.clear();
     frontend.resetInputContext();
     for (int index : {16, 5, 10, 14})

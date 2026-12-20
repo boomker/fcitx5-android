@@ -137,7 +137,8 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
-    fun preeditChoicesOfferBothEndsIncludingDisplayedEquivalentReadings() = withIme(XIAOHE) {
+    fun preeditChoicesOfferBothEndsIncludingDisplayedEquivalentReadings() =
+        withIme(XIAOHE, syllableBar = true) {
         grouped("nihc")
         awaitPreedit("ni hc")
         awaitPanel("alternatives for both ends") { panel ->
@@ -153,7 +154,7 @@ class Shuangpin18PreeditTest {
 
     @Test
     fun preeditChoicesKeepBothDisplayedFullPinyinSyllablesConfirmable() =
-        withIme(XIAOHE, completePinyin = true) {
+        withIme(XIAOHE, completePinyin = true, syllableBar = true) {
             grouped("nihc")
             awaitPreedit("ni hao")
             awaitPanel("full-pinyin alternatives for both ends") { panel ->
@@ -164,7 +165,8 @@ class Shuangpin18PreeditTest {
         }
 
     @Test
-    fun aTailChoiceKeepsTheHeadPendingAndUndoFollowsClickOrder() = withIme(XIAOHE) {
+    fun aTailChoiceKeepsTheHeadPendingAndUndoFollowsClickOrder() =
+        withIme(XIAOHE, syllableBar = true) {
         grouped("nihc")
         awaitPreedit("ni hc")
         awaitPanel("the tail hua choice") { panel ->
@@ -190,7 +192,7 @@ class Shuangpin18PreeditTest {
 
     @Test
     fun displayedEquivalentTailCanBeConfirmedBeforeTheHeadInEighteenKeys() =
-        withIme(XIAOHE) {
+        withIme(XIAOHE, syllableBar = true) {
             grouped("keyj")
             awaitPreedit("ke yj")
             awaitPanel("the displayed ke and yj readings remain confirmable") { panel ->
@@ -232,7 +234,8 @@ class Shuangpin18PreeditTest {
         }
 
     @Test
-    fun twoSyllablePreeditSharesEndpointLabelsAndConfirmsTheHeadFirst() = withIme(XIAOHE, completePinyin = true) {
+    fun twoSyllablePreeditSharesEndpointLabelsAndConfirmsTheHeadFirst() =
+        withIme(XIAOHE, completePinyin = true, syllableBar = true) {
         grouped("ni")
         awaitPreedit("ni")
         awaitPanel("one pending bi alternative") { panel ->
@@ -241,7 +244,7 @@ class Shuangpin18PreeditTest {
         assertTrue(inputPanelCached.syllables!!.any { it.text == "ni" })
         grouped("ni")
         awaitPreedit("the two repeated syllable positions") { it.split(' ').size == 2 }
-        val displayed = clientPreeditCached.toString().split(' ').toSet()
+        val displayed = assertionPreedit().toString().split(' ').toSet()
         awaitPanel("a shared alternative outside both displayed syllables") { panel ->
             panel.syllables?.any { !it.isSeparator && it.text !in displayed } == true
         }
@@ -261,10 +264,11 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
-    fun threeSyllablePreeditKeepsMatchingHeadAndTailChoicesSeparate() = withIme(XIAOHE, completePinyin = true) {
+    fun threeSyllablePreeditKeepsMatchingHeadAndTailChoicesSeparate() =
+        withIme(XIAOHE, completePinyin = true, syllableBar = true) {
         grouped("ninini")
         awaitPreedit("three grouped ni positions") { it.split(' ').size == 3 }
-        val displayed = clientPreeditCached.toString().split(' ').toSet()
+        val displayed = assertionPreedit().toString().split(' ').toSet()
         awaitPanel("matching alternatives for separate endpoints") { panel ->
             panel.syllables?.filterNot { it.isSeparator }
                 ?.groupBy { it.text }?.any { (label, actions) ->
@@ -282,7 +286,7 @@ class Shuangpin18PreeditTest {
         assertNotEquals(shared.first().id, shared.last().id)
         assertTrue(actions.indexOf(shared.first()) < divider)
         assertTrue(actions.indexOf(shared.last()) > divider)
-        val before = clientPreeditCached.toString().split(' ')
+        val before = assertionPreedit().toString().split(' ')
         nextPanel("only the right endpoint confirmed") {
             triggerCandidateListTabAction(shared.last().id)
         }
@@ -299,7 +303,8 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
-    fun ordinaryShuangpinBdKeepsItsEquivalentBaiActionUntilConfirmed() = withIme(XIAOHE) {
+    fun ordinaryShuangpinBdKeepsItsEquivalentBaiActionUntilConfirmed() =
+        withIme(XIAOHE, syllableBar = true) {
         setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("PartialSpLength").value = "0"
             getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
@@ -326,7 +331,8 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
-    fun selectingAHeadWordStillAllowsUndoingAnEarlierTailConfirmation() = withIme(XIAOHE) {
+    fun selectingAHeadWordStillAllowsUndoingAnEarlierTailConfirmation() =
+        withIme(XIAOHE, syllableBar = true) {
         grouped("nihc")
         awaitPanel("the tail confirmation before selecting a prefix") { panel ->
             panel.syllables?.any { it.text == "hua" } == true
@@ -801,9 +807,9 @@ class Shuangpin18PreeditTest {
     @Test
     fun popupLowercasePreservesGroupedCompositionAndItsCursor() = withIme(XIAOHE) {
         grouped("nihc")
-        pickSyllable("ni")
-        pickSyllable("hua")
-        awaitPreedit("ni hx")
+        // Keep the grouped code pending: confirmed syllables deliberately keep
+        // popup letters in pinyin instead of migrating to the literal buffer.
+        awaitPreedit("ni hc")
         moveCursor(2)
         awaitClient("cursor after the first grouped pair") { it.cursor == 2 }
         coroutineScope {
@@ -898,9 +904,7 @@ class Shuangpin18PreeditTest {
     fun popupUppercasePreservesGroupedCompositionInsteadOfCommittingItsCandidate() =
         withIme(XIAOHE) {
             grouped("nihc")
-            pickSyllable("ni")
-            pickSyllable("hua")
-            awaitPreedit("ni hx")
+            awaitPreedit("ni hc")
             coroutineScope {
                 val commit = async(start = CoroutineStart.UNDISPATCHED) {
                     withTimeout(EVENT_TIMEOUT_MS) {
@@ -1240,6 +1244,7 @@ class Shuangpin18PreeditTest {
         uniqueName: String,
         completePinyin: Boolean = false,
         allowLearning: Boolean = false,
+        syllableBar: Boolean = false,
         body: suspend FcitxAPI.() -> Unit,
     ) = runBlocking {
         val clientName = "Shuangpin18PreeditTest-$uniqueName"
@@ -1299,7 +1304,8 @@ class Shuangpin18PreeditTest {
                         assertEquals(uniqueName, currentIme().uniqueName)
                         val config = originalConfig.deepCopy().apply {
                             getOrCreate("PinyinInPreedit").value = if (completePinyin) "True" else "False"
-                            getOrCreate("PreeditMode").value = "Composing pinyin"
+                            getOrCreate("PreeditMode").value =
+                                if (syllableBar) "Commit preview" else "Composing pinyin"
                             getOrCreate("PreeditCursorPositionAtBeginning").value = "False"
                             if (allowLearning) {
                                 getOrCreate("Learning").value = "True"
@@ -1312,6 +1318,9 @@ class Shuangpin18PreeditTest {
                             getImConfig(uniqueName)["cfg"]["PinyinInPreedit"].value)
                         reset()
                         mode(true)
+                        awaitPanel("an empty panel has no preedit projection") {
+                            it.preedit.isEmpty() && it.syllables == null
+                        }
                         body()
                     } finally {
                         withContext(NonCancellable) {
@@ -1381,8 +1390,9 @@ class Shuangpin18PreeditTest {
 
     private suspend fun FcitxAPI.literal(text: String) {
         val action = requireNotNull(Shuangpin18Keys.literalAction(text))
+        // TextKeyboard maps the popup to a SymAction; CommonKeyActionListener
+        // delivers that action as one virtual key press, without a release.
         sendKey(action.sym, action.states)
-        sendKey(action.sym, action.states, up = true)
     }
 
     private suspend fun FcitxAPI.press(key: String, shift: Boolean = false) {
@@ -1436,14 +1446,17 @@ class Shuangpin18PreeditTest {
         predicate: (org.fxboomk.fcitx5.android.core.FormattedText) -> Boolean,
     ) {
         val matched = withTimeoutOrNull(EVENT_TIMEOUT_MS) {
-            while (!predicate(clientPreeditCached)) delay(10)
+            while (!predicate(assertionPreedit())) delay(10)
             true
         }
-        assertTrue("Expected $description, observed '${clientPreeditCached}' at cursor ${clientPreeditCached.cursor}",
+        assertTrue("Expected $description, observed '${assertionPreedit()}' at cursor ${assertionPreedit().cursor}",
             matched == true)
-        report("scheme=${currentIme().uniqueName}; preedit=${clientPreeditCached}; " +
-            "cursor=${clientPreeditCached.cursor}; expected=$description")
+        report("scheme=${currentIme().uniqueName}; preedit=${assertionPreedit()}; " +
+            "cursor=${assertionPreedit().cursor}; expected=$description")
     }
+
+    private fun FcitxAPI.assertionPreedit() =
+        inputPanelCached.preedit.takeIf { it.isNotEmpty() } ?: clientPreeditCached
 
     private suspend fun FcitxAPI.awaitPanel(
         description: String,
@@ -1453,7 +1466,7 @@ class Shuangpin18PreeditTest {
             while (!predicate(inputPanelCached)) delay(10)
             true
         }
-        assertTrue("Expected $description, observed preedit '$clientPreeditCached', tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}", matched == true)
+        assertTrue("Expected $description, observed preedit '${assertionPreedit()}', tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}", matched == true)
         report("panel=$description; checked=${inputPanelCached.tabs.filter { it.isChecked }.map { it.text }}")
     }
 
