@@ -140,7 +140,7 @@ class Shuangpin18PreeditTest {
     fun preeditChoicesOfferBothEndsIncludingDisplayedEquivalentReadings() =
         withIme(XIAOHE, syllableBar = true) {
         grouped("nihc")
-        awaitPreedit("ni hc")
+        awaitPanelPreedit("ni hc")
         awaitPanel("alternatives for both ends") { panel ->
             panel.syllables?.map { it.text }?.containsAll(listOf("bi", "hua")) == true
         }
@@ -156,7 +156,7 @@ class Shuangpin18PreeditTest {
     fun preeditChoicesKeepBothDisplayedFullPinyinSyllablesConfirmable() =
         withIme(XIAOHE, completePinyin = true, syllableBar = true) {
             grouped("nihc")
-            awaitPreedit("ni hao")
+            awaitPanelPreedit("ni hao")
             awaitPanel("full-pinyin alternatives for both ends") { panel ->
                 panel.syllables?.map { it.text }?.containsAll(listOf("bi", "hua")) == true
             }
@@ -168,13 +168,13 @@ class Shuangpin18PreeditTest {
     fun aTailChoiceKeepsTheHeadPendingAndUndoFollowsClickOrder() =
         withIme(XIAOHE, syllableBar = true) {
         grouped("nihc")
-        awaitPreedit("ni hc")
+        awaitPanelPreedit("ni hc")
         awaitPanel("the tail hua choice") { panel ->
             panel.syllables?.any { it.text == "hua" } == true
         }
         val tail = inputPanelCached.syllables!!.single { it.text == "hua" }
         nextPanel("tail confirmed first") { triggerCandidateListTabAction(tail.id) }
-        awaitPreedit("the tail confirmed independently") { it.endsWith(" hx") }
+        awaitPanelPreedit("the tail confirmed independently") { it.endsWith(" hx") }
         awaitPanel("head still pending after tail confirmation") { panel ->
             panel.syllables?.any { it.text == "bi" || it.text == "ni" } == true &&
                 panel.syllables.none { it.text == "hua" } &&
@@ -182,19 +182,19 @@ class Shuangpin18PreeditTest {
         }
         val head = inputPanelCached.syllables!!.first { it.text == "bi" || it.text == "ni" }
         nextPanel("head confirmed after tail") { triggerCandidateListTabAction(head.id) }
-        awaitPreedit("${head.text} hx")
+        awaitPanelPreedit("${head.text} hx")
         awaitPanel("both endpoint choices confirmed") { it.syllables?.isEmpty() == true }
         nextPanel("the last head click undone") { press("BackSpace") }
-        awaitPreedit("the tail still confirmed after undoing the head") { it.endsWith(" hx") }
+        awaitPanelPreedit("the tail still confirmed after undoing the head") { it.endsWith(" hx") }
         nextPanel("the earlier tail click undone") { press("BackSpace") }
-        awaitPreedit("ni hc")
+        awaitPanelPreedit("ni hc")
     }
 
     @Test
     fun displayedEquivalentTailCanBeConfirmedBeforeTheHeadInEighteenKeys() =
         withIme(XIAOHE, syllableBar = true) {
             grouped("keyj")
-            awaitPreedit("ke yj")
+            awaitPanelPreedit("ke yj")
             awaitPanel("the displayed ke and yj readings remain confirmable") { panel ->
                 panel.syllables?.any { it.text == "ke" } == true &&
                     panel.syllables.any { it.text == "yan" }
@@ -237,14 +237,14 @@ class Shuangpin18PreeditTest {
     fun twoSyllablePreeditSharesEndpointLabelsAndConfirmsTheHeadFirst() =
         withIme(XIAOHE, completePinyin = true, syllableBar = true) {
         grouped("ni")
-        awaitPreedit("ni")
+        awaitPanelPreedit("ni")
         awaitPanel("one pending bi alternative") { panel ->
             panel.syllables?.count { it.text == "bi" } == 1
         }
         assertTrue(inputPanelCached.syllables!!.any { it.text == "ni" })
         grouped("ni")
-        awaitPreedit("the two repeated syllable positions") { it.split(' ').size == 2 }
-        val displayed = assertionPreedit().toString().split(' ').toSet()
+        awaitPanelPreedit("the two repeated syllable positions") { it.split(' ').size == 2 }
+        val displayed = inputPanelCached.preedit.toString().split(' ').toSet()
         awaitPanel("a shared alternative outside both displayed syllables") { panel ->
             panel.syllables?.any { !it.isSeparator && it.text !in displayed } == true
         }
@@ -254,7 +254,7 @@ class Shuangpin18PreeditTest {
         nextPanel("only the head repeated pair confirmed") {
             triggerCandidateListTabAction(choice.id)
         }
-        awaitPreedit("the shared choice confirmed the head") { it.startsWith("${choice.text} ") }
+        awaitPanelPreedit("the shared choice confirmed the head") { it.startsWith("${choice.text} ") }
         awaitPanel("tail alternatives remain available without duplicates") { panel ->
             panel.syllables?.isNotEmpty() == true &&
                 panel.syllables.filterNot { it.isSeparator }.let { actions ->
@@ -267,8 +267,8 @@ class Shuangpin18PreeditTest {
     fun threeSyllablePreeditKeepsMatchingHeadAndTailChoicesSeparate() =
         withIme(XIAOHE, completePinyin = true, syllableBar = true) {
         grouped("ninini")
-        awaitPreedit("three grouped ni positions") { it.split(' ').size == 3 }
-        val displayed = assertionPreedit().toString().split(' ').toSet()
+        awaitPanelPreedit("three grouped ni positions") { it.split(' ').size == 3 }
+        val displayed = inputPanelCached.preedit.toString().split(' ').toSet()
         awaitPanel("matching alternatives for separate endpoints") { panel ->
             panel.syllables?.filterNot { it.isSeparator }
                 ?.groupBy { it.text }?.any { (label, actions) ->
@@ -286,17 +286,17 @@ class Shuangpin18PreeditTest {
         assertNotEquals(shared.first().id, shared.last().id)
         assertTrue(actions.indexOf(shared.first()) < divider)
         assertTrue(actions.indexOf(shared.last()) > divider)
-        val before = assertionPreedit().toString().split(' ')
+        val before = inputPanelCached.preedit.toString().split(' ')
         nextPanel("only the right endpoint confirmed") {
             triggerCandidateListTabAction(shared.last().id)
         }
-        awaitPreedit("the chosen tail syllable") { it.endsWith(" ${shared.last().text}") }
+        awaitPanelPreedit("the chosen tail syllable") { it.endsWith(" ${shared.last().text}") }
         awaitPanel("the head remains unconfirmed after the tail click") { panel ->
             panel.tabs.any { it.text == shared.first().text } &&
                 panel.syllables?.any { !it.isSeparator } == true
         }
         nextPanel("tail confirmation undone") { press("BackSpace") }
-        awaitPreedit(before.joinToString(" "))
+        awaitPanelPreedit(before.joinToString(" "))
         awaitPanel("both separate alternatives restored") { panel ->
             panel.syllables?.count { it.text == shared.first().text } == 2
         }
@@ -313,7 +313,7 @@ class Shuangpin18PreeditTest {
         mode(false)
         press("b")
         press("d")
-        awaitPreedit("bd")
+        awaitPanelPreedit("bd")
         awaitPanel("the displayed bd syllable can still be confirmed as bai") { panel ->
             panel.syllables?.any { it.text == "bai" } == true
         }
@@ -340,13 +340,13 @@ class Shuangpin18PreeditTest {
         val tail = inputPanelCached.syllables!!.single { it.text == "hua" }
         nextPanel("tail hua confirmed") { triggerCandidateListTabAction(tail.id) }
         pickSyllable("bi")
-        awaitPreedit("bi hx")
+        awaitPanelPreedit("bi hx")
         val prefix = getCandidates(0, CANDIDATE_LIMIT).indexOfFirst { it.text == "比" }
         assertTrue("The partial head word 比 is missing", prefix >= 0)
         nextPanel("head selected as a Chinese word") { assertTrue(select(prefix)) }
-        awaitPreedit("比hx")
+        awaitPanelPreedit("比hx")
         nextPanel("unconsumed tail confirmation undone") { press("BackSpace") }
-        awaitPreedit("比hc")
+        awaitPanelPreedit("比hc")
         awaitPanel("tail alternatives restored while head word remains selected") { panel ->
             panel.syllables?.any { it.text == "hua" } == true
         }
@@ -1446,17 +1446,20 @@ class Shuangpin18PreeditTest {
         predicate: (org.fxboomk.fcitx5.android.core.FormattedText) -> Boolean,
     ) {
         val matched = withTimeoutOrNull(EVENT_TIMEOUT_MS) {
-            while (!predicate(assertionPreedit())) delay(10)
+            while (!predicate(clientPreeditCached)) delay(10)
             true
         }
-        assertTrue("Expected $description, observed '${assertionPreedit()}' at cursor ${assertionPreedit().cursor}",
+        assertTrue("Expected $description, observed '${clientPreeditCached}' at cursor ${clientPreeditCached.cursor}",
             matched == true)
-        report("scheme=${currentIme().uniqueName}; preedit=${assertionPreedit()}; " +
-            "cursor=${assertionPreedit().cursor}; expected=$description")
+        report("scheme=${currentIme().uniqueName}; preedit=${clientPreeditCached}; " +
+            "cursor=${clientPreeditCached.cursor}; expected=$description")
     }
 
-    private fun FcitxAPI.assertionPreedit() =
-        inputPanelCached.preedit.takeIf { it.isNotEmpty() } ?: clientPreeditCached
+    private suspend fun FcitxAPI.awaitPanelPreedit(expected: String) =
+        awaitPanelPreedit("'$expected'") { it == expected }
+
+    private suspend fun FcitxAPI.awaitPanelPreedit(description: String, predicate: (String) -> Boolean) =
+        awaitPanel(description) { predicate(it.preedit.toString()) }
 
     private suspend fun FcitxAPI.awaitPanel(
         description: String,
@@ -1466,7 +1469,7 @@ class Shuangpin18PreeditTest {
             while (!predicate(inputPanelCached)) delay(10)
             true
         }
-        assertTrue("Expected $description, observed preedit '${assertionPreedit()}', tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}", matched == true)
+        assertTrue("Expected $description, observed panel '${inputPanelCached.preedit}', client '$clientPreeditCached', tabs ${inputPanelCached.tabs.toList()}, syllables ${inputPanelCached.syllables?.toList()}", matched == true)
         report("panel=$description; checked=${inputPanelCached.tabs.filter { it.isChecked }.map { it.text }}")
     }
 
