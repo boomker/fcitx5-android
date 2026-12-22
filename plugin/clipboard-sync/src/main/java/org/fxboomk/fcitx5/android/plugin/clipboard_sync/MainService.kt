@@ -1338,7 +1338,7 @@ class MainService : FcitxPluginService() {
             ) {
                 Log.w(
                     TAG,
-                    "[Service] Foreground service start not allowed; system is likely in punishment state for dataSync. Running without foreground notification.",
+                    "[Service] Foreground service start not allowed; system is likely in foreground service punishment state. Running without foreground notification.",
                     e
                 )
             } else {
