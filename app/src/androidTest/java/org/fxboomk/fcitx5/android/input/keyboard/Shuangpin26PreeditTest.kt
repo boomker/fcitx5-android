@@ -70,9 +70,19 @@ class Shuangpin26PreeditTest {
                 val words = candidates(code)
                 assertTrue("$code compact=$compact missing $expected", expected in words)
                 assertFalse("$code compact=$compact leaked $wrong", wrong in words)
+                val homepage = getCandidates(0, 5).map { it.text }
+                assertFalse("$code compact=$compact leaked $wrong on homepage", wrong in homepage)
             }
             assertFalse("长大" in candidates("ihda"))
             assertFalse("长城" in candidates("vhig"))
+            assertFalse("vhdmyk compact=$compact", "长电影" in candidates("vhdmyk"))
+            assertFalse(
+                "vhdmyk compact=$compact leaked 长电影 on homepage",
+                "长电影" in getCandidates(0, 5).map { it.text },
+            )
+            assertTrue("ihdmyk compact=$compact", "长电影" in candidates("ihdmyk"))
+            assertFalse("ihjlvh compact=$compact", "长江长" in candidates("ihjlvh"))
+            assertTrue("ihjlih compact=$compact", "长江长" in candidates("ihjlih"))
             assertTrue("不许" in candidates("buxu"))
         }
     }
@@ -92,6 +102,12 @@ class Shuangpin26PreeditTest {
             Triple("changd", "长大", false),
             Triple("chch", "长城", true),
             Triple("zhch", "长城", false),
+            Triple("zhangdianying", "长电影", false),
+            Triple("zhang'dian'ying", "长电影", false),
+            Triple("changdianying", "长电影", true),
+            Triple("changjiangzhang", "长江长", false),
+            Triple("changjiangchang", "长江长", true),
+            Triple("changdayi", "长大衣", true),
             Triple("chaoyang", "朝阳", true),
             Triple("zhaoyang", "朝阳", true),
         )) {
@@ -100,6 +116,10 @@ class Shuangpin26PreeditTest {
             val words = allCandidates()
             assertTrue("No candidates for $code", words.isNotEmpty())
             assertEquals("$code / $word", expected, words.any { it.text == word })
+            if (!expected) {
+                val homepage = getCandidates(0, 5).map { it.text }
+                assertFalse("$code leaked $word on homepage", word in homepage)
+            }
         }
     }
 
