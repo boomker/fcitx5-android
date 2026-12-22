@@ -1116,6 +1116,8 @@
     <string name="pinyin_config_show_shuangpin_mode">쌍핀 모드 표시</string>
     <string name="pinyin_config_shuangpin_profile">쌍핀 프로필</string>
     <string name="pinyin_config_english_candidates">영어 후보</string>
+    <string name="english_wildcard">별표로 단어 검색</string>
+    <string name="english_wildcard_summary">cu*m을 입력하면 custom이 표시됩니다. *만 입력하면 바로 삽입됩니다.</string>
     <string name="pinyin_config_symbol_candidates">기호 후보</string>
     <string name="pinyin_config_fold_symbols">이모지 접기</string>
     <string name="pinyin_status_fold_symbols">이모지 접기</string>

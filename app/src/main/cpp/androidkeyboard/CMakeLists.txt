@@ -1,6 +1,8 @@
 add_definitions(-DFCITX_GETTEXT_DOMAIN=\"fcitx5-android\")
 
-add_library(androidkeyboard MODULE androidkeyboard.cpp)
+add_library(androidkeyboard MODULE androidkeyboard.cpp
+        "${CHINESE_ADDONS_PINYIN_DIR}/englishprediction.cpp")
+target_include_directories(androidkeyboard PRIVATE "${CHINESE_ADDONS_PINYIN_DIR}")
 target_link_libraries(androidkeyboard Fcitx5::Core Fcitx5::Utils Fcitx5::Module::Spell)
 
 configure_file(androidkeyboard.conf.in.in androidkeyboard.conf.in @ONLY)

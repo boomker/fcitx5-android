@@ -43,6 +43,7 @@ import org.fxboomk.fcitx5.android.core.CapabilityFlags
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.KeyStates
+import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxConnection
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
@@ -68,7 +69,11 @@ import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidat
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.font.FontProviderApi
 import org.fxboomk.fcitx5.android.input.font.FontProviders
+import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
+import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
+import org.fxboomk.fcitx5.android.input.keyboard.KeyView
 import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fxboomk.fcitx5.android.input.keyboard.NumLockState
 import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.NumberSymbolColumnView
 import org.fxboomk.fcitx5.android.input.keyboard.Shuangpin18Keys
@@ -1076,6 +1081,116 @@ class CandidateExpansionUiTest {
                         if (oldMode == null) remove(mode.key) else putString(mode.key, oldMode)
                     }.apply()
                 }
+            }
+        }
+    }
+
+    @Test
+    fun englishKeyboardWildcardSwipeReachesNativeEngine() {
+        val ime = "keyboard-us"
+        withEditor(extraConfigFile = "config/conf/androidkeyboard.conf", prepare = { connection ->
+            connection.runImmediately {
+                val enabled = enabledIme().map { it.uniqueName }
+                if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                activateIme(ime)
+                setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                    getOrCreate("EnableWordHint").value = "True"
+                    getOrCreate("InsertSpace").value = "False"
+                    getOrCreate("EnglishWildcardEnabled").value = "True"
+                })
+            }
+        }) { session ->
+            val mode = AppPrefs.getInstance().candidates.mode
+            val originalMode = mode.sharedPreferences.getString(mode.key, null)
+            fun send(key: String) = session.connection.runImmediately {
+                sendKey(key, states = KeyStates.Virtual.states)
+            }
+            fun swipeStar() = onMain {
+                val keyboard = session.inputView.allViews.filterIsInstance<TextKeyboard>().first { it.isShown }
+                TextKeyboard::class.java.getDeclaredMethod(
+                    "onAction", KeyAction::class.java, KeyActionListener.Source::class.java
+                ).apply { isAccessible = true }.invoke(
+                    keyboard,
+                    KeyAction.CommitAction("*", swipeSymbol = true),
+                    KeyActionListener.Source.Keyboard
+                )
+            }
+            fun tapCaps() = onMain {
+                val caps = session.inputView.allViews.filterIsInstance<KeyView>().single {
+                    it.def.viewId == R.id.button_caps
+                }
+                assertTrue(caps.performClick())
+            }
+            fun expectFinished(text: String) {
+                await("committed $text without a composing span") {
+                    session.editor.text.toString() == text &&
+                        BaseInputConnection.getComposingSpanStart(session.editor.text) == -1 &&
+                        session.connection.runImmediately { isEmpty() }
+                }
+            }
+            try {
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                send("*")
+                expectFinished("*")
+                session.type("cu")
+                swipeStar()
+                await("prefix completions") {
+                    session.connection.runImmediately {
+                        clientPreeditCached.toString() == "cu*" &&
+                            getCandidates(0, 256).any { it.text.startsWith("cu") && it.text.length > 2 }
+                    }
+                }
+                send("BackSpace")
+                await("ordinary hints after removing the star") {
+                    session.connection.runImmediately {
+                        clientPreeditCached.toString() == "cu" && getCandidates(0, 1).firstOrNull()?.text == "cu"
+                    }
+                }
+                session.connection.runImmediately { sendKey(KeySym(0xffaa), NumLockState) }
+                send("m")
+                await("cu*m and a visible custom candidate", diagnostics = { session.rowDiagnostics() }) {
+                    session.editor.text.toString() == "cu*m" && "custom" in session.visibleTexts()
+                }
+                assertFalse(session.connection.runImmediately { getCandidates(0, 256).any { it.text == "customer" } })
+                session.expectCommit("custom", session.visibleHolders().first { it.text == "custom" }.itemView)
+
+                // Exercise the real TextKeyboard.onAction Caps transformation.
+                session.type("cu")
+                tapCaps()
+                swipeStar()
+                await("Caps wildcard preedit") {
+                    session.connection.runImmediately { clientPreeditCached.toString() == "cu*" }
+                }
+                send("BackSpace")
+                tapCaps()
+
+                session.connection.runImmediately {
+                    setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                        getOrCreate("EnglishWildcardEnabled").value = "True"
+                    })
+                }
+                session.type("internationalizatio")
+                send("*")
+                await("19-letter prefix plus wildcard") {
+                    session.connection.runImmediately {
+                        clientPreeditCached.toString() == "internationalizatio*" &&
+                            getCandidates(0, 256).any { it.text == "internationalization" }
+                    }
+                }
+
+                session.connection.runImmediately {
+                    setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                        getOrCreate("EnglishWildcardEnabled").value = "False"
+                    })
+                }
+                session.type("cu")
+                swipeStar()
+                expectFinished("cu*")
+                session.type("cu")
+                send("*")
+                expectFinished("cu*")
+            } finally {
+                onMain { mode.sharedPreferences.edit().putString(mode.key, originalMode).apply() }
             }
         }
     }

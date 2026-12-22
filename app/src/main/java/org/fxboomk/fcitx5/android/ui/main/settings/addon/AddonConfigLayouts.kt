@@ -22,7 +22,13 @@ object AddonConfigLayouts {
         "IAN_IANG", "UAN_UANG", "C_CH", "F_H", "L_N", "L_R", "S_SH", "Z_ZH"
     )
 
+    private val englishKeyboard = ConfigLayout(
+        titleOverrides = mapOf("EnglishWildcardEnabled" to R.string.english_wildcard),
+        summaryOverrides = mapOf("EnglishWildcardEnabled" to R.string.english_wildcard_summary)
+    )
+
     fun get(context: Context, uniqueName: String): ConfigLayout? = when (uniqueName) {
+        "androidkeyboard" -> englishKeyboard
         "pinyin" -> PinyinConfigLayout.get(context)
         "rime" -> RimeConfigLayout.get()
         "table" -> WubiConfigLayout.getGlobal()
@@ -41,6 +47,7 @@ object AddonConfigLayouts {
 
     /** Presentation layout for input-method configs. */
     fun getForInputMethod(context: Context, uniqueName: String): ConfigLayout? {
+        if (uniqueName == "keyboard-us") return englishKeyboard
         if (uniqueName == "wbx") return WubiConfigLayout.get()
         return when (engineAddonForInputMethod(uniqueName)) {
             "pinyin" -> PinyinConfigLayout.get(context)
@@ -109,6 +116,7 @@ private object PinyinConfigLayout {
             R.string.pinyin_config_section_candidates,
             listOf(
                 "SpellEnabled",
+                "EnglishWildcardEnabled",
                 "SymbolsEnabled",
                 "FoldSymbolCandidates",
                 "ChaiziEnabled",
@@ -308,7 +316,8 @@ private object PinyinConfigLayout {
                     "PinyinAnnotation" to R.string.pinyin_config_annotation,
                     "PinyinAnnotationPlacement" to R.string.pinyin_config_annotation_placement,
                     "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count,
-                    "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count
+                    "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count,
+                    "EnglishWildcardEnabled" to R.string.english_wildcard
                 ),
             summaryOverrides = mapOf(
                 "PreeditCursorPositionAtBeginning" to
@@ -319,7 +328,8 @@ private object PinyinConfigLayout {
                 "PinyinAnnotation" to R.string.pinyin_config_annotation_summary,
                 "LongWordLengthLimit" to R.string.pinyin_config_long_word_hint_summary,
                 "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count_summary,
-                "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count_summary
+                "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count_summary,
+                "EnglishWildcardEnabled" to R.string.english_wildcard_summary
             ),
             entryTitleOverrides = (if (shortTitles) {
                 mapOf(

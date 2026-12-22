@@ -1122,6 +1122,8 @@
     <string name="pinyin_config_show_shuangpin_mode">显示双拼状态</string>
     <string name="pinyin_config_shuangpin_profile">双拼方案</string>
     <string name="pinyin_config_english_candidates">英文候选</string>
+    <string name="english_wildcard">星号模糊匹配单词</string>
+    <string name="english_wildcard_summary">输入 cu*m 可匹配 custom。单独输入 * 时直接上屏。</string>
     <string name="pinyin_config_symbol_candidates">表情候选</string>
     <string name="pinyin_config_fold_symbols">折叠表情</string>
     <string name="pinyin_status_fold_symbols">表情折叠</string>

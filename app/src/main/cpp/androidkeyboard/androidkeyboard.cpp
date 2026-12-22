@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
  */
+#include <fstream>
+#include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx-utils/charutils.h>
 #include <fcitx/instance.h>
@@ -93,6 +95,13 @@ void AndroidKeyboardEngine::keyEvent(const InputMethodEntry &entry, KeyEvent &ev
             candList->candidate(idx).select(inputContext);
             return;
         }
+    }
+
+    if ((key.check(FcitxKey_asterisk) || key.check(FcitxKey_KP_Multiply)) &&
+        *config_.englishWildcardEnabled && buffer.cursor() > 0 &&
+        buffer.userInput().find('*') == std::string::npos &&
+        updateBuffer(inputContext, event)) {
+        return event.filterAndAccept();
     }
 
     const bool validSym = isValidSym(key);
@@ -250,14 +259,35 @@ void AndroidKeyboardEngine::updateCandidate(const InputMethodEntry &entry, Input
     auto *state = inputContext->propertyFor(&factory_);
     const auto userInput = state->buffer_.userInput();
     std::vector<std::pair<std::string, std::string>> results;
-    if (spell()) {
+    const auto star = userInput.find('*');
+    const bool wildcard = star != std::string::npos;
+    if (wildcard) {
+        if (!englishPredictor_) {
+            englishPredictor_ = std::make_unique<EnglishPredictor>();
+            std::ifstream dictionary(StandardPaths::global().locate(
+                StandardPathsType::PkgData, "spell/en_dict.fscd",
+                StandardPathsMode::System), std::ios::binary);
+            if (!englishPredictor_->load(dictionary)) {
+                FCITX_WARN() << "Unable to load spell/en_dict.fscd";
+            }
+        }
+        std::vector<std::string> groups;
+        for (const char c : userInput) {
+            groups.emplace_back(1, charutils::tolower(c));
+        }
+        const EnglishInputCase casing(userInput, star);
+        for (auto &match : englishPredictor_->match(groups, SpellCandidateSize)) {
+            casing.apply(match.word);
+            results.emplace_back(match.word, match.word);
+        }
+    } else if (spell()) {
         results = spell()->call<ISpell::hintForDisplay>(entry.languageCode(),
                                                         SpellProvider::Default,
                                                         userInput,
                                                         SpellCandidateSize);
     }
     auto candidateList = std::make_unique<CommonCandidateList>();
-    if (results.empty() || results.front().second != userInput) {
+    if (results.empty() || (!wildcard && results.front().second != userInput)) {
         // TODO: comply with fcitx5 spell module's delim " _-,./?!%"
         // it's fine in androidkeyboard because only "-" won't commit buffer
         const auto segments = stringutils::split(userInput, "-");
@@ -313,9 +343,14 @@ bool AndroidKeyboardEngine::updateBuffer(InputContext *inputContext, const KeyEv
         buffer.type(preedit);
     }
 
-    buffer.type(Key::keySymToUTF8(event.key().sym()));
+    buffer.type(event.key().check(FcitxKey_KP_Multiply)
+                    ? "*"
+                    : Key::keySymToUTF8(event.key().sym()));
 
-    if (buffer.size() >= MaxBufferSize) {
+    // A wildcard marker is syntax and should not consume the existing letter
+    // budget. Keep the query composing when it is appended to a full prefix.
+    const bool hasWildcard = buffer.userInput().find('*') != std::string::npos;
+    if (buffer.size() >= MaxBufferSize + hasWildcard) {
         commitBuffer(inputContext);
         return true;
     }

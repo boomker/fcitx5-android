@@ -5,6 +5,8 @@
 #ifndef FCITX5_ANDROID_ANDROIDKEYBOARD_H
 #define FCITX5_ANDROID_ANDROIDKEYBOARD_H
 
+#include "englishprediction.h"
+#include <memory>
 #include <fcitx-config/iniparser.h>
 #include <fcitx-utils/inputbuffer.h>
 #include <fcitx-utils/i18n.h>
@@ -34,6 +36,8 @@ FCITX_CONFIGURATION(
             hintOnPhysicalKeyboard{this, "WordHintOnPhysicalKeyboard", _("Enable word hint when using physical keyboard"), false};
         Option<bool>
             editorControlledWordHint{this, "EditorControlledWordHint", _("Disable word hint based on editor attributes"), false};
+        Option<bool>
+            englishWildcardEnabled{this, "EnglishWildcardEnabled", _("Enable English wildcard matching"), true};
         Option<bool>
             insertSpace{this, "InsertSpace", _("Insert space between words"), true};
         Option<int, IntConstrain>
@@ -117,6 +121,7 @@ private:
 
     Instance *instance_;
     AndroidKeyboardEngineConfig config_;
+    std::unique_ptr<EnglishPredictor> englishPredictor_;
     KeyList selectionKeys_;
     fcitx::SimpleAction wordHintAction_;
 

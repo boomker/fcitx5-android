@@ -1235,6 +1235,8 @@
     <string name="pinyin_config_show_shuangpin_mode">双拼モードを表示</string>
     <string name="pinyin_config_shuangpin_profile">双拼プロファイル</string>
     <string name="pinyin_config_english_candidates">英語候補</string>
+    <string name="english_wildcard">アスタリスクで単語を検索</string>
+    <string name="english_wildcard_summary">cu*m と入力すると custom が候補に表示されます。* 単独ならそのまま入力されます。</string>
     <string name="pinyin_config_symbol_candidates">記号候補</string>
     <string name="pinyin_config_fold_symbols">絵文字を折りたたむ</string>
     <string name="pinyin_status_fold_symbols">絵文字を折りたたむ</string>

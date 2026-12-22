@@ -728,8 +728,9 @@ class TextKeyboard private constructor(
                 // （未定义则回退为原始小写），优先于中英 / 全角解析。
                 // 仅 swipeSymbol 提交参与，普通提交（选词、符号面板、字面键）不受影响。
                 if (action.swipeSymbol && isDisplayCapsOn()) {
-                    transformed = KeyAction.CommitAction(
-                        resolveSwipeUppercase(action.text, SwipeSymbolMappingStore.current())
+                    transformed = action.copy(
+                        text = resolveSwipeUppercase(action.text, SwipeSymbolMappingStore.current()),
+                        followPunctuationMode = false
                     )
                 }
             }

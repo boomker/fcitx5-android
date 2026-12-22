@@ -1232,6 +1232,8 @@
     <string name="pinyin_config_show_shuangpin_mode">Shuangpin-Modus anzeigen</string>
     <string name="pinyin_config_shuangpin_profile">Shuangpin-Profil</string>
     <string name="pinyin_config_english_candidates">Englische Kandidaten</string>
+    <string name="english_wildcard">Wortsuche mit Sternchen</string>
+    <string name="english_wildcard_summary">Mit cu*m finden Sie custom. Ein einzelnes * wird direkt eingefügt.</string>
     <string name="pinyin_config_symbol_candidates">Symbolkandidaten</string>
     <string name="pinyin_config_fold_symbols">Emojis bündeln</string>
     <string name="pinyin_status_fold_symbols">Emojis bündeln</string>

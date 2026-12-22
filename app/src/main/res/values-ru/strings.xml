@@ -1115,6 +1115,8 @@
     <string name="pinyin_config_show_shuangpin_mode">Показывать режим shuangpin</string>
     <string name="pinyin_config_shuangpin_profile">Профиль shuangpin</string>
     <string name="pinyin_config_english_candidates">Английские кандидаты</string>
+    <string name="english_wildcard">Поиск слов со звёздочкой</string>
+    <string name="english_wildcard_summary">Введите cu*m, чтобы найти custom. Отдельная звёздочка вставляется сразу.</string>
     <string name="pinyin_config_symbol_candidates">Кандидаты-символы</string>
     <string name="pinyin_config_fold_symbols">Сворачивать эмодзи</string>
     <string name="pinyin_status_fold_symbols">Сворачивать эмодзи</string>

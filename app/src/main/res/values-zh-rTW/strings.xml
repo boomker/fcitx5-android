@@ -1069,6 +1069,8 @@
     <string name="pinyin_config_show_shuangpin_mode">顯示雙拼狀態</string>
     <string name="pinyin_config_shuangpin_profile">雙拼方案</string>
     <string name="pinyin_config_english_candidates">英文候選</string>
+    <string name="english_wildcard">星號模糊比對單字</string>
+    <string name="english_wildcard_summary">輸入 cu*m 可比對 custom。單獨輸入 * 時直接上屏。</string>
     <string name="pinyin_config_symbol_candidates">表情候選</string>
     <string name="pinyin_config_fold_symbols">摺疊表情</string>
     <string name="pinyin_status_fold_symbols">表情摺疊</string>

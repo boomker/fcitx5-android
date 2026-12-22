@@ -524,6 +524,34 @@ static void runTest(bool reload) {
       commits.clear();
     }
 
+    // A wildcard can replace any number of middle letters in both layouts.
+    for (const bool compact : {false, true}) {
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+      if (compact) {
+        groupKey(14); // xc
+        groupKey(4);  // u
+        press(FcitxKey_KP_Multiply);
+        groupKey(17); // m
+      } else {
+        type("cu*m");
+      }
+      FCITX_ASSERT(commits.empty()) << commits;
+      const auto matches = frontend.getCandidates(0, 256);
+      const auto custom = std::ranges::find_if(matches, [](const auto &c) {
+        return c.text == "custom";
+      });
+      FCITX_ASSERT(custom != matches.end());
+      FCITX_ASSERT(std::ranges::none_of(matches, [](const auto &c) {
+        return c.text == "customer";
+      }));
+      FCITX_ASSERT(frontend.setCandidateCursor(custom->nativeIndex));
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "cu*m");
+      FCITX_ASSERT(frontend.selectCandidate(custom->nativeIndex));
+      FCITX_ASSERT(commits == std::vector<std::string>{"custom"}) << commits;
+      commits.clear();
+    }
+
     RawConfig limitedConfig;
     instance.inputMethodEngine(ic)->getConfigForInputMethod(
         *instance.inputMethodEntry(ic))->save(limitedConfig);
@@ -1016,6 +1044,31 @@ static void runTest(bool reload) {
     assertWildcardFirst("Beauty", "Beaut*");
     frontend.resetInputContext();
     assertWildcardFirst("BEAUTIFUL", "BEAUT*");
+    frontend.resetInputContext();
+    config.setValueByPath("EnglishLongWordCandidateLimit", "0");
+    config.setValueByPath("EnglishWildcardEnabled", "True");
+    setLearning(false, false);
+    forwarded.clear();
+    press(FcitxKey_asterisk);
+    FCITX_ASSERT(forwarded == std::vector<KeySym>{FcitxKey_asterisk});
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    type("cu*m");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "cu*m");
+    press(FcitxKey_BackSpace);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "cu*");
+    type("m");
+    selectExpandedWord("custom");
+    type("Cu*M");
+    selectExpandedWord("CustoM");
+    config.setValueByPath("EnglishWildcardEnabled", "False");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+    frontend.resetInputContext();
+    forwarded.clear();
+    type("Cu*");
+    FCITX_ASSERT(commits == std::vector<std::string>{"Cu"}) << commits;
+    FCITX_ASSERT(forwarded == std::vector<KeySym>{FcitxKey_asterisk});
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
 
     instance.save();
     delete ic;

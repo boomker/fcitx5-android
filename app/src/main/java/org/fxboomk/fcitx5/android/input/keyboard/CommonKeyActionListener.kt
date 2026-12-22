@@ -123,6 +123,19 @@ class CommonKeyActionListener :
     private fun FcitxAPI.hasPreedit(): Boolean =
         clientPreeditCached.isNotEmpty() || inputPanelCached.preedit.isNotEmpty()
 
+    private suspend fun FcitxAPI.acceptsWildcardSwipe(): Boolean {
+        if (!hasPreedit()) return false
+        val ime = currentIme()
+        val hints = when (ime.addon) {
+            "pinyin" -> "SpellEnabled"
+            "androidkeyboard" -> "EnableWordHint"
+            else -> return false
+        }
+        val config = getImConfig(ime.uniqueName).findByName("cfg") ?: return false
+        return config.findByName("EnglishWildcardEnabled")?.value == "True" &&
+            config.findByName(hints)?.value == "True"
+    }
+
     private fun FcitxAPI.isRimeInputMethod(): Boolean =
         inputMethodEntryCached.addon == "rime" || inputMethodEntryCached.icon == "fcitx-rime"
 
@@ -333,6 +346,12 @@ class CommonKeyActionListener :
                     val actionText = if (candidateSelectionIndex(action) != null) {
                         action.text.removePrefix("\u0000")
                     } else action.text
+
+                    // Raw and follow-mode swipes normally bypass the engine.
+                    if (action.swipeSymbol && actionText == "*" && acceptsWildcardSwipe()) {
+                        sendKey("*", states = KeyStates.Virtual.states)
+                        return@postFcitxJob
+                    }
 
                     // 正常的 CommitAction 处理
                     val text = if (action.followPunctuationMode) {

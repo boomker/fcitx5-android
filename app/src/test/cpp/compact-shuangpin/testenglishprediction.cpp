@@ -42,7 +42,10 @@ int main() {
                                 {"well", 200},
                                 {"hello", 300},
                                 {"he", 1},
-                                {"willful", 400}});
+                                {"willful", 400},
+                                {"custom", 500},
+                                {"customer", 600},
+                                {"cushion", 700}});
   std::istringstream valid(data);
   FCITX_ASSERT(predictor.load(valid));
   // Short and low-frequency words belong to the full dictionary too.
@@ -63,6 +66,18 @@ int main() {
   FCITX_ASSERT(words(predictor.match({"w", "we", "l", "l"}, 10)) ==
                std::vector<std::string>({"well"}));
   FCITX_ASSERT(words(predictor.match({"w", "i", "l", "l"}, 1)) ==
+               std::vector<std::string>({"will"}));
+  FCITX_ASSERT(words(predictor.match({"c", "u", "*", "m"}, 10)) ==
+               std::vector<std::string>({"custom"}));
+  FCITX_ASSERT(words(predictor.match({"c", "u", "*", "s", "t", "o", "m"},
+                                     10)) ==
+               std::vector<std::string>({"custom"}));
+  FCITX_ASSERT(words(predictor.match({"xc", "u", "*", "io", "m"}, 10)) ==
+               std::vector<std::string>({"custom"}));
+  FCITX_ASSERT(predictor.match({"*"}, 10).empty());
+  FCITX_ASSERT(predictor.match({"c", "u", "*", "m", "m"}, 10).empty());
+  FCITX_ASSERT(words(predictor.match({"w", "*", "l"}, 1, {}, std::nullopt,
+                                     {{"will", 5}, {"willow", 10}})) ==
                std::vector<std::string>({"will"}));
   const fcitx::EnglishPredictor::LearnedFrequencies learned{
       {"will", 30}, {"willful", 2}, {"willow", 1}, {"well", 99}};

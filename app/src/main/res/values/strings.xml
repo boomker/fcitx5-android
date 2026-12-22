@@ -1242,6 +1242,8 @@
     <string name="pinyin_config_show_shuangpin_mode">Show shuangpin mode</string>
     <string name="pinyin_config_shuangpin_profile">Shuangpin profile</string>
     <string name="pinyin_config_english_candidates">English candidates</string>
+    <string name="english_wildcard">Match words with an asterisk</string>
+    <string name="english_wildcard_summary">Use * for missing letters, as in cu*m for custom. An asterisk typed alone is inserted directly.</string>
     <string name="pinyin_config_symbol_candidates">Symbol candidates</string>
     <string name="pinyin_config_fold_symbols">Fold emoji</string>
     <string name="pinyin_status_fold_symbols">Fold emoji</string>
