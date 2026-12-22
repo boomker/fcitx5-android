@@ -27,6 +27,13 @@ class ClipboardKeywordsTest {
             ClipboardKeywords.extract("(https://example.com/a_(b)). 还有 www.example.org。")[ClipboardKeywordType.Url])
     }
 
+    @Test fun trimsTrailingGraveFromUrl() {
+        assertEquals(
+            listOf("https://example.com/docs"),
+            ClipboardKeywords.extract("文档 https://example.com/docs`")[ClipboardKeywordType.Url]
+        )
+    }
+
     @Test fun suggestionExpiresFromCopyTimeNotFocusTime() {
         val text = "分享 https://example.com 给你"
         assertEquals("https://example.com", ClipboardKeywords.recentUrl(text, 1000, 15999))

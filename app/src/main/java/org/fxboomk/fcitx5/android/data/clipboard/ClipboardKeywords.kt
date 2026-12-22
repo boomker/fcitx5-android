@@ -47,7 +47,7 @@ object ClipboardKeywords {
     }
 
     private fun trimUrl(value: String): String {
-        var url = value.trimEnd('.', ',', ';', '!', '?', ':')
+        var url = value.trimEnd('.', ',', ';', '!', '?', ':', '`')
         for ((open, close) in listOf('(' to ')', '[' to ']', '{' to '}')) {
             while (url.endsWith(close) && url.count { it == close } > url.count { it == open }) url = url.dropLast(1)
         }
