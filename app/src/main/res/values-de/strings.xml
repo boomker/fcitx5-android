@@ -835,7 +835,7 @@
     <string name="tokenized_clipboard_unselect_all">Alles abwählen</string>
     <string name="tokenized_clipboard_invert_selection">Auswahl umkehren</string>
     <string name="tokenized_clipboard_clear_selection">Abbrechen</string>
-    <string name="tokenized_clipboard_send">Senden</string>
+    <string name="tokenized_clipboard_send">Einreichen</string>
     <string name="tokenized_clipboard_copied">Ausgewählte Tokens kopiert</string>
     <string name="tokenized_clipboard_empty_selection">Wählen Sie zuerst ein oder mehrere Tokens aus</string>
     <string name="tokenized_clipboard_empty_state">Keine Tokens verfügbar</string>
@@ -1126,7 +1126,7 @@
     <string name="voice_action_resume">Fortsetzen</string>
     <string name="voice_action_finish">Beenden</string>
     <string name="voice_action_retract">Zurücknehmen</string>
-    <string name="voice_action_send">Senden</string>
+    <string name="voice_action_send">Einreichen</string>
     <string name="voice_action_release_to_end">Zum Beenden loslassen</string>
     <string name="voice_status_paused">Pausiert</string>
     <string name="voice_status_committed">Fertig</string>

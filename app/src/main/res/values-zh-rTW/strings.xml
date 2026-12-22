@@ -570,7 +570,7 @@
     <string name="upload">上傳</string>
     <string name="split_words">斷詞</string>
     <string name="tokenized_clipboard">斷詞</string>
-    <string name="tokenized_clipboard_send">傳送</string>
+    <string name="tokenized_clipboard_send">提交</string>
     <string name="tokenized_clipboard_select_all">全選</string>
     <string name="tokenized_clipboard_invert_selection">反轉選擇</string>
     <string name="tokenized_clipboard_clear_selection">取消選擇</string>
@@ -1172,7 +1172,7 @@
     <string name="voice_action_resume">繼續</string>
     <string name="voice_action_finish">結束</string>
     <string name="voice_action_retract">撤回</string>
-    <string name="voice_action_send">傳送</string>
+    <string name="voice_action_send">提交</string>
     <string name="voice_action_release_to_end">放開結束</string>
     <string name="voice_status_paused">已暫停</string>
     <string name="voice_status_committed">完成</string>

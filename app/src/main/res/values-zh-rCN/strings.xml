@@ -694,7 +694,7 @@
     <string name="emoji_and_symbols">表情和符号</string>
     <string name="upload">上传</string>
     <string name="tokenized_clipboard">分词选择</string>
-    <string name="tokenized_clipboard_send">发送</string>
+    <string name="tokenized_clipboard_send">提交</string>
     <string name="tokenized_clipboard_select_all">全选</string>
     <string name="tokenized_clipboard_invert_selection">反选</string>
     <string name="tokenized_clipboard_clear_selection">取消</string>
@@ -1225,7 +1225,7 @@
     <string name="voice_action_resume">继续</string>
     <string name="voice_action_finish">结束</string>
     <string name="voice_action_retract">撤回</string>
-    <string name="voice_action_send">发送</string>
+    <string name="voice_action_send">提交</string>
     <string name="voice_action_release_to_end">松手结束</string>
     <string name="voice_status_paused">已暂停</string>
     <string name="voice_status_committed">完成</string>

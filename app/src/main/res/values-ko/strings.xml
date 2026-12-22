@@ -836,7 +836,7 @@
     <string name="tokenized_clipboard_unselect_all">모두 선택 해제</string>
     <string name="tokenized_clipboard_invert_selection">선택 반전</string>
     <string name="tokenized_clipboard_clear_selection">취소</string>
-    <string name="tokenized_clipboard_send">전송</string>
+    <string name="tokenized_clipboard_send">제출</string>
     <string name="tokenized_clipboard_empty_selection">먼저 하나 이상의 토큰을 선택하세요</string>
     <string name="tokenized_clipboard_empty_state">사용 가능한 토큰이 없습니다</string>
     <string name="tokenized_clipboard_loading">처리 중…</string>
@@ -1009,7 +1009,7 @@
     <string name="voice_action_resume">계속</string>
     <string name="voice_action_finish">종료</string>
     <string name="voice_action_retract">되돌리기</string>
-    <string name="voice_action_send">전송</string>
+    <string name="voice_action_send">제출</string>
     <string name="voice_action_release_to_end">손을 떼면 종료</string>
     <string name="voice_status_paused">일시정지됨</string>
     <string name="voice_status_committed">완료</string>

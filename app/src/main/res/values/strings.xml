@@ -865,7 +865,7 @@
     <string name="copy" tools:override="true">Copy</string>
     <string name="upload">Upload</string>
     <string name="tokenized_clipboard">Tokenize</string>
-    <string name="tokenized_clipboard_send">Send</string>
+    <string name="tokenized_clipboard_send">Submit</string>
     <string name="tokenized_clipboard_select_all">Select all</string>
     <string name="tokenized_clipboard_invert_selection">Invert</string>
     <string name="tokenized_clipboard_clear_selection">Cancel</string>
@@ -1345,7 +1345,7 @@
     <string name="voice_action_resume">Resume</string>
     <string name="voice_action_finish">Finish</string>
     <string name="voice_action_retract">Retract</string>
-    <string name="voice_action_send">Send</string>
+    <string name="voice_action_send">Submit</string>
     <string name="voice_action_release_to_end">Release to end</string>
     <string name="voice_status_paused">Paused</string>
     <string name="voice_status_committed">Done</string>

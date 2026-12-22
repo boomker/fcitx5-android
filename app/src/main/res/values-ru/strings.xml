@@ -837,7 +837,7 @@
     <string name="tokenized_clipboard_unselect_all">Отменить выделение всех</string>
     <string name="tokenized_clipboard_invert_selection">Инвертировать выделение</string>
     <string name="tokenized_clipboard_clear_selection">Отмена</string>
-    <string name="tokenized_clipboard_send">Отправить</string>
+    <string name="tokenized_clipboard_send">Подать</string>
     <string name="tokenized_clipboard_empty_selection">Сначала выберите один или несколько токенов</string>
     <string name="tokenized_clipboard_empty_state">Нет доступных токенов</string>
     <string name="tokenized_clipboard_loading">Обработка…</string>
@@ -1008,7 +1008,7 @@
     <string name="voice_action_resume">Продолжить</string>
     <string name="voice_action_finish">Завершить</string>
     <string name="voice_action_retract">Отменить</string>
-    <string name="voice_action_send">Отправить</string>
+    <string name="voice_action_send">Подать</string>
     <string name="voice_action_release_to_end">Отпустите, чтобы завершить</string>
     <string name="voice_status_paused">На паузе</string>
     <string name="voice_status_committed">Готово</string>

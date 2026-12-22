@@ -837,7 +837,7 @@
     <string name="tokenized_clipboard_unselect_all">Deseleccionar todo</string>
     <string name="tokenized_clipboard_invert_selection">Invertir selección</string>
     <string name="tokenized_clipboard_clear_selection">Cancelar</string>
-    <string name="tokenized_clipboard_send">Enviar</string>
+    <string name="tokenized_clipboard_send">Presentar</string>
     <string name="tokenized_clipboard_empty_selection">Seleccione primero uno o más tokens</string>
     <string name="tokenized_clipboard_empty_state">Sin tokens disponibles</string>
     <string name="tokenized_clipboard_loading">Procesando…</string>
@@ -1009,7 +1009,7 @@
     <string name="voice_action_resume">Reanudar</string>
     <string name="voice_action_finish">Finalizar</string>
     <string name="voice_action_retract">Retirar</string>
-    <string name="voice_action_send">Enviar</string>
+    <string name="voice_action_send">Presentar</string>
     <string name="voice_action_release_to_end">Suelta para terminar</string>
     <string name="voice_status_paused">En pausa</string>
     <string name="voice_status_committed">Hecho</string>

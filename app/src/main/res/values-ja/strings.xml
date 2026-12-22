@@ -837,7 +837,7 @@
     <string name="tokenized_clipboard_unselect_all">すべての選択を解除</string>
     <string name="tokenized_clipboard_invert_selection">選択を反転</string>
     <string name="tokenized_clipboard_clear_selection">キャンセル</string>
-    <string name="tokenized_clipboard_send">送信</string>
+    <string name="tokenized_clipboard_send">提出</string>
     <string name="tokenized_clipboard_empty_selection">まず1つ以上のトークンを選択してください</string>
     <string name="tokenized_clipboard_empty_state">利用可能なトークンはありません</string>
     <string name="tokenized_clipboard_loading">処理中…</string>
@@ -1129,7 +1129,7 @@
     <string name="voice_action_resume">再開</string>
     <string name="voice_action_finish">終了</string>
     <string name="voice_action_retract">取り消し</string>
-    <string name="voice_action_send">送信</string>
+    <string name="voice_action_send">提出</string>
     <string name="voice_action_release_to_end">指を離して終了</string>
     <string name="voice_status_paused">一時停止中</string>
     <string name="voice_status_committed">完了</string>
