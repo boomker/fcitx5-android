@@ -97,7 +97,6 @@ class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        e.printStackTrace()
                         ctx.toast(e)
                     }
                 }

@@ -265,10 +265,10 @@ void AndroidKeyboardEngine::updateCandidate(const InputMethodEntry &entry, Input
         if (!englishPredictor_) {
             englishPredictor_ = std::make_unique<EnglishPredictor>();
             std::ifstream dictionary(StandardPaths::global().locate(
-                StandardPathsType::PkgData, "spell/en_dict.fscd",
+                StandardPathsType::PkgData, "spell/en_predict.fscd",
                 StandardPathsMode::System), std::ios::binary);
             if (!englishPredictor_->load(dictionary)) {
-                FCITX_WARN() << "Unable to load spell/en_dict.fscd";
+                FCITX_WARN() << "Unable to load spell/en_predict.fscd";
             }
         }
         std::vector<std::string> groups;

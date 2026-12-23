@@ -155,6 +155,28 @@ internal fun shouldSyncPinyinCandidateForReturn(
 ): Boolean = !up && hasPreedit && addon == "pinyin" &&
     (sym == FcitxKeyMapping.FcitxKey_Return || sym == FcitxKeyMapping.FcitxKey_KP_Enter)
 
+internal inline fun dispatchCombinationKeys(
+    code: Int,
+    alt: Boolean,
+    ctrl: Boolean,
+    shift: Boolean,
+    down: (Int, Int) -> Unit,
+    up: (Int, Int) -> Unit,
+) {
+    // Each event reports the modifiers held after that key changes state.
+    val afterAlt = if (alt) KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON else 0
+    val afterCtrl = if (ctrl) afterAlt or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else afterAlt
+    val afterShift = if (shift) afterCtrl or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else afterCtrl
+    if (alt) down(KeyEvent.KEYCODE_ALT_LEFT, afterAlt)
+    if (ctrl) down(KeyEvent.KEYCODE_CTRL_LEFT, afterCtrl)
+    if (shift) down(KeyEvent.KEYCODE_SHIFT_LEFT, afterShift)
+    down(code, afterShift)
+    up(code, afterShift)
+    if (shift) up(KeyEvent.KEYCODE_SHIFT_LEFT, afterCtrl)
+    if (ctrl) up(KeyEvent.KEYCODE_CTRL_LEFT, afterAlt)
+    if (alt) up(KeyEvent.KEYCODE_ALT_LEFT, 0)
+}
+
 class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private lateinit var originalBaseContext: Context
@@ -1808,19 +1830,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         shift: Boolean = false
     ) {
         if (!alt && !ctrl && !shift && handleVisibleCandidateArrowKey(keyEventCode)) return
-        var metaState = 0
-        if (alt) metaState = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
-        if (ctrl) metaState = metaState or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        if (shift) metaState = metaState or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
         val eventTime = SystemClock.uptimeMillis()
-        if (alt) sendDownKeyEvent(eventTime, KeyEvent.KEYCODE_ALT_LEFT)
-        if (ctrl) sendDownKeyEvent(eventTime, KeyEvent.KEYCODE_CTRL_LEFT)
-        if (shift) sendDownKeyEvent(eventTime, KeyEvent.KEYCODE_SHIFT_LEFT)
-        sendDownKeyEvent(eventTime, keyEventCode, metaState)
-        sendUpKeyEvent(eventTime, keyEventCode, metaState)
-        if (shift) sendUpKeyEvent(eventTime, KeyEvent.KEYCODE_SHIFT_LEFT)
-        if (ctrl) sendUpKeyEvent(eventTime, KeyEvent.KEYCODE_CTRL_LEFT)
-        if (alt) sendUpKeyEvent(eventTime, KeyEvent.KEYCODE_ALT_LEFT)
+        dispatchCombinationKeys(
+            keyEventCode, alt, ctrl, shift,
+            down = { code, state -> sendDownKeyEvent(eventTime, code, state) },
+            up = { code, state -> sendUpKeyEvent(eventTime, code, state) },
+        )
     }
 
     /** Move the editor directly, even if predictions arrive while the touchpad is open. */
