@@ -51,6 +51,29 @@ int main() {
             std::vector<int>({7, 3, 5, 1, 4, 6}));
     require(expandedCandidateOrder(mixed, 1, sparseRow, std::vector<int>{2, 2, 1, -1, 0, 99}) ==
             std::vector<int>({7, 3, 5, 1, 4, 6}));
+
+    // riq: 日期 📅 入场券 date1 | date2 date3 🎟 🎫 ... . The abbreviation
+    // is visible out of order, and its two symbols must stay together.
+    std::vector<int> dates(17, -1);
+    dates[1] = 0;
+    dates[15] = dates[16] = 14;
+    const auto isDate = [](int i) { return i >= 2 && i <= 4; };
+    const auto expandedDates = [&](int firstHidden, const std::vector<int> &row) {
+        return expandedCandidateOrder(dates, firstHidden, std::vector<int>{14}, row, isDate);
+    };
+    require(expandedDates(3, {0, 1, 14, 2}) ==
+            std::vector<int>({3, 4, 15, 16, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+    require(expandedDates(4, {0, 1, 14, 2, 3}) ==
+            std::vector<int>({4, 15, 16, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+    // Narrow rows show no date. A fully hidden run stays behind visible
+    // sources' symbols, as does a run that is not at the displayed boundary.
+    require(expandedDates(2, {0, 1, 14}) ==
+            std::vector<int>({15, 16, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+    require(expandedDates(3, {0, 1, 2, 14}) ==
+            std::vector<int>({15, 16, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+    require(expandedDates(5, {0, 1, 14, 2, 3, 4}) ==
+            std::vector<int>({15, 16, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+
     expectOrder({-1, -1, 0, -1, 0, 1, -1}, 2, {2, 4, 5, 3, 6},
                 "An ordinary candidate cannot split a visible-source symbol group");
     expectOrder(screenshot, 8, {8, 9, 10, 11, 12},

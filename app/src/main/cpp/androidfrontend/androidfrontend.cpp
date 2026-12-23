@@ -524,7 +524,9 @@ public:
             const auto source = indices.find(words[i]->sourceCandidate());
             if (source != indices.end()) sources[i] = source->second;
         }
-        const auto order = expandedCandidateOrder(sources, firstHiddenIndex, excludedIndices, visibleIndices);
+        const auto order = expandedCandidateOrder(
+                sources, firstHiddenIndex, excludedIndices, visibleIndices,
+                [&](int index) { return isLuaCandidate(*words[index]); });
         const size_t start = static_cast<size_t>(offset - firstHiddenIndex);
         const int lastVisibleIndex = visibleIndices.empty() ? firstHiddenIndex - 1 : visibleIndices.back();
         std::vector<CandidateEntity> projected;
@@ -720,12 +722,16 @@ private:
                                 "keeping normal correction placement.";
             }
         }
+        entity.isLuaCandidate = isLuaCandidate(candidate);
+        return entity;
+    }
+
+    bool isLuaCandidate(const CandidateWord &candidate) {
         if (auto *addon = pinyinLuaCandidateApiMissing_
                               ? nullptr
                               : candidateViewportAddon()) {
             try {
-                entity.isLuaCandidate =
-                    addon->call<IPinyinEngine::candidateIsLua>(&candidate);
+                return addon->call<IPinyinEngine::candidateIsLua>(&candidate);
             } catch (const std::runtime_error &error) {
                 if (std::string_view(error.what()) !=
                     IPinyinEngine::candidateIsLua::Name::data()) {
@@ -734,7 +740,7 @@ private:
                 pinyinLuaCandidateApiMissing_ = true;
             }
         }
-        return entity;
+        return false;
     }
 
     CandidateEntity candidateEntityWithLabel(const Text &label, const CandidateWord &candidate) {
