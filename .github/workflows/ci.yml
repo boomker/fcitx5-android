@@ -42,7 +42,7 @@ jobs:
       - name: Fetch upstream tags
         run: |
           git remote add upstream https://github.com/fcitx5-android/fcitx5-android.git || true
-          git fetch upstream --tags
+          git fetch --no-recurse-submodules upstream --tags
 
       - name: Remove non-semver local tags to avoid confusion
         run: |
