@@ -163,6 +163,8 @@ dependencies {
     implementation(libs.aboutlibraries.core)
     implementation(libs.zxing.core)
     implementation(libs.zxing.embedded)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation(libs.pictureselector)
     implementation(libs.okhttp)

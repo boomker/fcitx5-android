@@ -42,7 +42,10 @@ import org.fxboomk.fcitx5.android.utils.userManager
 import timber.log.Timber
 import kotlin.system.exitProcess
 
-class FcitxApplication : Application() {
+class FcitxApplication : Application(), androidx.work.Configuration.Provider {
+
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
 
     @Volatile
     private var localizedApplicationContext: Context? = null

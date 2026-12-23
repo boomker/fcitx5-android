@@ -5,12 +5,16 @@
 package org.fxboomk.fcitx5.android.ui.main.settings.addon
 
 import android.content.Context
+import android.content.Intent
+import androidx.preference.Preference
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.ui.main.settings.ConfigLayout
 import org.fxboomk.fcitx5.android.ui.main.settings.FcitxPreferenceFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.PreeditStyleScope
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fxboomk.fcitx5.android.ui.main.settings.rime.RimeSchemeUpdateActivity
 import org.fxboomk.fcitx5.android.utils.lazyRoute
 
 class AddonConfigFragment : FcitxPreferenceFragment() {
@@ -24,6 +28,20 @@ class AddonConfigFragment : FcitxPreferenceFragment() {
     private val args by lazyRoute<SettingsRoute.AddonConfig>()
 
     override fun getPageTitle(): String = args.name
+
+    override fun onPreferenceScreenReady() {
+        if (args.uniqueName != "rime") return
+        preferenceScreen.addPreference(Preference(preferenceManager.context).apply {
+            setTitle(R.string.scheme_update_title)
+            setSummary(R.string.scheme_update_summary)
+            isIconSpaceReserved = false
+            isPersistent = false
+            setOnPreferenceClickListener {
+                startActivity(Intent(requireContext(), RimeSchemeUpdateActivity::class.java))
+                true
+            }
+        })
+    }
 
     override fun getConfigLayout(context: Context): ConfigLayout? =
         AddonConfigLayouts.get(context, args.uniqueName)

@@ -19,6 +19,8 @@ quickjs-kt = "1.1.0"
 okhttp = "5.5.1"
 
 [libraries]
+androidx-work-runtime = { module = "androidx.work:work-runtime", version = "2.11.2" }
+commons-compress = { module = "org.apache.commons:commons-compress", version = "1.28.0" }
 android-gradlePlugin = { group = "com.android.tools.build", name = "gradle", version.ref = "androidGradlePlugin" }
 android-desugarJDKLibs = { group = "com.android.tools", name = "desugar_jdk_libs", version = "2.1.5" }
 kotlin-gradlePlugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }

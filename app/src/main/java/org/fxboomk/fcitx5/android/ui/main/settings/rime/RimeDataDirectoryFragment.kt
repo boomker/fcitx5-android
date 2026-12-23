@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.input.config.RimeProfileArchiveImporter
@@ -397,7 +398,7 @@ class RimeDataDirectoryFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             var succeeded = false
             try {
-                operation()
+                RimeSchemeUpdates.profileLock.withLock { operation() }
                 profiles = loadProfiles()
                 renderProfiles(profiles)
                 Toast.makeText(requireContext(), successMessage, Toast.LENGTH_SHORT).show()
