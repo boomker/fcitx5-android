@@ -12,7 +12,11 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.data.theme.ThemeMonet
 import org.fxboomk.fcitx5.android.data.theme.ThemePreset
+import org.fxboomk.fcitx5.android.ui.main.MainActivity
+import org.fxboomk.fcitx5.android.utils.AppLanguage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +48,59 @@ class CustomThemeActivityTest {
             instrumentation.runOnMainSync { activity.finish() }
             croppedFile.delete()
             sourceFile.delete()
+        }
+    }
+
+    @Test
+    fun colorLabelsFollowAppLanguageInBothEditors() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val original = AppLanguage.selectedTag(context)
+
+        fun selectLanguage(tag: String) {
+            // AppCompat needs an active settings activity to apply the app locale.
+            val host = instrumentation.startActivitySync(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            instrumentation.runOnMainSync {
+                try {
+                    AppLanguage.select(host, tag)
+                } finally {
+                    host.finish()
+                }
+            }
+            instrumentation.waitForIdleSync()
+            assertEquals(tag, AppLanguage.selectedTag(context))
+        }
+
+        fun checkLabels(intent: Intent, labels: List<String>) {
+            val activity = instrumentation.startActivitySync(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            try {
+                instrumentation.runOnMainSync {
+                    for (label in labels) {
+                        assertTrue("Missing $label in ${activity.localClassName}", findText(activity.window.decorView, label))
+                    }
+                }
+            } finally {
+                instrumentation.runOnMainSync { activity.finish() }
+                instrumentation.waitForIdleSync()
+            }
+        }
+
+        try {
+            for ((tag, labels) in listOf(
+                "zh-CN" to listOf("按键背景", "候选词文字", "激活项前景色"),
+                "en" to listOf("Key Background", "Candidate Text", "Generic Active Foreground")
+            )) {
+                selectLanguage(tag)
+                val theme = ThemePreset.MaterialLight.deriveCustomNoBackground("language-test")
+                checkLabels(CustomThemeActivity.Contract().createIntent(context, theme), labels)
+                if (ThemeMonet.supportsCustomMappingEditor(context)) {
+                    checkLabels(MonetThemeEditorActivity.Contract().createIntent(context, ThemeMonet.getLight()), labels)
+                }
+            }
+        } finally {
+            selectLanguage(original)
         }
     }
 

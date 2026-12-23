@@ -22,6 +22,7 @@ import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.res.ResourcesCompat
@@ -88,31 +89,31 @@ class MonetThemeEditorActivity : AppCompatActivity() {
     
     // 颜色编辑项列表
     private val colorEditItems = listOf<ColorEditItem>(
-        ColorEditItem("Background", { it.backgroundColor }, { m, c -> m.copy(backgroundColor = c) }),
-        ColorEditItem("Bar", { it.barColor }, { m, c -> m.copy(barColor = c) }),
-        ColorEditItem("Keyboard", { it.keyboardColor }, { m, c -> m.copy(keyboardColor = c) }),
-        ColorEditItem("Key Background", { it.keyBackgroundColor }, { m, c -> m.copy(keyBackgroundColor = c) }),
-        ColorEditItem("Key Text", { it.keyTextColor }, { m, c -> m.copy(keyTextColor = c) }),
-        ColorEditItem("Candidate Text", { it.candidateTextColor }, { m, c -> m.copy(candidateTextColor = c) }),
-        ColorEditItem("Candidate Label", { it.candidateLabelColor }, { m, c -> m.copy(candidateLabelColor = c) }),
-        ColorEditItem("Candidate Comment", { it.candidateCommentColor }, { m, c -> m.copy(candidateCommentColor = c) }),
-        ColorEditItem("Alt Key Background", { it.altKeyBackgroundColor }, { m, c -> m.copy(altKeyBackgroundColor = c) }),
-        ColorEditItem("Alt Key Text", { it.altKeyTextColor }, { m, c -> m.copy(altKeyTextColor = c) }),
-        ColorEditItem("Accent Key Background", { it.accentKeyBackgroundColor }, { m, c -> m.copy(accentKeyBackgroundColor = c) }),
-        ColorEditItem("Accent Key Text", { it.accentKeyTextColor }, { m, c -> m.copy(accentKeyTextColor = c) }),
-        ColorEditItem("Key Press Highlight", { it.keyPressHighlightColor }, { m, c -> m.copy(keyPressHighlightColor = c) }),
-        ColorEditItem("Key Shadow", { it.keyShadowColor }, { m, c -> m.copy(keyShadowColor = c) }),
-        ColorEditItem("Popup Background", { it.popupBackgroundColor }, { m, c -> m.copy(popupBackgroundColor = c) }),
-        ColorEditItem("Popup Text", { it.popupTextColor }, { m, c -> m.copy(popupTextColor = c) }),
-        ColorEditItem("Space Bar", { it.spaceBarColor }, { m, c -> m.copy(spaceBarColor = c) }),
-        ColorEditItem("Divider", { it.dividerColor }, { m, c -> m.copy(dividerColor = c) }),
-        ColorEditItem("Clipboard Entry", { it.clipboardEntryColor }, { m, c -> m.copy(clipboardEntryColor = c) }),
-        ColorEditItem("Generic Active Background", { it.genericActiveBackgroundColor }, { m, c -> m.copy(genericActiveBackgroundColor = c) }),
-        ColorEditItem("Generic Active Foreground", { it.genericActiveForegroundColor }, { m, c -> m.copy(genericActiveForegroundColor = c) })
+        ColorEditItem(R.string.theme_color_background, { it.backgroundColor }) { m, c -> m.copy(backgroundColor = c) },
+        ColorEditItem(R.string.theme_color_bar, { it.barColor }) { m, c -> m.copy(barColor = c) },
+        ColorEditItem(R.string.theme_color_keyboard, { it.keyboardColor }) { m, c -> m.copy(keyboardColor = c) },
+        ColorEditItem(R.string.theme_color_key_background, { it.keyBackgroundColor }) { m, c -> m.copy(keyBackgroundColor = c) },
+        ColorEditItem(R.string.theme_color_key_text, { it.keyTextColor }) { m, c -> m.copy(keyTextColor = c) },
+        ColorEditItem(R.string.theme_color_candidate_text, { it.candidateTextColor }) { m, c -> m.copy(candidateTextColor = c) },
+        ColorEditItem(R.string.theme_color_candidate_label, { it.candidateLabelColor }) { m, c -> m.copy(candidateLabelColor = c) },
+        ColorEditItem(R.string.theme_color_candidate_comment, { it.candidateCommentColor }) { m, c -> m.copy(candidateCommentColor = c) },
+        ColorEditItem(R.string.theme_color_alt_key_background, { it.altKeyBackgroundColor }) { m, c -> m.copy(altKeyBackgroundColor = c) },
+        ColorEditItem(R.string.theme_color_alt_key_text, { it.altKeyTextColor }) { m, c -> m.copy(altKeyTextColor = c) },
+        ColorEditItem(R.string.theme_color_accent_key_background, { it.accentKeyBackgroundColor }) { m, c -> m.copy(accentKeyBackgroundColor = c) },
+        ColorEditItem(R.string.theme_color_accent_key_text, { it.accentKeyTextColor }) { m, c -> m.copy(accentKeyTextColor = c) },
+        ColorEditItem(R.string.theme_color_key_press_highlight, { it.keyPressHighlightColor }) { m, c -> m.copy(keyPressHighlightColor = c) },
+        ColorEditItem(R.string.theme_color_key_shadow, { it.keyShadowColor }) { m, c -> m.copy(keyShadowColor = c) },
+        ColorEditItem(R.string.theme_color_popup_background, { it.popupBackgroundColor }) { m, c -> m.copy(popupBackgroundColor = c) },
+        ColorEditItem(R.string.theme_color_popup_text, { it.popupTextColor }) { m, c -> m.copy(popupTextColor = c) },
+        ColorEditItem(R.string.theme_color_space_bar, { it.spaceBarColor }) { m, c -> m.copy(spaceBarColor = c) },
+        ColorEditItem(R.string.theme_color_divider, { it.dividerColor }) { m, c -> m.copy(dividerColor = c) },
+        ColorEditItem(R.string.theme_color_clipboard_entry, { it.clipboardEntryColor }) { m, c -> m.copy(clipboardEntryColor = c) },
+        ColorEditItem(R.string.theme_color_generic_active_background, { it.genericActiveBackgroundColor }) { m, c -> m.copy(genericActiveBackgroundColor = c) },
+        ColorEditItem(R.string.theme_color_generic_active_foreground, { it.genericActiveForegroundColor }) { m, c -> m.copy(genericActiveForegroundColor = c) }
     )
     
     // 存储颜色编辑器视图以便更新
-    private val colorEditorViews = mutableMapOf<String, ColorEditorViewHolder>()
+    private val colorEditorViews = mutableMapOf<Int, ColorEditorViewHolder>()
     
     data class ColorEditorViewHolder(
         val colorPreview: View,
@@ -309,7 +310,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
 
             // 颜色名称
             TextView(this@MonetThemeEditorActivity).apply {
-                text = item.name
+                setText(item.labelRes)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     weight = 1f
                 }
@@ -328,7 +329,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
             addView(resourceNameText)
             
             // 存储视图引用
-            colorEditorViews[item.name] = ColorEditorViewHolder(colorPreview, resourceNameText, item)
+            colorEditorViews[item.labelRes] = ColorEditorViewHolder(colorPreview, resourceNameText, item)
             setOnClickListener { showColorResourcePicker(item) }
         }
     }
@@ -353,7 +354,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
     }
     
     private fun updateColorEditorUi(item: ColorEditItem, resourceId: SystemColorResourceId) {
-        val holder = colorEditorViews[item.name] ?: return
+        val holder = colorEditorViews[item.labelRes] ?: return
         val color = getColorForResource(resourceId)
         
         // 更新颜色预览
@@ -528,7 +529,7 @@ class MonetThemeEditorActivity : AppCompatActivity() {
 
 @Serializable
 data class ColorEditItem(
-    val name: String,
+    @StringRes val labelRes: Int,
     val getter: (MonetThemeMapping) -> SystemColorResourceId,
     val setter: (MonetThemeMapping, SystemColorResourceId) -> MonetThemeMapping
 )

@@ -714,6 +714,27 @@
     <string name="generic_multiselect_min">少なくとも %1$d 項目を選択してください。</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">背景</string>
+    <string name="theme_color_bar">ツールバーの背景</string>
+    <string name="theme_color_keyboard">キーボードの背景</string>
+    <string name="theme_color_key_background">キーの背景</string>
+    <string name="theme_color_key_text">キーの文字</string>
+    <string name="theme_color_candidate_text">候補の文字</string>
+    <string name="theme_color_candidate_label">候補のラベル</string>
+    <string name="theme_color_candidate_comment">候補の注釈</string>
+    <string name="theme_color_alt_key_background">機能キーの背景</string>
+    <string name="theme_color_alt_key_text">機能キーの文字</string>
+    <string name="theme_color_accent_key_background">強調キーの背景</string>
+    <string name="theme_color_accent_key_text">強調キーの文字</string>
+    <string name="theme_color_key_press_highlight">キー押下時のハイライト</string>
+    <string name="theme_color_key_shadow">キーの影</string>
+    <string name="theme_color_popup_background">ポップアップの背景</string>
+    <string name="theme_color_popup_text">ポップアップの文字</string>
+    <string name="theme_color_space_bar">スペースキー</string>
+    <string name="theme_color_divider">区切り線</string>
+    <string name="theme_color_clipboard_entry">クリップボードの項目</string>
+    <string name="theme_color_generic_active_background">選択中の項目の背景色</string>
+    <string name="theme_color_generic_active_foreground">選択中の項目の前景色</string>
     <string name="monet_editor_select_color_resource">カラーリソースを選択</string>
     <string name="monet_editor_color_mapping_title">カラーマッピング</string>
     <string name="monet_editor_description">各テーマカラーを Material You ダイナミックカラーリソースにマッピングします。変更は自動的に保存され適用されます。</string>

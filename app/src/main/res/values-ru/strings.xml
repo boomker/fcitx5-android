@@ -788,6 +788,27 @@
     <string name="no_blur">Без размытия</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">Фон</string>
+    <string name="theme_color_bar">Панель инструментов</string>
+    <string name="theme_color_keyboard">Клавиатура</string>
+    <string name="theme_color_key_background">Фон клавиши</string>
+    <string name="theme_color_key_text">Текст клавиши</string>
+    <string name="theme_color_candidate_text">Текст кандидата</string>
+    <string name="theme_color_candidate_label">Метка кандидата</string>
+    <string name="theme_color_candidate_comment">Комментарий к кандидату</string>
+    <string name="theme_color_alt_key_background">Фон функциональных клавиш</string>
+    <string name="theme_color_alt_key_text">Текст функциональных клавиш</string>
+    <string name="theme_color_accent_key_background">Фон выделенных клавиш</string>
+    <string name="theme_color_accent_key_text">Текст выделенных клавиш</string>
+    <string name="theme_color_key_press_highlight">Подсветка при нажатии</string>
+    <string name="theme_color_key_shadow">Тень клавиши</string>
+    <string name="theme_color_popup_background">Фон всплывающего окна</string>
+    <string name="theme_color_popup_text">Текст всплывающего окна</string>
+    <string name="theme_color_space_bar">Пробел</string>
+    <string name="theme_color_divider">Разделитель</string>
+    <string name="theme_color_clipboard_entry">Элемент буфера обмена</string>
+    <string name="theme_color_generic_active_background">Фон активных элементов</string>
+    <string name="theme_color_generic_active_foreground">Передний план активных элементов</string>
     <string name="monet_editor_select_color_resource">Выбрать ресурс цвета</string>
     <string name="monet_editor_color_mapping_title">Сопоставление цветов</string>
     <string name="monet_editor_description">Сопоставьте каждый цвет темы с ресурсом динамического цвета Material You. Изменения будут автоматически сохранены и применены.</string>

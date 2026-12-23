@@ -1009,6 +1009,27 @@
     <string name="llm_prediction_display_mode_candidate_expanded">候选展开区</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">背景</string>
+    <string name="theme_color_bar">工具栏背景</string>
+    <string name="theme_color_keyboard">键盘背景</string>
+    <string name="theme_color_key_background">按键背景</string>
+    <string name="theme_color_key_text">按键文字</string>
+    <string name="theme_color_candidate_text">候选词文字</string>
+    <string name="theme_color_candidate_label">候选词标签</string>
+    <string name="theme_color_candidate_comment">候选词注释</string>
+    <string name="theme_color_alt_key_background">功能键背景</string>
+    <string name="theme_color_alt_key_text">功能键文字</string>
+    <string name="theme_color_accent_key_background">强调键背景</string>
+    <string name="theme_color_accent_key_text">强调键文字</string>
+    <string name="theme_color_key_press_highlight">按下时高亮</string>
+    <string name="theme_color_key_shadow">按键阴影</string>
+    <string name="theme_color_popup_background">弹窗背景</string>
+    <string name="theme_color_popup_text">弹窗文字</string>
+    <string name="theme_color_space_bar">空格键</string>
+    <string name="theme_color_divider">分隔线</string>
+    <string name="theme_color_clipboard_entry">剪贴板条目</string>
+    <string name="theme_color_generic_active_background">激活项背景色</string>
+    <string name="theme_color_generic_active_foreground">激活项前景色</string>
     <string name="monet_editor_select_color_resource">选择颜色资源</string>
     <string name="monet_editor_color_mapping_title">颜色映射</string>
     <string name="monet_editor_description">为每个主题颜色映射一个 Material You 动态颜色资源。更改将自动保存并应用。</string>

@@ -911,6 +911,27 @@
     <string name="no_blur">無模糊</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">背景</string>
+    <string name="theme_color_bar">工具列背景</string>
+    <string name="theme_color_keyboard">鍵盤背景</string>
+    <string name="theme_color_key_background">按鍵背景</string>
+    <string name="theme_color_key_text">按鍵文字</string>
+    <string name="theme_color_candidate_text">候選詞文字</string>
+    <string name="theme_color_candidate_label">候選詞標籤</string>
+    <string name="theme_color_candidate_comment">候選詞註釋</string>
+    <string name="theme_color_alt_key_background">功能鍵背景</string>
+    <string name="theme_color_alt_key_text">功能鍵文字</string>
+    <string name="theme_color_accent_key_background">強調鍵背景</string>
+    <string name="theme_color_accent_key_text">強調鍵文字</string>
+    <string name="theme_color_key_press_highlight">按下時醒目提示</string>
+    <string name="theme_color_key_shadow">按鍵陰影</string>
+    <string name="theme_color_popup_background">彈出視窗背景</string>
+    <string name="theme_color_popup_text">彈出視窗文字</string>
+    <string name="theme_color_space_bar">空白鍵</string>
+    <string name="theme_color_divider">分隔線</string>
+    <string name="theme_color_clipboard_entry">剪貼簿項目</string>
+    <string name="theme_color_generic_active_background">啟用項目背景色</string>
+    <string name="theme_color_generic_active_foreground">啟用項目前景色</string>
     <string name="monet_editor_select_color_resource">選擇顏色資源</string>
     <string name="monet_editor_color_mapping_title">顏色對應</string>
     <string name="monet_editor_description">為每個主題顏色對應一個 Material You 動態顏色資源。變更將自動儲存並套用。</string>

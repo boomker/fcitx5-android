@@ -607,6 +607,27 @@
     <string name="no_blur">Keine Unschärfe</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">Hintergrund</string>
+    <string name="theme_color_bar">Symbolleiste</string>
+    <string name="theme_color_keyboard">Tastatur</string>
+    <string name="theme_color_key_background">Tastenhintergrund</string>
+    <string name="theme_color_key_text">Tastenbeschriftung</string>
+    <string name="theme_color_candidate_text">Kandidatentext</string>
+    <string name="theme_color_candidate_label">Kandidatenbezeichnung</string>
+    <string name="theme_color_candidate_comment">Kandidatenkommentar</string>
+    <string name="theme_color_alt_key_background">Hintergrund der Funktionstasten</string>
+    <string name="theme_color_alt_key_text">Beschriftung der Funktionstasten</string>
+    <string name="theme_color_accent_key_background">Hintergrund hervorgehobener Tasten</string>
+    <string name="theme_color_accent_key_text">Beschriftung hervorgehobener Tasten</string>
+    <string name="theme_color_key_press_highlight">Hervorhebung beim Tastendruck</string>
+    <string name="theme_color_key_shadow">Tastenschatten</string>
+    <string name="theme_color_popup_background">Pop-up-Hintergrund</string>
+    <string name="theme_color_popup_text">Pop-up-Text</string>
+    <string name="theme_color_space_bar">Leertaste</string>
+    <string name="theme_color_divider">Trennlinie</string>
+    <string name="theme_color_clipboard_entry">Zwischenablageeintrag</string>
+    <string name="theme_color_generic_active_background">Hintergrund aktiver Elemente</string>
+    <string name="theme_color_generic_active_foreground">Vordergrund aktiver Elemente</string>
     <string name="monet_editor_select_color_resource">Farbressource auswählen</string>
     <string name="monet_editor_color_mapping_title">Farbzuordnung</string>
     <string name="monet_editor_description">Ordnen Sie jede Themenfarbe einer Material You dynamischen Farbressource zu. Änderungen werden automatisch gespeichert und angewendet.</string>

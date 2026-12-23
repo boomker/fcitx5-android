@@ -527,6 +527,27 @@
     <string name="generic_multiselect_min">최소 %1$d개 항목을 선택해야 합니다.</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">배경</string>
+    <string name="theme_color_bar">도구 모음 배경</string>
+    <string name="theme_color_keyboard">키보드 배경</string>
+    <string name="theme_color_key_background">키 배경</string>
+    <string name="theme_color_key_text">키 글자</string>
+    <string name="theme_color_candidate_text">후보 글자</string>
+    <string name="theme_color_candidate_label">후보 레이블</string>
+    <string name="theme_color_candidate_comment">후보 주석</string>
+    <string name="theme_color_alt_key_background">기능 키 배경</string>
+    <string name="theme_color_alt_key_text">기능 키 글자</string>
+    <string name="theme_color_accent_key_background">강조 키 배경</string>
+    <string name="theme_color_accent_key_text">강조 키 글자</string>
+    <string name="theme_color_key_press_highlight">키를 누를 때 강조 표시</string>
+    <string name="theme_color_key_shadow">키 그림자</string>
+    <string name="theme_color_popup_background">팝업 배경</string>
+    <string name="theme_color_popup_text">팝업 글자</string>
+    <string name="theme_color_space_bar">스페이스바</string>
+    <string name="theme_color_divider">구분선</string>
+    <string name="theme_color_clipboard_entry">클립보드 항목</string>
+    <string name="theme_color_generic_active_background">활성 항목 배경색</string>
+    <string name="theme_color_generic_active_foreground">활성 항목 전경색</string>
     <string name="monet_editor_select_color_resource">색상 리소스 선택</string>
     <string name="monet_editor_color_mapping_title">색상 매핑</string>
     <string name="monet_editor_description">각 테마 색상을 Material You 동적 색상 리소스에 매핑합니다. 변경 사항은 자동으로 저장되고 적용됩니다.</string>

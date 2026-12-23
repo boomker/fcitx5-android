@@ -548,6 +548,27 @@
     <string name="no_blur">Sin desenfoque</string>
 
     <!-- Monet Theme Editor -->
+    <string name="theme_color_background">Fondo</string>
+    <string name="theme_color_bar">Barra de herramientas</string>
+    <string name="theme_color_keyboard">Teclado</string>
+    <string name="theme_color_key_background">Fondo de tecla</string>
+    <string name="theme_color_key_text">Texto de tecla</string>
+    <string name="theme_color_candidate_text">Texto del candidato</string>
+    <string name="theme_color_candidate_label">Etiqueta del candidato</string>
+    <string name="theme_color_candidate_comment">Comentario del candidato</string>
+    <string name="theme_color_alt_key_background">Fondo de teclas de función</string>
+    <string name="theme_color_alt_key_text">Texto de teclas de función</string>
+    <string name="theme_color_accent_key_background">Fondo de teclas destacadas</string>
+    <string name="theme_color_accent_key_text">Texto de teclas destacadas</string>
+    <string name="theme_color_key_press_highlight">Resaltado al pulsar una tecla</string>
+    <string name="theme_color_key_shadow">Sombra de tecla</string>
+    <string name="theme_color_popup_background">Fondo de la ventana emergente</string>
+    <string name="theme_color_popup_text">Texto de la ventana emergente</string>
+    <string name="theme_color_space_bar">Barra espaciadora</string>
+    <string name="theme_color_divider">Separador</string>
+    <string name="theme_color_clipboard_entry">Entrada del portapapeles</string>
+    <string name="theme_color_generic_active_background">Fondo de elementos activos</string>
+    <string name="theme_color_generic_active_foreground">Primer plano de elementos activos</string>
     <string name="monet_editor_select_color_resource">Seleccionar recurso de color</string>
     <string name="monet_editor_color_mapping_title">Mapeo de colores</string>
     <string name="monet_editor_description">Asocie cada color del tema a un recurso de color dinámico de Material You. Los cambios se guardarán y aplicarán automáticamente.</string>

@@ -101,6 +101,7 @@ import splitties.views.textAppearance
 import splitties.views.topPadding
 import java.io.File
 import kotlin.math.ceil
+import kotlin.reflect.KProperty1
 
 class CustomThemeActivity : AppCompatActivity() {
     sealed interface BackgroundResult : Parcelable {
@@ -139,37 +140,37 @@ class CustomThemeActivity : AppCompatActivity() {
     private var previewScale = 1f
     private val colorPreviewDrawables = mutableMapOf<String, GradientDrawable>()
     private val colorEditItems = listOf(
-        ThemeColorEditItem("Background", { t: Theme.Custom -> t.backgroundColor }, { t: Theme.Custom, c: Int -> t.copy(backgroundColor = c) }),
-        ThemeColorEditItem("Bar", { t: Theme.Custom -> t.barColor }, { t: Theme.Custom, c: Int -> t.copy(barColor = c) }),
-        ThemeColorEditItem("Keyboard", { t: Theme.Custom -> t.keyboardColor }, { t: Theme.Custom, c: Int -> t.copy(keyboardColor = c) }),
-        ThemeColorEditItem("Key Background", { t: Theme.Custom -> t.keyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(keyBackgroundColor = c) }),
-        ThemeColorEditItem("Key Text", { t: Theme.Custom -> t.keyTextColor }, { t: Theme.Custom, c: Int -> t.copy(keyTextColor = c) }),
-        ThemeColorEditItem("Alt Key Background", { t: Theme.Custom -> t.altKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyBackgroundColor = c) }),
-        ThemeColorEditItem("Alt Key Text", { t: Theme.Custom -> t.altKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(altKeyTextColor = c) }),
-        ThemeColorEditItem("Accent Key Background", { t: Theme.Custom -> t.accentKeyBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyBackgroundColor = c) }),
-        ThemeColorEditItem("Accent Key Text", { t: Theme.Custom -> t.accentKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyTextColor = c) }),
-        ThemeColorEditItem("Candidate Text", { t: Theme.Custom -> t.candidateTextColor }, { t: Theme.Custom, c: Int -> t.copy(candidateTextColor = c) }),
-        ThemeColorEditItem("Candidate Label", { t: Theme.Custom -> t.candidateLabelColor }, { t: Theme.Custom, c: Int -> t.copy(candidateLabelColor = c) }),
-        ThemeColorEditItem("Candidate Comment", { t: Theme.Custom -> t.candidateCommentColor }, { t: Theme.Custom, c: Int -> t.copy(candidateCommentColor = c) }),
-        ThemeColorEditItem("Key Press Highlight", { t: Theme.Custom -> t.keyPressHighlightColor }, { t: Theme.Custom, c: Int -> t.copy(keyPressHighlightColor = c) }),
-        ThemeColorEditItem("Key Shadow", { t: Theme.Custom -> t.keyShadowColor }, { t: Theme.Custom, c: Int -> t.copy(keyShadowColor = c) }),
-        ThemeColorEditItem("Popup Background", { t: Theme.Custom -> t.popupBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(popupBackgroundColor = c) }),
-        ThemeColorEditItem("Popup Text", { t: Theme.Custom -> t.popupTextColor }, { t: Theme.Custom, c: Int -> t.copy(popupTextColor = c) }),
-        ThemeColorEditItem("Space Bar", { t: Theme.Custom -> t.spaceBarColor }, { t: Theme.Custom, c: Int -> t.copy(spaceBarColor = c) }),
-        ThemeColorEditItem("Divider", { t: Theme.Custom -> t.dividerColor }, { t: Theme.Custom, c: Int -> t.copy(dividerColor = c) }),
-        ThemeColorEditItem("Clipboard Entry", { t: Theme.Custom -> t.clipboardEntryColor }, { t: Theme.Custom, c: Int -> t.copy(clipboardEntryColor = c) }),
-        ThemeColorEditItem("Generic Active Background", { t: Theme.Custom -> t.genericActiveBackgroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveBackgroundColor = c) }),
-        ThemeColorEditItem("Generic Active Foreground", { t: Theme.Custom -> t.genericActiveForegroundColor }, { t: Theme.Custom, c: Int -> t.copy(genericActiveForegroundColor = c) })
+        ThemeColorEditItem(R.string.theme_color_background, Theme.Custom::backgroundColor) { t, c -> t.copy(backgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_bar, Theme.Custom::barColor) { t, c -> t.copy(barColor = c) },
+        ThemeColorEditItem(R.string.theme_color_keyboard, Theme.Custom::keyboardColor) { t, c -> t.copy(keyboardColor = c) },
+        ThemeColorEditItem(R.string.theme_color_key_background, Theme.Custom::keyBackgroundColor) { t, c -> t.copy(keyBackgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_key_text, Theme.Custom::keyTextColor) { t, c -> t.copy(keyTextColor = c) },
+        ThemeColorEditItem(R.string.theme_color_alt_key_background, Theme.Custom::altKeyBackgroundColor) { t, c -> t.copy(altKeyBackgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_alt_key_text, Theme.Custom::altKeyTextColor) { t, c -> t.copy(altKeyTextColor = c) },
+        ThemeColorEditItem(R.string.theme_color_accent_key_background, Theme.Custom::accentKeyBackgroundColor) { t, c -> t.copy(accentKeyBackgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_accent_key_text, Theme.Custom::accentKeyTextColor) { t, c -> t.copy(accentKeyTextColor = c) },
+        ThemeColorEditItem(R.string.theme_color_candidate_text, Theme.Custom::candidateTextColor) { t, c -> t.copy(candidateTextColor = c) },
+        ThemeColorEditItem(R.string.theme_color_candidate_label, Theme.Custom::candidateLabelColor) { t, c -> t.copy(candidateLabelColor = c) },
+        ThemeColorEditItem(R.string.theme_color_candidate_comment, Theme.Custom::candidateCommentColor) { t, c -> t.copy(candidateCommentColor = c) },
+        ThemeColorEditItem(R.string.theme_color_key_press_highlight, Theme.Custom::keyPressHighlightColor) { t, c -> t.copy(keyPressHighlightColor = c) },
+        ThemeColorEditItem(R.string.theme_color_key_shadow, Theme.Custom::keyShadowColor) { t, c -> t.copy(keyShadowColor = c) },
+        ThemeColorEditItem(R.string.theme_color_popup_background, Theme.Custom::popupBackgroundColor) { t, c -> t.copy(popupBackgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_popup_text, Theme.Custom::popupTextColor) { t, c -> t.copy(popupTextColor = c) },
+        ThemeColorEditItem(R.string.theme_color_space_bar, Theme.Custom::spaceBarColor) { t, c -> t.copy(spaceBarColor = c) },
+        ThemeColorEditItem(R.string.theme_color_divider, Theme.Custom::dividerColor) { t, c -> t.copy(dividerColor = c) },
+        ThemeColorEditItem(R.string.theme_color_clipboard_entry, Theme.Custom::clipboardEntryColor) { t, c -> t.copy(clipboardEntryColor = c) },
+        ThemeColorEditItem(R.string.theme_color_generic_active_background, Theme.Custom::genericActiveBackgroundColor) { t, c -> t.copy(genericActiveBackgroundColor = c) },
+        ThemeColorEditItem(R.string.theme_color_generic_active_foreground, Theme.Custom::genericActiveForegroundColor) { t, c -> t.copy(genericActiveForegroundColor = c) }
     )
     private val colorEditorLauncher =
         registerForActivityResult(ThemeColorEditorActivity.Contract()) { result ->
             result ?: return@registerForActivityResult
-            val item = colorEditItems.firstOrNull { it.name == result.fieldName } ?: return@registerForActivityResult
+            val item = colorEditItems.firstOrNull { it.getter.name == result.fieldName } ?: return@registerForActivityResult
             val originalTheme = theme
             val originalColor = item.getter(originalTheme)
             if (result.color == originalColor) return@registerForActivityResult
             theme = item.setter(originalTheme, result.color)
-            colorPreviewDrawables[item.name]?.setColor(result.color)
+            colorPreviewDrawables[item.getter.name]?.setColor(result.color)
             applyThemePreview(theme)
             updateSaveButtonState()
         }
@@ -725,12 +726,11 @@ class CustomThemeActivity : AppCompatActivity() {
         val itemMargin = dp(30)
         // colorsContainer will hold editable color rows for Theme fields
         val colorsContainer = verticalLayout {
-            val lineHeight = dp(48)
             var inlinePreviewDirty = false
 
             for (item in colorEditItems) {
-                val label = createTextView(null, ripple = true).apply {
-                    text = item.name
+                val label = createTextView(item.labelRes, ripple = true).apply {
+                    minimumHeight = dp(48)
                 }
                 val preview = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -738,7 +738,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     setSize(dp(28), dp(28))
                     setColor(item.getter(theme))
                 }
-                colorPreviewDrawables[item.name] = preview
+                colorPreviewDrawables[item.getter.name] = preview
                 label.setCompoundDrawablesWithIntrinsicBounds(null, null, preview, null)
                 label.compoundDrawablePadding = dp(12)
                 label.setOnClickListener {
@@ -746,7 +746,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     if (DeviceUtil.isHMOS) {
                         colorEditorLauncher.launch(
                             ThemeColorEditorActivity.EditorInput(
-                                fieldName = item.name,
+                                fieldName = item.getter.name,
                                 titleRes = R.string.edit_color,
                                 initialColor = displayedColor
                             )
@@ -806,7 +806,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     )
                     parent.addView(editor, insertIndex)
                 }
-                add(label, android.widget.LinearLayout.LayoutParams(matchParent, lineHeight))
+                add(label, android.widget.LinearLayout.LayoutParams(matchParent, wrapContent))
             }
         }
 
@@ -1462,7 +1462,7 @@ class CustomThemeActivity : AppCompatActivity() {
 }
 
 data class ThemeColorEditItem(
-    val name: String,
-    val getter: (Theme.Custom) -> Int,
+    @StringRes val labelRes: Int,
+    val getter: KProperty1<Theme.Custom, Int>,
     val setter: (Theme.Custom, Int) -> Theme.Custom
 )
