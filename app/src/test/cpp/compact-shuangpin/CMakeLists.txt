@@ -14,7 +14,8 @@ add_executable(testuppercaseenglishfrontend testuppercaseenglishfrontend.cpp)
 target_compile_features(testuppercaseenglishfrontend PRIVATE cxx_std_20)
 target_compile_definitions(testuppercaseenglishfrontend PRIVATE
     FCITX_GETTEXT_DOMAIN="fcitx5-android"
-    TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}")
+    TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}"
+    TEST_ENGLISH_DICTIONARY="${CMAKE_CURRENT_SOURCE_DIR}/../../../../../lib/fcitx5/src/main/cpp/prebuilt/spell-dict/en_dict.fscd")
 target_link_libraries(testuppercaseenglishfrontend PRIVATE Fcitx5::Core)
 add_executable(testexpandedcandidateorder testexpandedcandidateorder.cpp)
 target_compile_features(testexpandedcandidateorder PRIVATE cxx_std_20)

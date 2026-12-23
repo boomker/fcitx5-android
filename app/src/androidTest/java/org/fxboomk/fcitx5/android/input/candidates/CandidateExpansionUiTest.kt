@@ -1196,6 +1196,58 @@ class CandidateExpansionUiTest {
     }
 
     @Test
+    fun englishKeyboardDoesNotDuplicatePrependedRawCandidates() {
+        val ime = "keyboard-us"
+        withEditor(extraConfigFile = "config/conf/androidkeyboard.conf", prepare = { connection ->
+            connection.runImmediately {
+                val enabled = enabledIme().map { it.uniqueName }
+                if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                activateIme(ime)
+                setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                    getOrCreate("EnableWordHint").value = "True"
+                    getOrCreate("InsertSpace").value = "False"
+                    getOrCreate("EnglishWildcardEnabled").value = "True"
+                })
+            }
+        }) { session ->
+            val mode = AppPrefs.getInstance().candidates.mode
+            val originalMode = mode.sharedPreferences.getString(mode.key, null)
+            try {
+                onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+
+                session.type("an")
+                await("an candidates") {
+                    session.connection.runImmediately {
+                        val candidates = getCandidates(0, 256).map { it.text }
+                        candidates.contains("and") && candidates.count { it == "an" } == 1
+                    }
+                }
+                session.connection.runImmediately {
+                    val candidates = getCandidates(0, 256).map { it.text }
+                    assertEquals(1, candidates.count { it == "an" })
+                    assertTrue("Spell result must retain and", candidates.contains("and"))
+                }
+
+                session.type("cant")
+                await("cant candidates") {
+                    session.connection.runImmediately {
+                        val candidates = getCandidates(0, 256).map { it.text }
+                        candidates.contains("can't") && candidates.count { it == "cant" } == 1
+                    }
+                }
+                session.connection.runImmediately {
+                    val candidates = getCandidates(0, 256).map { it.text }
+                    assertEquals(1, candidates.count { it == "cant" })
+                    assertTrue("Spell result must retain can't", candidates.contains("can't"))
+                }
+                session.expectCommit("can't", session.visibleHolders().first { it.text == "can't" }.itemView)
+            } finally {
+                onMain { mode.sharedPreferences.edit().putString(mode.key, originalMode).apply() }
+            }
+        }
+    }
+
+    @Test
     fun shuangpinFirstPagesHonorCandidateQuotas() {
         val ime = "shuangpin-xiaohe"
         val pageSize = 7

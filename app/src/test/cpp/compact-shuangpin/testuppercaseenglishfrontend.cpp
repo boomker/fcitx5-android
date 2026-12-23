@@ -1012,6 +1012,47 @@ static void runTest(bool reload) {
       selectExpandedWord("like");
     }
 
+    // Real FSCD data restores apostrophes in grouped matches. The literal
+    // projection must retain every typed position, and Return commits that
+    // projection without the automatically restored punctuation.
+    frontend.resetInputContext();
+    config.setValueByPath("ShuangpinProfile", "Xiaohe");
+    config.setValueByPath("SpellEnabled", "True");
+    config.setValueByPath("EnglishLongWordCandidateLimit", "0");
+    instance.setCurrentInputMethod(ic, "shuangpin", true);
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
+    popupLetter('Y');
+    for (const int index : {5, 4, 2, 1})
+      groupKey(index); // Y + io + u + rt + we => You're
+    const auto youre = frontend.getCandidates(0, 256);
+    const auto youreCandidate = std::ranges::find_if(
+        youre, [](const auto &candidate) { return candidate.text == "You're"; });
+    FCITX_ASSERT(youreCandidate != youre.end())
+        << "Real dictionary missed You're";
+    FCITX_ASSERT(frontend.setCandidateCursor(
+        static_cast<int>(std::distance(youre.begin(), youreCandidate))));
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "Youre")
+        << ic->inputPanel().clientPreedit().toString();
+    press(FcitxKey_Return);
+    FCITX_ASSERT(commits == std::vector<std::string>{"Youre"}) << commits;
+    commits.clear();
+
+    frontend.resetInputContext();
+    popupLetter('w');
+    for (const int index : {1, 15, 1})
+      groupKey(index); // w + we + v + we => we've
+    const auto weve = frontend.getCandidates(0, 256);
+    const auto weveCandidate = std::ranges::find_if(
+        weve, [](const auto &candidate) { return candidate.text == "we've"; });
+    FCITX_ASSERT(weveCandidate != weve.end())
+        << "Exact contraction disappeared with zero completion quota";
+    FCITX_ASSERT(frontend.selectCandidate(
+        static_cast<int>(std::distance(weve.begin(), weveCandidate))));
+    FCITX_ASSERT(commits == std::vector<std::string>{"we've"}) << commits;
+    commits.clear();
+    instance.setCurrentInputMethod(ic, "pinyin", true);
+
     // Ziranma recognizes or-an-ge and pi-ck-le as complete syllable pairs.
     // Exact dictionary words should survive even with completions disabled.
     auto exactConfig = config;
@@ -1130,6 +1171,9 @@ int main() {
                                               .time_since_epoch()
                                               .count()));
   std::filesystem::create_directories(phraseRoot / "pinyin");
+  std::filesystem::create_directories(phraseRoot / "spell");
+  std::filesystem::copy_file(TEST_ENGLISH_DICTIONARY,
+                             phraseRoot / "spell/en_dict.fscd");
   {
     std::ofstream phrases(phraseRoot / "pinyin/customphrase");
     FCITX_ASSERT(phrases.good());
@@ -1165,6 +1209,8 @@ int main() {
                phraseRoot / "FCITX_CONFIG_HOME");
   FCITX_ASSERT(paths.locate(StandardPathsType::PkgData, "pinyin/customphrase") ==
                phraseRoot / "pinyin/customphrase");
+  FCITX_ASSERT(paths.locate(StandardPathsType::PkgData, "spell/en_dict.fscd") ==
+               phraseRoot / "spell/en_dict.fscd");
   runTest(false);
   FCITX_ASSERT(std::filesystem::is_regular_file(
       phraseRoot / "FCITX_DATA_HOME/pinyin/user.history"));

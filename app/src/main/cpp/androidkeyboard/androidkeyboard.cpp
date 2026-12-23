@@ -286,7 +286,9 @@ void AndroidKeyboardEngine::updateCandidate(const InputMethodEntry &entry, Input
                                                         SpellCandidateSize);
     }
     auto candidateList = std::make_unique<CommonCandidateList>();
-    if (results.empty() || (!wildcard && results.front().second != userInput)) {
+    const bool prependedInput =
+            results.empty() || (!wildcard && results.front().second != userInput);
+    if (prependedInput) {
         // TODO: comply with fcitx5 spell module's delim " _-,./?!%"
         // it's fine in androidkeyboard because only "-" won't commit buffer
         const auto segments = stringutils::split(userInput, "-");
@@ -294,6 +296,9 @@ void AndroidKeyboardEngine::updateCandidate(const InputMethodEntry &entry, Input
         candidateList->append<AndroidKeyboardCandidateWord>(this, Text(label), userInput);
     }
     for (const auto &result: results) {
+        if (prependedInput && result.second == userInput) {
+            continue;
+        }
         candidateList->append<AndroidKeyboardCandidateWord>(this, Text(result.first), result.second);
     }
     candidateList->setPageSize(*config_.pageSize);
