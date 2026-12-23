@@ -1012,11 +1012,39 @@ static void runTest(bool reload) {
       selectExpandedWord("like");
     }
 
+    // Ziranma recognizes or-an-ge and pi-ck-le as complete syllable pairs.
+    // Exact dictionary words should survive even with completions disabled.
+    auto exactConfig = config;
+    exactConfig.setValueByPath("ShuangpinProfile", "Ziranma");
+    exactConfig.setValueByPath("EnglishLongWordCandidateLimit", "0");
+    for (bool enabled : {false, true}) {
+      frontend.resetInputContext();
+      exactConfig.setValueByPath("SpellEnabled", enabled ? "True" : "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), exactConfig);
+      press(static_cast<KeySym>(0x0200e100));
+      type("orange");
+      const auto candidates = frontend.getCandidates(0, 256);
+      const auto count = std::ranges::count_if(
+          candidates, [](const auto &item) { return item.text == "orange"; });
+      FCITX_ASSERT(count == (enabled ? 1 : 0))
+          << "SpellEnabled=" << enabled << ", orange count=" << count;
+      if (enabled) {
+        assertMixedHomepageEnglish("orange");
+        selectExpandedWord("orange");
+        type("pickle");
+        selectExpandedWord("pickle");
+      }
+    }
+
     frontend.resetInputContext();
     instance.setCurrentInputMethod(ic, "pinyin", true);
     FCITX_ASSERT(instance.inputMethodEntry(ic)->uniqueName() == "pinyin");
     setLearning(true, false);
     press(static_cast<KeySym>(0x0200e100));
+    type("orange");
+    assertMixedHomepageEnglish("orange");
+    selectExpandedWord("orange");
     const auto assertWildcardFirst = [&](const std::string &expected,
                                          const std::string &keys = "beaut*") {
       type(keys);

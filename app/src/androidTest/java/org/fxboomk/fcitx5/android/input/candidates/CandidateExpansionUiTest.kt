@@ -1267,6 +1267,21 @@ class CandidateExpansionUiTest {
                 }
 
                 onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                // Xiaohe can parse all three pairs in ba-na-na as Chinese.
+                for (word in listOf("orange", "banana")) {
+                    typeKeys(word, compact = false)
+                    assertEquals("Exact 26-key candidate for $word", 1, allCandidates().count { it == word })
+                    // Clicks are suspended while the measured viewport is applied.
+                    var visible: CandidateViewHolder? = null
+                    await("bound candidate row for $word", diagnostics = { session.rowDiagnostics() }) {
+                        if (!session.isLuaRowReady()) return@await false
+                        visible = session.visibleHolders().firstOrNull { it.text == word }
+                        true
+                    }
+                    val choice = visible ?: session.expandedHolder(session.expand(), word)
+                    session.expectCommit(word, choice.itemView)
+                }
+
                 for (compact in listOf(false, true)) {
                     typeKeys("dak", compact)
                     await("measured horizontal row for dak (compact=$compact)") {
@@ -1435,7 +1450,9 @@ class CandidateExpansionUiTest {
                         typeKeys(word, compact)
                         await("$word as the only English candidate on the first page", diagnostics = {
                             "compact=$compact, floating=$useFloating, page=${firstPageTexts()}"
-                        }) { english(firstPageTexts()) == listOf(word) }
+                        }) {
+                            (useFloating || session.isLuaRowReady()) && english(firstPageTexts()) == listOf(word)
+                        }
                     }
                     typeKeys("get", compact)
                     val keyboardWindow = session.wm.currentWindowOrNull() as KeyboardWindow
@@ -1452,6 +1469,7 @@ class CandidateExpansionUiTest {
                         await("multiple get* completions on the first page", diagnostics = {
                             "compact=$compact, floating=$useFloating, page=${firstPageTexts()}"
                         }) {
+                            if (!useFloating && !session.isLuaRowReady()) return@await false
                             val first = firstPageTexts()
                             first.firstOrNull() == "gets" &&
                                 first.count { it.startsWith("get") && it.length > 3 } >= 2 &&

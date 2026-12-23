@@ -49,6 +49,12 @@ int main() {
   std::istringstream valid(data);
   FCITX_ASSERT(predictor.load(valid));
   // Short and low-frequency words belong to the full dictionary too.
+  FCITX_ASSERT(predictor.contains("he"));
+  FCITX_ASSERT(predictor.contains("will"));
+  FCITX_ASSERT(!predictor.contains("wil"));
+  FCITX_ASSERT(!predictor.contains("wall"));
+  FCITX_ASSERT(!predictor.contains(""));
+  FCITX_ASSERT(!predictor.contains("我"));
   FCITX_ASSERT(words(predictor.match({"h", "we"}, 10)) ==
                std::vector<std::string>({"he", "hello"}));
   auto exactOnly = predictor.match(
@@ -108,6 +114,7 @@ int main() {
   for (const auto &bytes : invalid) {
     std::istringstream input(bytes);
     FCITX_ASSERT(!predictor.load(input));
+    FCITX_ASSERT(!predictor.contains("will"));
     FCITX_ASSERT(predictor.match({"w"}, 10).empty());
     std::istringstream restore(data);
     FCITX_ASSERT(predictor.load(restore));
