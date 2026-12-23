@@ -1035,6 +1035,14 @@ static void runTest(bool reload) {
         type("pickle");
         selectExpandedWord("pickle");
       }
+      // Only the contraction is a dictionary word. Its apostrophe-free
+      // lookup key must not be inserted as a literal 26-key match.
+      frontend.resetInputContext();
+      type("youre");
+      const auto aliases = frontend.getCandidates(0, 256);
+      FCITX_ASSERT(std::ranges::none_of(aliases, [](const auto &item) {
+        return item.text == "youre";
+      })) << "SpellEnabled=" << enabled;
     }
 
     frontend.resetInputContext();
@@ -1073,6 +1081,14 @@ static void runTest(bool reload) {
     frontend.resetInputContext();
     assertWildcardFirst("BEAUTIFUL", "BEAUT*");
     frontend.resetInputContext();
+    // The learned display word includes an apostrophe before the last
+    // typed letter. Its frequency must not leak to the literal "well".
+    assertWildcardFirst("well", "wel*");
+    selectExpandedWord("we'll");
+    assertWildcardFirst("we'll", "wel*");
+    setLearning(true, true);
+    assertWildcardFirst("well", "wel*");
+    setLearning(true, false);
     config.setValueByPath("EnglishLongWordCandidateLimit", "0");
     config.setValueByPath("EnglishWildcardEnabled", "True");
     setLearning(false, false);

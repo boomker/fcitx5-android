@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.18)
 project(test_android_frontend_compact_shuangpin LANGUAGES CXX)
 
 find_package(Fcitx5Core REQUIRED CONFIG)
+find_package(Fcitx5Module REQUIRED COMPONENTS Spell)
 
 set(CHINESE_ADDONS_BINARY_DIR "" CACHE PATH "Host build containing the Pinyin addon and test fixtures")
 if(NOT EXISTS "${CHINESE_ADDONS_BINARY_DIR}/test/inputmethod/shuangpin.conf")
@@ -25,9 +26,11 @@ get_filename_component(CHINESE_ADDONS_TEST_SOURCE_DIR
 add_executable(testenglishprediction testenglishprediction.cpp
     "${CHINESE_ADDONS_TEST_SOURCE_DIR}/im/pinyin/englishprediction.cpp")
 target_compile_features(testenglishprediction PRIVATE cxx_std_20)
+target_compile_definitions(testenglishprediction PRIVATE
+    TEST_SPELL_DICT="${CMAKE_CURRENT_SOURCE_DIR}/../../../../../lib/fcitx5/src/main/cpp/prebuilt/spell-dict/en_dict.fscd")
 target_include_directories(testenglishprediction PRIVATE
     "${CHINESE_ADDONS_TEST_SOURCE_DIR}/im/pinyin")
-target_link_libraries(testenglishprediction PRIVATE Fcitx5::Core)
+target_link_libraries(testenglishprediction PRIVATE Fcitx5::Core Fcitx5::Module::Spell)
 target_compile_definitions(testexpandedcandidatefrontend PRIVATE
     FCITX_GETTEXT_DOMAIN="fcitx5-android"
     TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}"

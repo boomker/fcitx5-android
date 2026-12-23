@@ -2,7 +2,6 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
  */
-#include <fstream>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx-utils/charutils.h>
@@ -264,11 +263,11 @@ void AndroidKeyboardEngine::updateCandidate(const InputMethodEntry &entry, Input
     if (wildcard) {
         if (!englishPredictor_) {
             englishPredictor_ = std::make_unique<EnglishPredictor>();
-            std::ifstream dictionary(StandardPaths::global().locate(
-                StandardPathsType::PkgData, "spell/en_predict.fscd",
-                StandardPathsMode::System), std::ios::binary);
+            const auto dictionary = StandardPaths::global().open(
+                StandardPathsType::PkgData, "spell/en_dict.fscd",
+                StandardPathsMode::System);
             if (!englishPredictor_->load(dictionary)) {
-                FCITX_WARN() << "Unable to load spell/en_predict.fscd";
+                FCITX_WARN() << "Unable to load spell/en_dict.fscd";
             }
         }
         std::vector<std::string> groups;

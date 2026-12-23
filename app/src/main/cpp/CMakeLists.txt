@@ -99,10 +99,9 @@ add_custom_target(copy-fcitx5-modules
         )
 
 # install prebuilt assets
-# Spell uses FSCD0001. Grouped prediction and wildcard matching need the original FSCD0000 weights.
+# Spell uses the FSCD0001 RadixTrie dictionary.
 install(FILES
         "${PREBUILT_DIR}/spell-dict/en_dict.fscd"
-        "${PREBUILT_DIR}/spell-dict/en_predict.fscd"
         DESTINATION "${FCITX_INSTALL_PKGDATADIR}/spell" COMPONENT prebuilt-assets)
 install(FILES "${PREBUILT_DIR}/chinese-addons-data/pinyin/chaizi.dict" DESTINATION "${FCITX_INSTALL_PKGDATADIR}/pinyin" COMPONENT prebuilt-assets)
 install(DIRECTORY "${PREBUILT_DIR}/chinese-addons-data/pinyinhelper" DESTINATION "${FCITX_INSTALL_PKGDATADIR}" COMPONENT prebuilt-assets)
