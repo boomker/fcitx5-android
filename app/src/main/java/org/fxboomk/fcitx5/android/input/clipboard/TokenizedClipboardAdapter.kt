@@ -6,6 +6,7 @@
 package org.fxboomk.fcitx5.android.input.clipboard
 
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -20,8 +21,11 @@ internal fun applyDragSelection(
     previousRange: IntRange?,
     currentRange: IntRange
 ): Set<Int> {
-    currentRange.forEach { index ->
-        originalSelections.putIfAbsent(index, index in selectedIndices)
+    // Only visit the ends that moved, even after holding at an edge for many rows.
+    fun IntRange.forEachOutside(other: IntRange?, action: (Int) -> Unit) {
+        if (other == null) return forEach(action)
+        for (index in first until minOf(other.first, last + 1)) action(index)
+        for (index in maxOf(first, other.last + 1)..last) action(index)
     }
 
     val changedIndices = linkedSetOf<Int>()
@@ -34,12 +38,11 @@ internal fun applyDragSelection(
         if (changed) changedIndices += index
     }
 
-    previousRange?.forEach { index ->
-        if (index !in currentRange) {
-            setSelection(index, originalSelections[index] ?: (index in selectedIndices))
-        }
+    previousRange?.forEachOutside(currentRange) { index ->
+        setSelection(index, originalSelections[index] ?: (index in selectedIndices))
     }
-    currentRange.forEach { index ->
+    currentRange.forEachOutside(previousRange) { index ->
+        originalSelections.putIfAbsent(index, index in selectedIndices)
         setSelection(index, selectValue)
     }
     return changedIndices
@@ -51,6 +54,8 @@ class TokenizedClipboardAdapter(
 ) : RecyclerView.Adapter<TokenizedClipboardAdapter.ViewHolder>() {
 
     companion object {
+        private const val EDGE_HOLD_MS = 350L
+        private const val ROW_INTERVAL_MS = 240L
         private const val PAYLOAD_SELECTION = "payload_selection"
     }
 
@@ -66,6 +71,10 @@ class TokenizedClipboardAdapter(
     private var pendingDragIndex = RecyclerView.NO_POSITION
     private var pendingDragX = 0f
     private var pendingDragY = 0f
+    private var edgeList: RecyclerView? = null
+    private var edgeDirection = 0
+    private var dragX = 0f
+    private var dragY = 0f
     private val originalDragSelections = mutableMapOf<Int, Boolean>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -74,7 +83,8 @@ class TokenizedClipboardAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(parent.context.dp(6), parent.context.dp(6), parent.context.dp(6), parent.context.dp(6))
+                val margin = parent.context.dp(3)
+                setMargins(margin, margin, margin, margin)
             }
         }
     }
@@ -104,9 +114,9 @@ class TokenizedClipboardAdapter(
     }
 
     fun submitTokens(newTokens: List<ClipboardToken>) {
+        endDragSelection()
         tokens = newTokens
         selectedIndices.clear()
-        originalDragSelections.clear()
         notifyDataSetChanged()
         dispatchSelectionChanged()
     }
@@ -180,14 +190,16 @@ class TokenizedClipboardAdapter(
             currentRange
         )
         if (changedIndices.isNotEmpty()) {
-            val affectedFrom = minOf(previousRange?.first ?: currentRange.first, currentRange.first)
-            val affectedTo = maxOf(previousRange?.last ?: currentRange.last, currentRange.last)
+            val affectedFrom = changedIndices.min()
+            val affectedTo = changedIndices.max()
             notifyItemRangeChanged(affectedFrom, affectedTo - affectedFrom + 1, PAYLOAD_SELECTION)
             dispatchSelectionChanged()
         }
     }
 
     fun endDragSelection() {
+        stopEdgeScroll()
+        pendingDragIndex = RecyclerView.NO_POSITION
         dragSelecting = false
         lastDragIndex = RecyclerView.NO_POSITION
         dragStartIndex = RecyclerView.NO_POSITION
@@ -202,6 +214,7 @@ class TokenizedClipboardAdapter(
     fun handleRecyclerTouch(event: MotionEvent, rv: RecyclerView): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                endDragSelection()
                 dragActivePointerId = event.getPointerId(0)
                 val index = rv.getChildAdapterPosition(rv.findChildViewUnder(event.x, event.y) ?: return false)
                 if (index == RecyclerView.NO_POSITION) return false
@@ -212,7 +225,7 @@ class TokenizedClipboardAdapter(
             }
             MotionEvent.ACTION_MOVE -> {
                 val pointerIndex = event.findPointerIndex(dragActivePointerId)
-                if (pointerIndex < 0) return false
+                if (pointerIndex < 0) return finishTouch()
                 val x = event.getX(pointerIndex)
                 val y = event.getY(pointerIndex)
                 if (!dragSelecting) {
@@ -223,23 +236,83 @@ class TokenizedClipboardAdapter(
                     if (dx * dx + dy * dy < touchSlop * touchSlop) return false
                     beginDragSelection(pendingDragIndex)
                 }
-                val view = rv.findChildViewUnder(x, y) ?: return true
-                val index = rv.getChildAdapterPosition(view)
-                if (index != RecyclerView.NO_POSITION) {
-                    updateDragSelection(index)
+                dragX = x
+                dragY = y
+                updateDragTarget(rv)
+                val edge = minOf(rv.dp(32), rv.height / 3)
+                val direction = when {
+                    y >= rv.height - edge -> 1
+                    y <= edge -> -1
+                    else -> 0
+                }
+                if (direction != edgeDirection) {
+                    stopEdgeScroll()
+                    if (direction != 0) {
+                        edgeDirection = direction
+                        edgeList = rv
+                        rv.postDelayed(scrollOneRow, EDGE_HOLD_MS)
+                    }
                 }
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                pendingDragIndex = RecyclerView.NO_POSITION
-                dragActivePointerId = MotionEvent.INVALID_POINTER_ID
-                if (dragSelecting) {
-                    endDragSelection()
-                    return true
-                }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == dragActivePointerId) return finishTouch()
             }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return finishTouch()
         }
         return false
+    }
+
+    private fun finishTouch(): Boolean {
+        val consumed = dragSelecting
+        endDragSelection()
+        return consumed
+    }
+
+    private fun stopEdgeScroll() {
+        edgeList?.removeCallbacks(scrollOneRow)
+        edgeList = null
+        edgeDirection = 0
+    }
+
+    private val scrollOneRow = object : Runnable {
+        override fun run() {
+            val rv = edgeList ?: return
+            if (!rv.isShown || rv.childCount == 0) return stopEdgeScroll()
+            val first = rv.getChildAt(0)
+            val position = rv.getChildAdapterPosition(first)
+            val top = first.top
+            val params = first.layoutParams as ViewGroup.MarginLayoutParams
+            val rowHeight = first.height + params.topMargin + params.bottomMargin
+            rv.scrollBy(0, edgeDirection * rowHeight)
+            // Flexbox estimates its scroll range. Stop when the actual layout stops moving.
+            val after = rv.getChildAt(0) ?: return stopEdgeScroll()
+            if (rv.getChildAdapterPosition(after) == position && after.top == top) {
+                return stopEdgeScroll()
+            }
+            updateDragTarget(rv)
+            rv.postDelayed(this, ROW_INTERVAL_MS)
+        }
+    }
+
+    // A finger can rest in a gap, past a short line, or just outside the viewport.
+    // Pick the closest visible row first, then the closest word in that row.
+    private fun updateDragTarget(rv: RecyclerView) {
+        var closest: View? = null
+        var bestY = Float.MAX_VALUE
+        var bestX = Float.MAX_VALUE
+        for (i in 0 until rv.childCount) {
+            val child = rv.getChildAt(i)
+            if (child.bottom <= 0 || child.top >= rv.height) continue
+            val dy = maxOf(child.top - dragY, dragY - child.bottom, 0f)
+            val dx = maxOf(child.left - dragX, dragX - child.right, 0f)
+            if (dy < bestY || (dy == bestY && dx < bestX)) {
+                closest = child
+                bestY = dy
+                bestX = dx
+            }
+        }
+        closest?.let { updateDragSelection(rv.getChildAdapterPosition(it)) }
     }
 
     private fun notifySelectionChanged(index: Int) {

@@ -319,7 +319,7 @@ abstract class ClipboardAdapter(
             }
         }
         if (splittableText != null) {
-            menu.item(R.string.split_words, R.drawable.ic_baseline_spellcheck_24, iconTint) {
+            menu.item(R.string.split_words, R.drawable.ic_split_words_24, iconTint) {
                 onSplitText(splittableText)
             }
         }

@@ -25,30 +25,32 @@ class TokenizedClipboardTokenUi(
     private val theme: Theme
 ) : Ui {
     private val tokenBackground = GradientDrawable().apply {
-        cornerRadius = ctx.dp(18).toFloat()
+        cornerRadius = ctx.dp(12).toFloat()
     }
 
     val textView = textView {
         gravity = gravityCenter
         minLines = 1
         maxLines = 1
-        textSize = 15f
-        setPaddingDp(14, 10, 14, 10)
+        textSize = 16f
+        includeFontPadding = false
+        setPaddingDp(12, 8, 12, 8)
     }
 
     override val root = CustomGestureView(ctx).apply {
         isClickable = true
-        minimumHeight = ctx.dp(44)
+        minimumHeight = ctx.dp(40)
+        minimumWidth = ctx.dp(40)
         background = tokenBackground
         foreground = RippleDrawable(
             ColorStateList.valueOf(theme.keyPressHighlightColor),
             null,
             GradientDrawable().apply {
-                cornerRadius = ctx.dp(18).toFloat()
+                cornerRadius = ctx.dp(12).toFloat()
                 setColor(Color.WHITE)
             }
         )
-        add(textView, lParams(wrapContent, wrapContent))
+        add(textView, lParams(wrapContent, wrapContent, gravityCenter))
     }
 
     fun setText(text: String) {
@@ -56,6 +58,7 @@ class TokenizedClipboardTokenUi(
     }
 
     fun setSelected(selected: Boolean) {
+        root.isSelected = selected
         textView.setTextColor(if (selected) theme.accentKeyTextColor else theme.keyTextColor)
         tokenBackground.setColor(if (selected) theme.accentKeyBackgroundColor else theme.keyBackgroundColor)
     }

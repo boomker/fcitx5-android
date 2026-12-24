@@ -5,17 +5,18 @@
 package org.fxboomk.fcitx5.android.input.clipboard
 
 import android.content.Context
-import android.text.TextUtils
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.core.view.isVisible
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.input.bar.ui.ToolButton
-import org.fxboomk.fcitx5.android.utils.pressHighlightDrawable
 import splitties.dimensions.dp
 import splitties.views.backgroundColor
 import splitties.views.dsl.constraintlayout.after
@@ -46,18 +47,21 @@ class TokenizedClipboardUi(
 
     private val keyBorder by ThemeManager.prefs.keyBorder
 
-    val backButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_back_24, theme)
+    val backButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_back_24, theme).apply {
+        contentDescription = ctx.getString(R.string.back_to_panel, ctx.getString(R.string.clipboard))
+    }
 
-    val copyButton = createActionButton(R.string.copy)
-    val selectAllButton = createActionButton(R.string.tokenized_clipboard_select_all)
-    val invertSelectionButton = createActionButton(R.string.tokenized_clipboard_invert_selection)
-    val clearSelectionButton = createActionButton(R.string.tokenized_clipboard_clear_selection)
-    val sendButton = createActionButton(R.string.tokenized_clipboard_send)
+    val copyButton = createActionButton(R.drawable.ic_baseline_content_copy_24, R.string.copy)
+    val selectAllButton = createActionButton(R.drawable.ic_select_words_24, R.string.tokenized_clipboard_select_all)
+    val invertSelectionButton = createActionButton(R.drawable.ic_invert_selection_24, R.string.tokenized_clipboard_invert_selection)
+    val clearSelectionButton = createActionButton(R.drawable.ic_baseline_close_24, R.string.tokenized_clipboard_clear_selection)
+    val sendButton = createActionButton(R.drawable.ic_baseline_check_circle_24, R.string.tokenized_clipboard_send)
 
     val recyclerView = recyclerView {
         overScrollMode = View.OVER_SCROLL_NEVER
         clipToPadding = false
-        setPaddingDp(12, 12, 12, 12)
+        itemAnimator = null
+        setPaddingDp(12, 10, 12, 10)
     }
 
     val emptyView = textView {
@@ -69,11 +73,8 @@ class TokenizedClipboardUi(
 
     private val actionBar = horizontalLayout {
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        add(copyButton, lParams(wrapContent, dp(28)))
-        add(selectAllButton, lParams(wrapContent, dp(28)))
-        add(invertSelectionButton, lParams(wrapContent, dp(28)))
-        add(clearSelectionButton, lParams(wrapContent, dp(28)))
-        add(sendButton, lParams(wrapContent, dp(28)))
+        listOf(copyButton, selectAllButton, invertSelectionButton, clearSelectionButton, sendButton)
+            .forEach { add(it, lParams(dp(42), dp(40))) }
     }
 
     private val topBar = constraintLayout {
@@ -127,7 +128,7 @@ class TokenizedClipboardUi(
         invertSelectionButton.isEnabled = totalCount > 0
         selectAllButton.alpha = if (totalCount > 0) 1f else 0.5f
         invertSelectionButton.alpha = if (totalCount > 0) 1f else 0.5f
-        selectAllButton.text = ctx.getString(
+        selectAllButton.contentDescription = ctx.getString(
             if (totalCount > 0 && selectedCount == totalCount) {
                 R.string.tokenized_clipboard_unselect_all
             } else {
@@ -148,13 +149,8 @@ class TokenizedClipboardUi(
         recyclerView.isVisible = !show
     }
 
-    private fun createActionButton(textRes: Int) = textView {
-        text = ctx.getString(textRes)
-        gravity = gravityCenter
-        minWidth = dp(40)
-        textSize = 13f
-        setPaddingDp(6, 0, 6, 0)
-        background = pressHighlightDrawable(theme.keyPressHighlightColor)
-        setTextColor(theme.altKeyTextColor)
-    }
+    private fun createActionButton(@DrawableRes icon: Int, @StringRes label: Int) =
+        ToolButton(ctx, icon, theme).apply {
+            contentDescription = ctx.getString(label)
+        }
 }

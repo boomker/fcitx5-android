@@ -24,9 +24,9 @@ object ClipboardTextTokenizer {
 
     fun tokenize(text: String): List<ClipboardToken> {
         if (text.isBlank()) return emptyList()
-        val normalized = text.replace("\r\n", "\n")
         val tokens = mutableListOf<ClipboardToken>()
-        coarseTokenPattern.findAll(normalized).forEach { match ->
+        // joinSelection reads the gaps from the original text, including both chars of CRLF.
+        coarseTokenPattern.findAll(text).forEach { match ->
             val chunk = match.value
             val start = match.range.first
             if (hanPattern.matches(chunk)) {

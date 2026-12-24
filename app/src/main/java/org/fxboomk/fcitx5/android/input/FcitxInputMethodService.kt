@@ -65,6 +65,7 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.common.ipc.VoiceInputIpc
 import org.fxboomk.fcitx5.android.BuildConfig
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
@@ -458,10 +459,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private val composing = CursorRange()
     private var composingText = FormattedText.Empty
+    private var isClipboardPreview = false
+    private var clipboardPreviewInterrupted = false
     private var pendingAiCommitUndoSnapshot: AiCommitUndoSnapshot? = null
     private var keepPendingAiCommitUndoForNextCommit = false
 
     private fun resetComposingState() {
+        isClipboardPreview = false
         composing.clear()
         composingText = FormattedText.Empty
     }
@@ -1552,6 +1556,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // or simply prepend before cursor
         val autoPairCloser = autoClosePairCloserFor(text, cursor)
         val start = if (composing.isEmpty()) selection.latest.start else composing.start
+        val replaceWebPreview = isClipboardPreview && '\n' in text && currentInputEditorInfo.isWebTextEditor()
         resetComposingState()
         if (autoPairCloser != null) {
             // 自动补全成对符号：提交「左半边」时补全「右半边」，并把光标停在二者中间。
@@ -1568,7 +1573,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
         if (cursor == -1) {
             selection.predict(start + text.length)
-            ic.commitText(text, 1)
+            if (replaceWebPreview) ic.commitWebClipboardText(text) else ic.commitText(text, 1)
         } else {
             val target = start + cursor
             selection.predict(target)
@@ -1630,6 +1635,28 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun String.codePointBeforeOrNull(): Int? =
         if (isEmpty()) null else codePointBefore(length)
+
+    private fun EditorInfo.isWebTextEditor() =
+        inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+            inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+
+    private fun InputConnection.commitWebClipboardText(text: String) = withBatchEdit {
+        // Replacing a live WebView composition with LF can leave both copies behind.
+        setComposingText("", 1)
+        val info = currentInputEditorInfo
+        if (info.inputType.hasFlag(InputType.TYPE_TEXT_FLAG_MULTI_LINE) &&
+            info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_NONE
+        ) {
+            // ColorOS Notes adds a paragraph before the remaining text if LF shares a write
+            // with other characters. Only write LF alone where Enter has no editor action.
+            text.lineSequence().forEachIndexed { index, line ->
+                if (index > 0) commitText("\n", 1)
+                if (line.isNotEmpty()) commitText(line, 1)
+            }
+        } else {
+            commitText(text, 1)
+        }
+    }
 
     fun commitClipboardEntry(text: String): Boolean {
         return commitUriContent(text) || run {
@@ -2464,6 +2491,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             postFcitxJob { dismissedHardwarePredictionKeys.clear() }
             val inputSessionGeneration = ++this.inputSessionGeneration
             selection.resetTo(attribute.initialSelStart, attribute.initialSelEnd)
+            // A host rewrite can restart input without first reporting a lost composition.
+            clipboardPreviewInterrupted = restarting && (isClipboardPreview || clipboardPreviewInterrupted)
             resetComposingState()
             clearCalculatorSuggestion()
             val flags = CapabilityFlags.fromEditorInfo(attribute)
@@ -2637,12 +2666,43 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r36/core/java/android/widget/Editor.java#2083
             // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r36/core/java/android/widget/TextView.java#7351
             if (newComposingStart == -1 && newComposingEnd == -1 && composing.isNotEmpty()) {
-                currentInputConnection?.setComposingRegion(composing.start, composing.end)
+                val ic = currentInputConnection ?: return true
+                if (isClipboardPreview) {
+                    // An unchanged cursor also matches consume(). Never claim the original
+                    // text after a rejected insertion, or act on an older drag update.
+                    if (newSelStart != composing.end || newSelEnd != composing.end) return true
+                    if (ic.getTextBeforeCursor(composingText.length, 0)?.toString() != composingText.toString()) {
+                        resetComposingState()
+                        clipboardPreviewInterrupted = true
+                        return true
+                    }
+                }
+                ic.setComposingRegion(composing.start, composing.end)
             }
             return true // do nothing if prediction matches
         } else {
             // cursor update can't match any prediction: it's treated as a user input
             selection.resetTo(newSelStart, newSelEnd)
+        }
+        if (isClipboardPreview) {
+            // Moving the caret normally commits a preedit. Discard only our own preview,
+            // translating the user's new selection back to the original text.
+            if (composing.rangeEquals(newComposingStart, newComposingEnd)) {
+                fun withoutPreview(offset: Int) =
+                    offset - (offset - composing.start).coerceIn(0, composingText.length)
+                val start = withoutPreview(newSelStart)
+                val end = withoutPreview(newSelEnd)
+                currentInputConnection?.withBatchEdit {
+                    setComposingText("", 1)
+                    setSelection(start, end)
+                    selection.predict(start, end)
+                }
+            } else {
+                // The editor took over. Further drag updates must not append fresh previews.
+                clipboardPreviewInterrupted = true
+            }
+            resetComposingState()
+            return false
         }
         // skip selection range update, we only care about selection cursor (zero width) here
         if (newSelStart != newSelEnd) return false
@@ -2690,12 +2750,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // those events need to be filtered.
     // because of https://android.googlesource.com/platform/frameworks/base.git/+/refs/tags/android-11.0.0_r45/core/java/android/view/inputmethod/BaseInputConnection.java#851
     // it's not possible to set cursor inside composing text
-    private fun updateComposingText(text: FormattedText) {
+    private fun updateComposingText(text: FormattedText, clipboardPreview: Boolean = false) {
         jsAppInputConnection?.let {
             (it as? JsAppInputConnection)?.updateComposition(text.toSpannedString(highlightColor), text.cursor)
             return
         }
         val ic = currentInputConnection ?: return
+        isClipboardPreview = clipboardPreview
         val lastSelection = selection.latest
         if (composingText.spanEquals(text)) {
             // composing text content is up-to-date
@@ -2744,6 +2805,36 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             ic.endBatchEdit()
         }
         composingText = text
+    }
+
+    internal fun updateClipboardPreview(text: String) {
+        if (text.isEmpty()) {
+            clearClipboardPreview()
+            return
+        }
+        // Starting a composition over selected text would discard it even on Cancel.
+        if (clipboardPreviewInterrupted || jsAppInputConnection != null || currentInputConnection == null ||
+            !capabilityFlags.has(CapabilityFlag.Preedit) ||
+            capabilityFlags.has(CapabilityFlag.Password) || capabilityFlags.has(CapabilityFlag.Sensitive) ||
+            capabilityFlags.has(CapabilityFlag.Number) ||
+            selection.latest.isNotEmpty() || selection.latest.start < 0 ||
+            (composing.isNotEmpty() && !isClipboardPreview)
+        ) return
+        // WebView rich editors can split a paragraph and commit the previous composition
+        // on LF. Keep the preview in one composition. Submit still uses the original text.
+        val preview = if (currentInputEditorInfo.isWebTextEditor()) {
+            text.replace('\n', '\u2028')
+        } else text
+        updateComposingText(
+            FormattedText(arrayOf(preview), intArrayOf(TextFormatFlag.Underline.flag), -1),
+            clipboardPreview = true,
+        )
+    }
+
+    internal fun clearClipboardPreview() {
+        clipboardPreviewInterrupted = false
+        if (!isClipboardPreview) return
+        updateComposingText(FormattedText.Empty)
     }
 
     fun updateVoiceComposingText(text: String) {
@@ -2807,8 +2898,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         val ic = currentInputConnection ?: return
         if (composing.isEmpty()) return
         val committed = composingText.toString()
-        composing.clear()
-        composingText = FormattedText.Empty
+        resetComposingState()
         ic.finishComposingText()
         afterCommitUpdateCalculatorSuggestion(committed)
     }
@@ -2881,6 +2971,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         jsAppDismiss?.invoke()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         decorLocationUpdated = false
+        clearClipboardPreview()
         inputDeviceManager.onFinishInputView()
         currentInputConnection?.apply {
             finishComposingText()
