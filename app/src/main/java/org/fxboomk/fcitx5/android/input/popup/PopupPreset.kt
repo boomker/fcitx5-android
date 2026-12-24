@@ -151,5 +151,6 @@ val PopupPreset: Map<String, Array<String>> = hashMapOf(
     //
     // Currency
     //
-    "$" to arrayOf("¢", "€", "£", "¥", "₹", "₽", "₺", "₩", "₱", "₿"),
+    // ₿ is Bitcoin, Ӿ (U+04FE) is the sign nano.org uses for Nano (XNO)
+    "$" to arrayOf("¢", "€", "£", "¥", "₹", "₽", "₺", "₩", "₱", "₿", "Ӿ"),
 )
