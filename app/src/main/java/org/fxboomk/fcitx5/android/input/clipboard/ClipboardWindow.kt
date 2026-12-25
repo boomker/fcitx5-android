@@ -325,12 +325,6 @@ class ClipboardWindow(
         }
     }
 
-    private fun clipboardSyncPluginAvailable(): Boolean {
-        return DataManager.getLoadedPlugins().any { plugin ->
-            plugin.hasService && plugin.name == "clipboard-sync"
-        }
-    }
-
     private fun clipboardSyncPluginServiceComponent(): ComponentName? {
         val pluginPackage = DataManager.getLoadedPlugins()
             .firstOrNull { plugin -> plugin.hasService && plugin.name == "clipboard-sync" }
@@ -437,7 +431,10 @@ class ClipboardWindow(
                     when (currentCategory) {
                         ClipboardCategory.Favorites -> ClipboardSearchCategory.Favorites
                         ClipboardCategory.Keywords -> ClipboardSearchCategory.Keywords
-                        else -> ClipboardSearchCategory.Local
+                        ClipboardCategory.All -> ClipboardSearchCategory.All
+                        ClipboardCategory.Local -> ClipboardSearchCategory.Local
+                        ClipboardCategory.Media -> ClipboardSearchCategory.Media
+                        ClipboardCategory.Remote -> ClipboardSearchCategory.Remote
                     }
                 )
             }
@@ -568,6 +565,7 @@ class ClipboardWindow(
     override fun onAttached() {
         currentCategory = ClipboardCategory.Local
         lastClipboardCategory = ClipboardCategory.Local
+        ui.setRemoteCategoryVisible(clipboardSyncPluginAvailable())
         ui.setSelectedCategory(currentCategory)
         val isEmpty = ClipboardManager.itemCount == 0
         val isListening = clipboardEnabledPref.getValue()
@@ -606,3 +604,8 @@ class ClipboardWindow(
 
     override fun onCreateBarExtension(): View = ui.extension
 }
+
+internal fun clipboardSyncPluginAvailable(): Boolean =
+    DataManager.getLoadedPlugins().any { plugin ->
+        plugin.hasService && plugin.name == "clipboard-sync"
+    }

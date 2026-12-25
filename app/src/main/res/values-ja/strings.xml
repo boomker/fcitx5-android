@@ -66,7 +66,7 @@
     <string name="synced">同期完了!</string>
     <string name="loading">ロード中</string>
     <string name="clipboard_listening">クリップボード履歴を記録</string>
-    <string name="clipboard_enable">クリップボードを有効にする</string>
+    <string name="clipboard_enable">記録を有効にする</string>
     <string name="expanded_candidate_style">拡張された候補スタイル</string>
     <string name="expanded_candidate_style_grid">グリッド</string>
     <string name="expanded_candidate_style_flexbox">フレックスボックス</string>
@@ -91,9 +91,9 @@
     <string name="clipboard_search_all_results">すべての履歴 · %1$d 件</string>
     <string name="clipboard_search_auto_all_results">すべての履歴を自動検索 · %1$d 件</string>
     <string name="clipboard_search_favorite_results">定型文 · %1$d 件</string>
-    <string name="clipboard_search_remote_results">他のデバイスの履歴 · %1$d 件</string>
+    <string name="clipboard_search_remote_results">リモート履歴 · %1$d 件</string>
     <string name="clipboard_search_media_results">メディア · %1$d 件</string>
-    <string name="clipboard_search_category_remote">他のデバイス</string>
+    <string name="clipboard_search_category_remote">リモート</string>
     <string name="clipboard_search_category_media">メディア</string>
     <string name="clipboard_search_pin">検索ウィンドウを固定</string>
     <string name="clipboard_search_unpin">検索ウィンドウの固定を解除</string>
@@ -101,7 +101,7 @@
     <string name="keyboard_height">キーボードの高さ</string>
     <string name="virtual_keyboard">ソフトウェアキーボード</string>
     <string name="one_handed_keyboard">片手キーボード</string>
-    <string name="clipboard_suggestion_timeout">クリップボード候補のタイムアウト</string>
+    <string name="clipboard_suggestion_timeout">クリップボード履歴の候補タイムアウト</string>
     <string name="version">バージョン</string>
     <string name="build_time">ビルド時間</string>
     <string name="build_git_hash">ビルド Git ハッシュ</string>
@@ -116,7 +116,7 @@
     <string name="unimplemented_type">⛔ 未実装タイプ</string>
     <string name="select">選択</string>
     <string name="text_editing">テキスト編集中</string>
-    <string name="instruction_enable_clipboard_listening">クリップボード管理を有効にするには、設定で「クリップボード履歴を記録」をオンにしてください。</string>
+    <string name="instruction_enable_clipboard_listening">クリップボード履歴を記録しますか？</string>
     <string name="instruction_copy">何かをコピーしてみてください</string>
     <string name="clear">クリア</string>
     <string name="export">エクスポート</string>
@@ -863,9 +863,9 @@
     <string name="tokenized_clipboard_empty_state">利用可能なトークンはありません</string>
     <string name="tokenized_clipboard_loading">処理中…</string>
     <string name="tokenized_clipboard_copied">選択したトークンをコピーしました</string>
-    <string name="clipboard_limit_local">ローカル履歴の上限</string>
-    <string name="clipboard_limit_remote">他のデバイスの履歴上限</string>
-    <string name="clipboard_limit_media">画像とファイルの履歴上限</string>
+    <string name="clipboard_limit_total">合計件数の上限</string>
+    <string name="clipboard_limit_text">テキスト件数の上限</string>
+    <string name="clipboard_limit_file">ファイル件数の上限</string>
     <string name="install_update">更新をインストール</string>
     <string name="upgrade_latest">最新版へ更新</string>
     <string name="update_download_background">バックグラウンド</string>
@@ -880,7 +880,7 @@
     <string name="clipboard_category_favorites">定型文</string>
     <string name="clipboard_category_local">この端末</string>
     <string name="clipboard_category_media">画像・ファイル</string>
-    <string name="clipboard_category_remote">他のデバイス</string>
+    <string name="clipboard_category_remote">リモートデバイス</string>
     <string name="clipboard_entry_file">ファイル</string>
     <string name="clipboard_entry_file_named">ファイル · %1$s</string>
     <string name="theme_appearance">テーマの外観</string>

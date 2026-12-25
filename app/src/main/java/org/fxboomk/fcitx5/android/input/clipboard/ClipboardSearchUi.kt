@@ -220,6 +220,11 @@ class ClipboardSearchUi(override val ctx: Context, private val theme: Theme) : U
         }
     )
 
+    fun setRemoteCategoryVisible(visible: Boolean) {
+        categoryButtons.getValue(ClipboardSearchCategory.Remote).visibility =
+            if (visible) View.VISIBLE else View.GONE
+    }
+
     fun setOnCategorySelectedListener(listener: (ClipboardSearchCategory) -> Unit) {
         categoryButtons.forEach { (category, button) ->
             button.setOnClickListener {

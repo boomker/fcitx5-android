@@ -25,13 +25,13 @@ class ClipboardKeywordsDatabaseTest {
         val mutex = field("mutex").get(ClipboardManager) as Mutex
         ClipboardManager.coroutineContext[Job]?.children?.toList()?.joinAll()
         val originals = mutex.withLock {
-            listOf("clbDb", "clbDao", "localLimitPref", "remoteLimitPref", "itemCount", "lastEntry")
+            listOf("clbDb", "clbDao", "textLimitPref", "totalLimitPref", "itemCount", "lastEntry")
                 .map(::field).associateWith { it.get(ClipboardManager) }.also {
                     field("clbDb").set(ClipboardManager, database)
                     field("clbDao").set(ClipboardManager, database.clipboardDao())
                     field("lastEntry").set(ClipboardManager, null)
-                    field("localLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "local", 50))
-                    field("remoteLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "remote", 50))
+                    field("textLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "text", 50))
+                    field("totalLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "total", 50))
                 }
         }
         try {

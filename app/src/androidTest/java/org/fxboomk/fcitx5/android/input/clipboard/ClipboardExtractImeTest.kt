@@ -106,6 +106,14 @@ class ClipboardExtractImeTest {
                 await("The isolated favorite must appear") {
                     favoriteHolder(window, entry.id)?.itemView?.isShown == true
                 }
+                val remoteCategory = window.onCreateView().allViews.filterIsInstance<TextView>().single {
+                    it.text == activity.getString(R.string.clipboard_category_remote)
+                }
+                assertEquals(
+                    "The remote-device category must follow clipboard-sync availability",
+                    if (clipboardSyncPluginAvailable()) View.VISIBLE else View.GONE,
+                    remoteCategory.visibility
+                )
                 onMain {
                     assertTrue(requireNotNull(favoriteHolder(window, entry.id)).itemView.performLongClick())
                     assertMenuOrder(window, activity::getString)

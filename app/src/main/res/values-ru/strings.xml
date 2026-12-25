@@ -67,7 +67,7 @@
     <string name="synced">Синхронизировано!</string>
     <string name="loading">Загрузка</string>
     <string name="clipboard_listening">Сохранять историю буфера обмена</string>
-    <string name="clipboard_enable">Включить буфер обмена</string>
+    <string name="clipboard_enable">Включить историю</string>
     <string name="expanded_candidate_style">Расширенный стиль кандидата</string>
     <string name="expanded_candidate_style_grid">Сетка</string>
     <string name="expanded_candidate_style_flexbox">Flexbox</string>
@@ -92,9 +92,9 @@
     <string name="clipboard_search_all_results">Вся история · %1$d результатов</string>
     <string name="clipboard_search_auto_all_results">Автоматический поиск по всей истории · %1$d результатов</string>
     <string name="clipboard_search_favorite_results">Частые фразы · %1$d результатов</string>
-    <string name="clipboard_search_remote_results">История других устройств · %1$d результатов</string>
+    <string name="clipboard_search_remote_results">История удалённых устройств · %1$d результатов</string>
     <string name="clipboard_search_media_results">Медиафайлы · %1$d результатов</string>
-    <string name="clipboard_search_category_remote">Другие устройства</string>
+    <string name="clipboard_search_category_remote">Удалённые</string>
     <string name="clipboard_search_category_media">Медиафайлы</string>
     <string name="clipboard_search_pin">Закрепить окно поиска</string>
     <string name="clipboard_search_unpin">Открепить окно поиска</string>
@@ -102,7 +102,7 @@
     <string name="keyboard_height">Высота клавиатуры</string>
     <string name="virtual_keyboard">Виртуальная клавиатура</string>
     <string name="one_handed_keyboard">Одноручная клавиатура</string>
-    <string name="clipboard_suggestion_timeout">Тайм-аут предложения буфера обмена</string>
+    <string name="clipboard_suggestion_timeout">Тайм-аут предложений из истории буфера обмена</string>
     <string name="version">Версия</string>
     <string name="build_time">Время сборки</string>
     <string name="build_git_hash">Построить хэш Git</string>
@@ -117,7 +117,7 @@
     <string name="unimplemented_type">⛔ Нереализованный тип</string>
     <string name="select">Выбрать</string>
     <string name="text_editing">Редактирование текста</string>
-    <string name="instruction_enable_clipboard_listening">Чтобы включить управление буфером обмена, активируйте в настройках пункт «Сохранять историю буфера обмена».</string>
+    <string name="instruction_enable_clipboard_listening">Включить историю буфера обмена?</string>
     <string name="instruction_copy">Попробуйте скопировать что-нибудь</string>
     <string name="clear">Очистить</string>
     <string name="export">Экспорт</string>
@@ -863,9 +863,9 @@
     <string name="tokenized_clipboard_empty_state">Нет доступных токенов</string>
     <string name="tokenized_clipboard_loading">Обработка…</string>
     <string name="tokenized_clipboard_copied">Выбранные токены скопированы</string>
-    <string name="clipboard_limit_local">Лимит локальной истории буфера обмена</string>
-    <string name="clipboard_limit_remote">Лимит истории буфера обмена других устройств</string>
-    <string name="clipboard_limit_media">Лимит истории изображений и файлов</string>
+    <string name="clipboard_limit_total">Общий лимит записей</string>
+    <string name="clipboard_limit_text">Лимит текстовых записей</string>
+    <string name="clipboard_limit_file">Лимит файлов</string>
     <string name="install_update">Установить обновление</string>
     <string name="upgrade_latest">Обновить до последней</string>
     <string name="update_download_background">В фоне</string>
@@ -880,7 +880,7 @@
     <string name="clipboard_category_favorites">Частые фразы</string>
     <string name="clipboard_category_local">Локальные</string>
     <string name="clipboard_category_media">Изображения и файлы</string>
-    <string name="clipboard_category_remote">Другие устройства</string>
+    <string name="clipboard_category_remote">Удалённые устройства</string>
     <string name="clipboard_entry_file">Файл</string>
     <string name="clipboard_entry_file_named">Файл · %1$s</string>
     <string name="theme_appearance">Внешний вид темы</string>

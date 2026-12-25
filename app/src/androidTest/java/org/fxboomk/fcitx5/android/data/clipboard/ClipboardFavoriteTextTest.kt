@@ -55,18 +55,14 @@ class ClipboardFavoriteTextTest {
     }
 
     @Test
-    fun favoriteSurvivesZeroLocalHistoryLimitWithListeningDisabled() = withDatabase { dao ->
-        assertEquals(0, (field("localLimitPref").get(ClipboardManager) as ManagedPreference<*>).getValue())
+    fun favoriteSurvivesDisabledHistory() = withDatabase { dao ->
+        assertEquals(100, (field("textLimitPref").get(ClipboardManager) as ManagedPreference<*>).getValue())
         assertEquals(false, (field("enabledPref").get(ClipboardManager) as ManagedPreference<*>).getValue())
         val entry = requireNotNull(ClipboardManager.addFavoriteText("favorite kept with history disabled"))
-        val unpinnedRowId = dao.insert(ClipboardEntry(text = "ordinary local history"))
-
-        // Existing insertion runs the real trim policy against the isolated database.
-        ClipboardManager.importRemoteEntry("remote insertion triggers trimming")
+        ClipboardManager.importRemoteEntry("ordinary local history")
 
         assertNotNull(dao.get(entry.id))
         assertTrue(requireNotNull(dao.get(entry.id)).pinned)
-        assertNull(dao.get(unpinnedRowId))
         assertEquals(listOf(entry), dao.searchFavoriteTextEntries("favorite kept"))
     }
 
@@ -102,14 +98,16 @@ class ClipboardFavoriteTextTest {
         val prefsName = "clipboard-favorite-test-${UUID.randomUUID()}"
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val mutex = field("mutex").get(ClipboardManager) as Mutex
-        val fields = listOf("clbDb", "clbDao", "localLimitPref", "enabledPref", "itemCount", "lastEntry", "transformer")
+        val fields = listOf("clbDb", "clbDao", "totalLimitPref", "textLimitPref", "mediaLimitPref", "enabledPref", "itemCount", "lastEntry", "transformer")
             .map(::field)
         ClipboardManager.coroutineContext[Job]?.children?.toList()?.joinAll()
         val originals = mutex.withLock {
             val values = fields.associateWith { it.get(ClipboardManager) }
             field("clbDb").set(ClipboardManager, database)
             field("clbDao").set(ClipboardManager, database.clipboardDao())
-            field("localLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "localLimit", 0))
+            field("totalLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "totalLimit", 500))
+            field("textLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "textLimit", 100))
+            field("mediaLimitPref").set(ClipboardManager, ManagedPreference.PInt(prefs, "mediaLimit", 100))
             field("enabledPref").set(ClipboardManager, ManagedPreference.PBool(prefs, "listening", false))
             field("itemCount").setInt(ClipboardManager, 0)
             values

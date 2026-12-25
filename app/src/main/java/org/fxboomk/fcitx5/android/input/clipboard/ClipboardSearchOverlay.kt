@@ -93,8 +93,14 @@ class ClipboardSearchOverlay(
 
     fun open(initialCategory: ClipboardSearchCategory = ClipboardSearchCategory.Local) {
         inputState.clear()
-        selectedCategory = initialCategory
-        categoryExplicitlySelected = initialCategory != ClipboardSearchCategory.Local
+        val remoteAvailable = clipboardSyncPluginAvailable()
+        ui.setRemoteCategoryVisible(remoteAvailable)
+        selectedCategory = if (initialCategory == ClipboardSearchCategory.Remote && !remoteAvailable) {
+            ClipboardSearchCategory.Local
+        } else {
+            initialCategory
+        }
+        categoryExplicitlySelected = selectedCategory != ClipboardSearchCategory.Local
         isPinned = false
         ui.panel.translationX = 0f
         ui.panel.translationY = 0f

@@ -124,9 +124,9 @@
     <string name="clipboard_search_all_results">Todo el historial · %1$d resultados</string>
     <string name="clipboard_search_auto_all_results">Búsqueda automática en todo el historial · %1$d resultados</string>
     <string name="clipboard_search_favorite_results">Frases frecuentes · %1$d resultados</string>
-    <string name="clipboard_search_remote_results">Historial de otros dispositivos · %1$d resultados</string>
+    <string name="clipboard_search_remote_results">Historial remoto · %1$d resultados</string>
     <string name="clipboard_search_media_results">Contenido multimedia · %1$d resultados</string>
-    <string name="clipboard_search_category_remote">Otros dispositivos</string>
+    <string name="clipboard_search_category_remote">Remoto</string>
     <string name="clipboard_search_category_media">Multimedia</string>
     <string name="clipboard_search_pin">Fijar ventana de búsqueda</string>
     <string name="clipboard_search_unpin">Desfijar ventana de búsqueda</string>
@@ -600,12 +600,12 @@
     <string name="choose_input_method">Elegir metodo de entrada</string>
     <string name="clear_clb_db">Borrar base de datos del portapapeles</string>
     <string name="clear_clp_db_confirm">La base de datos del portapapeles se borrara por completo, incluidos los elementos fijados. ¿Continuar?</string>
-    <string name="clipboard_enable">Habilitar portapapeles</string>
+    <string name="clipboard_enable">Activar historial</string>
     <string name="clipboard_entry_radius">Radio de elemento del portapapeles</string>
     <string name="clipboard_listening">Registrar historial del portapapeles</string>
     <string name="clipboard_mask_sensitive">Ocultar datos sensibles</string>
     <string name="clipboard_return_after_paste">Volver después de pegar</string>
-    <string name="clipboard_suggestion_timeout">Tiempo de espera de sugerencia del portapapeles</string>
+    <string name="clipboard_suggestion_timeout">Tiempo de espera de sugerencias del historial del portapapeles</string>
     <string name="config_addon_not_loaded">No hay opciones de configuración disponibles; quizá este complemento esta deshabilitado al iniciar fcitx.</string>
     <string name="confirm_import_user_data">Importar datos de usuario sobrescribira la configuracion local y el historial de entrada, y requiere reiniciar la aplicacion para aplicar cambios. ¿Continuar?</string>
     <string name="crop">Recortar</string>
@@ -695,7 +695,7 @@
     <string name="incompatible_api">API incompatible: %1$s</string>
     <string name="inline_suggestions">Mostrar sugerencias de autocompletado en línea</string>
     <string name="instruction_copy">Intente copiar algo</string>
-    <string name="instruction_enable_clipboard_listening">Para activar la gestión del portapapeles, habilite «Registrar historial del portapapeles» en los ajustes.</string>
+    <string name="instruction_enable_clipboard_listening">¿Activar el historial del portapapeles?</string>
     <string name="invalid_data_descriptor">Descriptor de datos invalido</string>
     <string name="invalid_plugin_descriptor">Descriptor de complemento invalido</string>
     <string name="caps_key_behavior">Comportamiento de la tecla de mayúsculas</string>
@@ -863,9 +863,9 @@
     <string name="tokenized_clipboard_empty_state">Sin tokens disponibles</string>
     <string name="tokenized_clipboard_loading">Procesando…</string>
     <string name="tokenized_clipboard_copied">Tokens seleccionados copiados</string>
-    <string name="clipboard_limit_local">Límite del historial local</string>
-    <string name="clipboard_limit_remote">Límite del historial de otros dispositivos</string>
-    <string name="clipboard_limit_media">Límite del historial de imágenes y archivos</string>
+    <string name="clipboard_limit_total">Límite total de entradas</string>
+    <string name="clipboard_limit_text">Límite de entradas de texto</string>
+    <string name="clipboard_limit_file">Límite de archivos</string>
     <string name="install_update">Instalar actualización</string>
     <string name="upgrade_latest">Actualizar a la última</string>
     <string name="update_download_background">Segundo plano</string>
@@ -880,7 +880,7 @@
     <string name="clipboard_category_favorites">Frases frecuentes</string>
     <string name="clipboard_category_local">Local</string>
     <string name="clipboard_category_media">Imágenes y archivos</string>
-    <string name="clipboard_category_remote">Otros dispositivos</string>
+    <string name="clipboard_category_remote">Dispositivos remotos</string>
     <string name="clipboard_entry_file">Archivo</string>
     <string name="clipboard_entry_file_named">Archivo · %1$s</string>
     <string name="theme_appearance">Apariencia del tema</string>

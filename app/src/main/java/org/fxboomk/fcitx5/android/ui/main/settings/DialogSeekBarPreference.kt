@@ -47,6 +47,7 @@ class DialogSeekBarPreference @JvmOverloads constructor(
     var min: Int
     var max: Int
     var step: Int
+    var allowedValues: List<Int>? = null
     var unit: String
 
     var default: Int = 0
@@ -152,7 +153,8 @@ class DialogSeekBarPreference @JvmOverloads constructor(
      * @param value The actual value.
      * @return the internal value which is used to allow different min and step values.
      */
-    private fun progressForValue(value: Int) = (value - min) / step
+    private fun progressForValue(value: Int) =
+        allowedValues?.indexOf(value)?.coerceAtLeast(0) ?: ((value - min) / step)
 
     /**
      * Converts the Android SeekBar value to the actual value.
@@ -160,7 +162,8 @@ class DialogSeekBarPreference @JvmOverloads constructor(
      * @param progress The progress value of the SeekBar.
      * @return the actual value which is ready to use.
      */
-    private fun valueForProgress(progress: Int) = (progress * step) + min
+    private fun valueForProgress(progress: Int) =
+        allowedValues?.get(progress) ?: ((progress * step) + min)
 
     private fun textForValue(value: Int = currentValue): String =
         if (value == default && defaultLabel != null) {

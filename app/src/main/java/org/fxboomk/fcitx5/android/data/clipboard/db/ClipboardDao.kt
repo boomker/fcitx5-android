@@ -157,12 +157,8 @@ interface ClipboardDao {
     )
     suspend fun findUnpinnedMediaEntryIds(): IntArray
 
-    @Query(
-        "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
-            "WHERE source=:source AND text NOT LIKE 'content://%' AND text NOT LIKE 'file://%' " +
-            "AND pinned=0 AND deleted=0"
-    )
-    suspend fun getAllUnpinnedTextEntriesBySource(source: String): List<ClipboardEntry>
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0")
+    suspend fun getHistoryEntries(): List<ClipboardEntry>
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +

@@ -176,6 +176,11 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         }
     )
 
+    fun setRemoteCategoryVisible(visible: Boolean) {
+        categoryButtons.getValue(ClipboardCategory.Remote).visibility =
+            if (visible) View.VISIBLE else View.GONE
+    }
+
     fun setOnCategorySelectedListener(listener: (ClipboardCategory) -> Unit) {
         categoryButtons.forEach { (category, button) ->
             button.setOnClickListener {

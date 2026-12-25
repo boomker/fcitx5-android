@@ -64,7 +64,7 @@
     <string name="synced">동기화되었습니다!</string>
     <string name="loading">불러오는 중</string>
     <string name="clipboard_listening">클립보드 기록 저장</string>
-    <string name="clipboard_enable">클립보드 활성화</string>
+    <string name="clipboard_enable">기록 저장</string>
     <string name="expanded_candidate_style">확장된 후보 스타일</string>
     <string name="expanded_candidate_style_grid">격자</string>
     <string name="expanded_candidate_style_flexbox">Flexbox</string>
@@ -88,9 +88,9 @@
     <string name="clipboard_search_all_results">전체 기록 · 결과 %1$d개</string>
     <string name="clipboard_search_auto_all_results">전체 기록 자동 검색 · 결과 %1$d개</string>
     <string name="clipboard_search_favorite_results">자주 쓰는 문구 · 결과 %1$d개</string>
-    <string name="clipboard_search_remote_results">다른 기기 기록 · 결과 %1$d개</string>
+    <string name="clipboard_search_remote_results">원격 기록 · 결과 %1$d개</string>
     <string name="clipboard_search_media_results">미디어 · 결과 %1$d개</string>
-    <string name="clipboard_search_category_remote">다른 기기</string>
+    <string name="clipboard_search_category_remote">원격</string>
     <string name="clipboard_search_category_media">미디어</string>
     <string name="clipboard_search_pin">검색 창 고정</string>
     <string name="clipboard_search_unpin">검색 창 고정 해제</string>
@@ -111,7 +111,7 @@
     <string name="unimplemented_type">⛔ 구현되지 않은 유형</string>
     <string name="select">선택</string>
     <string name="text_editing">텍스트 편집하기</string>
-    <string name="instruction_enable_clipboard_listening">클립보드 관리를 사용하려면 설정에서 \"클립보드 기록 저장\"을 켜세요.</string>
+    <string name="instruction_enable_clipboard_listening">클립보드 기록을 저장할까요?</string>
     <string name="instruction_copy">무언가를 복사해보십시오</string>
     <string name="clear">지우기</string>
     <string name="export">내보내기</string>
@@ -586,7 +586,7 @@
     <string name="clipboard_entry_radius">클립보드 항목 모서리 반경</string>
     <string name="clipboard_mask_sensitive">민감한 데이터 숨기기</string>
     <string name="clipboard_return_after_paste">붙여넣기 후 돌아가기</string>
-    <string name="clipboard_suggestion_timeout">클립보드 제안 시간 제한</string>
+    <string name="clipboard_suggestion_timeout">클립보드 기록 제안 시간 제한</string>
     <string name="config_addon_not_loaded">사용 가능한 설정 항목이 없습니다. fcitx 시작 시 이 애드온이 비활성화되었을 수 있습니다.</string>
     <string name="configure">설정</string>
     <string name="confirm_import_user_data">사용자 데이터를 가져오면 로컬 설정과 입력 기록이 덮어써지며, 적용하려면 앱 재시작이 필요합니다. 계속하시겠습니까?</string>
@@ -862,9 +862,9 @@
     <string name="tokenized_clipboard_empty_state">사용 가능한 토큰이 없습니다</string>
     <string name="tokenized_clipboard_loading">처리 중…</string>
     <string name="tokenized_clipboard_copied">선택한 토큰이 복사되었습니다</string>
-    <string name="clipboard_limit_local">로컬 기록 제한</string>
-    <string name="clipboard_limit_remote">다른 기기 기록 제한</string>
-    <string name="clipboard_limit_media">이미지 및 파일 기록 제한</string>
+    <string name="clipboard_limit_total">전체 항목 한도</string>
+    <string name="clipboard_limit_text">텍스트 항목 한도</string>
+    <string name="clipboard_limit_file">파일 항목 한도</string>
     <string name="install_update">업데이트 설치</string>
     <string name="upgrade_latest">최신 버전으로 업그레이드</string>
     <string name="update_download_background">백그라운드</string>
@@ -879,7 +879,7 @@
     <string name="clipboard_category_favorites">자주 쓰는 문구</string>
     <string name="clipboard_category_local">로컬</string>
     <string name="clipboard_category_media">이미지 및 파일</string>
-    <string name="clipboard_category_remote">다른 기기</string>
+    <string name="clipboard_category_remote">원격 기기</string>
     <string name="clipboard_entry_file">파일</string>
     <string name="clipboard_entry_file_named">파일 · %1$s</string>
     <string name="theme_appearance">테마 모양</string>

@@ -66,7 +66,7 @@
     <string name="synced">Synchronisiert!</string>
     <string name="loading">Wird geladen</string>
     <string name="clipboard_listening">Verlauf der Zwischenablage aufzeichnen</string>
-    <string name="clipboard_enable">Zwischenablage aktivieren</string>
+    <string name="clipboard_enable">Verlauf aktivieren</string>
     <string name="expanded_candidate_style_flexbox">Flexbox</string>
     <string name="no_more_input_methods">Keine weiteren Eingabemethoden zur Auswahl</string>
     <string name="add_more_input_methods">Wollen Sie mehr Eingabemethoden hinzufügen?</string>
@@ -88,9 +88,9 @@
     <string name="clipboard_search_all_results">Gesamter Verlauf · %1$d Ergebnisse</string>
     <string name="clipboard_search_auto_all_results">Gesamten Verlauf automatisch durchsucht · %1$d Ergebnisse</string>
     <string name="clipboard_search_favorite_results">Häufige Texte · %1$d Ergebnisse</string>
-    <string name="clipboard_search_remote_results">Verlauf anderer Geräte · %1$d Ergebnisse</string>
+    <string name="clipboard_search_remote_results">Verlauf entfernter Geräte · %1$d Ergebnisse</string>
     <string name="clipboard_search_media_results">Medien · %1$d Ergebnisse</string>
-    <string name="clipboard_search_category_remote">Andere Geräte</string>
+    <string name="clipboard_search_category_remote">Entfernt</string>
     <string name="clipboard_search_category_media">Medien</string>
     <string name="clipboard_search_pin">Suchfenster anheften</string>
     <string name="clipboard_search_unpin">Suchfenster lösen</string>
@@ -655,7 +655,7 @@
     <string name="clipboard_entry_radius">Eckradius von Zwischenablage-Einträgen</string>
     <string name="clipboard_mask_sensitive">Sensible Inhalte ausblenden</string>
     <string name="clipboard_return_after_paste">Nach dem Einfügen zurückkehren</string>
-    <string name="clipboard_suggestion_timeout">Timeout für Zwischenablage-Hinweis</string>
+    <string name="clipboard_suggestion_timeout">Timeout für Hinweise aus dem Zwischenablageverlauf</string>
     <string name="configure">Konfigurieren</string>
     <string name="confirm_import_user_data">Beim Importieren von Benutzerdaten werden lokale Einstellungen und Eingabeverlauf überschrieben und die Änderungen werden erst nach einem App-Neustart wirksam. Fortfahren?</string>
     <string name="crop">Zuschneiden</string>
@@ -735,7 +735,7 @@
     <string name="import_user_data">Benutzerdaten importieren</string>
     <string name="incompatible_api">Inkompatible API: %1$s</string>
     <string name="inline_suggestions">Inline-Autofill-Vorschläge anzeigen</string>
-    <string name="instruction_enable_clipboard_listening">Um die Zwischenablageverwaltung zu aktivieren, schalten Sie in den Einstellungen "Zwischenablageverlauf aufzeichnen" ein.</string>
+    <string name="instruction_enable_clipboard_listening">Zwischenablageverlauf aktivieren?</string>
     <string name="invalid_data_descriptor">Ungültige Datenbeschreibungsdatei</string>
     <string name="invalid_plugin_descriptor">Ungültige Plugin-Beschreibungsdatei</string>
     <string name="key_border">Tastenrahmen</string>
@@ -861,9 +861,9 @@
     <string name="tokenized_clipboard_empty_selection">Wählen Sie zuerst ein oder mehrere Tokens aus</string>
     <string name="tokenized_clipboard_empty_state">Keine Tokens verfügbar</string>
     <string name="tokenized_clipboard_loading">Wird verarbeitet…</string>
-    <string name="clipboard_limit_local">Lokales Verlaufslimit der Zwischenablage</string>
-    <string name="clipboard_limit_remote">Verlaufslimit anderer Geräte</string>
-    <string name="clipboard_limit_media">Verlaufslimit für Bilder und Dateien</string>
+    <string name="clipboard_limit_total">Maximale Anzahl an Einträgen</string>
+    <string name="clipboard_limit_text">Maximale Anzahl an Texteinträgen</string>
+    <string name="clipboard_limit_file">Maximale Anzahl an Dateieinträgen</string>
     <string name="install_update">Update installieren</string>
     <string name="upgrade_latest">Auf neueste Version aktualisieren</string>
     <string name="update_download_background">Hintergrund</string>
@@ -878,7 +878,7 @@
     <string name="clipboard_category_favorites">Häufige Texte</string>
     <string name="clipboard_category_local">Lokal</string>
     <string name="clipboard_category_media">Bilder und Dateien</string>
-    <string name="clipboard_category_remote">Andere Geräte</string>
+    <string name="clipboard_category_remote">Entfernte Geräte</string>
     <string name="clipboard_entry_file">Datei</string>
     <string name="clipboard_entry_file_named">Datei · %1$s</string>
     <string name="theme_appearance">Erscheinungsbild</string>

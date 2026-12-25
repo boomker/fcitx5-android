@@ -44,6 +44,21 @@ class ClipboardSearchRefreshTest {
         }
 
     @Test
+    fun openingRemoteSearchRespectsLoadedSyncPluginAvailability() = withOverlay { overlay, _ ->
+        val available = clipboardSyncPluginAvailable()
+        overlay.open(ClipboardSearchCategory.Remote)
+        assertEquals(
+            if (available) ClipboardSearchCategory.Remote else ClipboardSearchCategory.Local,
+            selectedCategory(overlay)
+        )
+        val remoteButton = descendants(overlay.root).filterIsInstance<TextView>().single {
+            it.text == context.getString(R.string.clipboard_search_category_remote)
+        }
+        assertEquals(if (available) View.VISIBLE else View.GONE, remoteButton.visibility)
+        assertEquals(available, searchJob(overlay) != null)
+    }
+
+    @Test
     fun rapidCategorySwitchesKeepPresentedResultsVisible() = withOverlay { overlay, ui ->
         val adapter = resultsAdapter(ui)
         val entries = listOf(ClipboardEntry(id = 1, text = "previous result"))

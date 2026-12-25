@@ -146,6 +146,51 @@ class ClipboardCategoryButtonsTest {
     }
 
     @Test
+    fun remoteCategoriesFollowPluginAvailabilityWithoutAffectingOtherCategories() {
+        instrumentation.runOnMainSync {
+            val clipboardUi = ClipboardUi(targetContext, theme)
+            val clipboardButtons = categoryButtons<ClipboardCategory>(clipboardUi)
+            val searchUi = ClipboardSearchUi(targetContext, theme)
+            val searchButtons = categoryButtons<ClipboardSearchCategory>(searchUi)
+
+            for (available in listOf(false, true, false)) {
+                clipboardUi.setRemoteCategoryVisible(available)
+                searchUi.setRemoteCategoryVisible(available)
+                assertEquals(if (available) View.VISIBLE else View.GONE,
+                    clipboardButtons.getValue(ClipboardCategory.Remote).visibility)
+                assertEquals(if (available) View.VISIBLE else View.GONE,
+                    searchButtons.getValue(ClipboardSearchCategory.Remote).visibility)
+                assertTrue(clipboardButtons.filterKeys { it != ClipboardCategory.Remote }
+                    .values.all { it.visibility == View.VISIBLE })
+                assertTrue(searchButtons.filterKeys { it != ClipboardSearchCategory.Remote }
+                    .values.all { it.visibility == View.VISIBLE })
+            }
+        }
+    }
+
+    @Test
+    fun disabledHistoryKeepsEnablePromptWhenRecordsExistAndEnablesDirectly() {
+        instrumentation.runOnMainSync {
+            val ui = ClipboardUi(targetContext, theme)
+            val machine = ClipboardStateMachine.new(
+                ClipboardStateMachine.State.EnableListening, empty = false, listening = false,
+                block = ui::switchUiByState
+            )
+            ui.switchUiByState(machine.currentState)
+            machine.push(ClipboardStateMachine.TransitionEvent.ClipboardDbUpdated,
+                ClipboardStateMachine.BooleanKey.ClipboardDbEmpty to false)
+            assertEquals(2, ui.viewAnimator.displayedChild)
+            ui.enableUi.enableButton.setOnClickListener {
+                machine.push(ClipboardStateMachine.TransitionEvent.ClipboardListeningUpdated,
+                    ClipboardStateMachine.BooleanKey.ClipboardListeningEnabled to true)
+            }
+            ui.enableUi.enableButton.performClick()
+            assertEquals(ClipboardStateMachine.State.Normal, machine.currentState)
+            assertEquals(0, ui.viewAnimator.displayedChild)
+        }
+    }
+
+    @Test
     fun searchSurfaceColorsBecomeFrostedOnlyForImageThemes() {
         val translucentThemeColor = 0x80ff0000.toInt()
         assertEquals(

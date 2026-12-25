@@ -186,6 +186,7 @@ class FcitxRemoteService : Service() {
                 Timber.w("Rejected remote clipboard import from $callingPackages (allowOriginalPlugins=${AppPrefs.getInstance().advanced.allowOriginalPlugins.getValue()})")
                 throw SecurityException("IPC compatibility mode does not allow access from $callingPackages")
             }
+            if (!AppPrefs.getInstance().clipboard.clipboardListening.getValue()) return
             val filteredText = HostClipboardFilter.transform(text)
             runBlocking {
                 ClipboardManager.importRemoteEntry(

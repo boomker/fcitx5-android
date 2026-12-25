@@ -35,6 +35,7 @@ import org.fxboomk.fcitx5.android.input.picker.SymbolCatalogType
 import org.fxboomk.fcitx5.android.input.picker.SymbolPanelStyle
 import org.fxboomk.fcitx5.android.input.popup.EmojiModifier
 import org.fxboomk.fcitx5.android.input.preedit.CompositionAreaStyle
+import org.fxboomk.fcitx5.android.ui.main.settings.DialogSeekBarPreference
 import org.fxboomk.fcitx5.android.ui.main.settings.EditTextIntPreference
 import org.fxboomk.fcitx5.android.utils.DeviceUtil
 import org.fxboomk.fcitx5.android.utils.appContext
@@ -602,43 +603,21 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Clipboard : ManagedPreferenceCategory(R.string.clipboard, sharedPreferences) {
         init {
-            val legacyKey = "clipboard_limit"
-            val localKey = "clipboard_limit_local"
-            val remoteKey = "clipboard_limit_remote"
-            val mediaKey = "clipboard_limit_media"
-            if (!sharedPreferences.contains(localKey) ||
-                !sharedPreferences.contains(remoteKey) ||
-                !sharedPreferences.contains(mediaKey)
-            ) {
-                val legacyValue = if (sharedPreferences.contains(legacyKey)) {
-                    sharedPreferences.getInt(legacyKey, 100)
-                } else {
-                    100
-                }
-                sharedPreferences.edit {
-                    if (!sharedPreferences.contains(localKey)) putInt(localKey, legacyValue)
-                    if (!sharedPreferences.contains(remoteKey)) putInt(remoteKey, legacyValue)
-                    if (!sharedPreferences.contains(mediaKey)) putInt(mediaKey, legacyValue)
-                    remove(legacyKey)
-                }
-            }
+            migrateClipboardHistory(sharedPreferences)
         }
 
-        val clipboardListening = switch(R.string.clipboard_listening, "clipboard_enable", true)
-        val clipboardHistoryLimitLocal = int(
-            R.string.clipboard_limit_local,
-            "clipboard_limit_local",
-            100,
+        val clipboardListening = switch(R.string.clipboard_listening, "clipboard_enable", false)
+        val clipboardHistoryLimitTotal = int(
+            R.string.clipboard_limit_total, "clipboard_limit_total", 500,
+            min = 500, max = 2000, step = 500
         ) { clipboardListening.getValue() }
-        val clipboardHistoryLimitRemote = int(
-            R.string.clipboard_limit_remote,
-            "clipboard_limit_remote",
-            100,
+        val clipboardHistoryLimitText = int(
+            R.string.clipboard_limit_text, "clipboard_limit_text", 300,
+            min = 100, max = 1000, step = 200
         ) { clipboardListening.getValue() }
-        val clipboardHistoryLimitMedia = int(
-            R.string.clipboard_limit_media,
-            "clipboard_limit_media",
-            100,
+        val clipboardHistoryLimitFile = int(
+            R.string.clipboard_limit_file, "clipboard_limit_file", 100,
+            min = 100, max = 1000, step = 200
         ) { clipboardListening.getValue() }
         val clipboardItemTimeout: ManagedPreference<Int> =
             ClipboardSuggestionTimeoutPreference(sharedPreferences).apply {
@@ -662,6 +641,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
         override fun createUi(screen: PreferenceScreen) {
             super.createUi(screen)
+            screen.findPreference<DialogSeekBarPreference>(clipboardHistoryLimitTotal.key)
+                ?.allowedValues = listOf(500, 1000, 2000)
+            listOf(clipboardHistoryLimitText, clipboardHistoryLimitFile).forEach { preference ->
+                screen.findPreference<DialogSeekBarPreference>(preference.key)
+                    ?.allowedValues = listOf(100, 300, 500, 1000)
+            }
             screen.findPreference<EditTextIntPreference>(clipboardItemTimeout.key)?.apply {
                 summaryProvider = Preference.SummaryProvider<EditTextIntPreference> { preference ->
                     "${EditTextIntPreference.SimpleSummaryProvider.provideSummary(preference)}\n" +

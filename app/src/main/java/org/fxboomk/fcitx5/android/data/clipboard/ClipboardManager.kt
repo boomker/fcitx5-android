@@ -80,9 +80,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
     }
 
-    private val localLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitLocal
-    private val remoteLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitRemote
-    private val mediaLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitMedia
+    private val totalLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitTotal
+    private val textLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitText
+    private val mediaLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitFile
 
     @Keep
     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
@@ -175,33 +175,27 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         val normalizedEntry = normalizeEntry(entry)
         if (normalizedEntry.text.isBlank()) return normalizedEntry
         return try {
-            saveKeywords(normalizedEntry)
-            clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)?.let {
-                val updated = it.copy(
-                    timestamp = normalizedEntry.timestamp,
-                    originalText = normalizedEntry.originalText,
-                    originalRootUri = normalizedEntry.originalRootUri,
-                    type = normalizedEntry.type
-                )
-                if (notifyListeners) {
-                    updateLastEntry(updated)
-                }
-                clbDao.updateTime(it.id, normalizedEntry.timestamp)
-                updated
-            } ?: run {
-                val (insertedEntry, trimmed) = clbDb.withTransaction {
+            val (saved, trimmed) = clbDb.withTransaction {
+                saveKeywords(normalizedEntry)
+                val existing = clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)
+                val entry = if (existing != null) {
+                    clbDao.updateTime(existing.id, normalizedEntry.timestamp)
+                    existing.copy(
+                        timestamp = normalizedEntry.timestamp,
+                        originalText = normalizedEntry.originalText,
+                        originalRootUri = normalizedEntry.originalRootUri,
+                        type = normalizedEntry.type
+                    )
+                } else {
                     val rowId = clbDao.insert(normalizedEntry)
-                    val trimmedMedia = removeOutdated()
-                    // new entry can be deleted immediately if clipboard limit == 0
-                    (clbDao.get(rowId) ?: normalizedEntry) to trimmedMedia
+                    checkNotNull(clbDao.get(rowId))
                 }
-                deleteClipboardCacheCopies(trimmed)
-                if (notifyListeners) {
-                    updateLastEntry(insertedEntry)
-                }
-                updateItemCount()
-                insertedEntry
+                entry to removeOutdated()
             }
+            deleteClipboardCacheCopies(trimmed)
+            if (notifyListeners) updateLastEntry(saved)
+            updateItemCount()
+            saved
         } catch (exception: Exception) {
             Timber.w("Failed to update clipboard database: $exception")
             if (notifyListeners) {
@@ -220,9 +214,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         clbDao = clbDb.clipboardDao()
         enabledListener.onChange(enabledPref.key, enabledPref.getValue())
         enabledPref.registerOnChangeListener(enabledListener)
-        limitListener.onChange(localLimitPref.key, localLimitPref.getValue())
-        localLimitPref.registerOnChangeListener(limitListener)
-        remoteLimitPref.registerOnChangeListener(limitListener)
+        limitListener.onChange(totalLimitPref.key, totalLimitPref.getValue())
+        totalLimitPref.registerOnChangeListener(limitListener)
+        textLimitPref.registerOnChangeListener(limitListener)
         mediaLimitPref.registerOnChangeListener(limitListener)
         launch { updateItemCount() }
     }
@@ -245,20 +239,15 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private suspend fun saveKeywords(entry: ClipboardEntry) {
         if (entry.isUriEntry() || entry.source == ClipboardKeywords.SOURCE) return
         val keywords = ClipboardKeywords.extract(entry.text).values.flatten().distinct()
-        if (keywords.isEmpty()) return
-        clbDb.withTransaction {
-            keywords.forEach { text ->
-                val existing = clbDao.find(text, entry.sensitive, ClipboardKeywords.SOURCE)
-                if (existing != null) {
-                    clbDao.updateTime(existing.id, entry.timestamp)
-                } else {
-                    clbDao.insert(ClipboardEntry(text = text, timestamp = entry.timestamp,
-                        source = ClipboardKeywords.SOURCE, sensitive = entry.sensitive))
-                }
+        keywords.forEach { text ->
+            val existing = clbDao.find(text, entry.sensitive, ClipboardKeywords.SOURCE)
+            if (existing != null) {
+                clbDao.updateTime(existing.id, entry.timestamp)
+            } else {
+                clbDao.insert(ClipboardEntry(text = text, timestamp = entry.timestamp,
+                    source = ClipboardKeywords.SOURCE, sensitive = entry.sensitive))
             }
-            trimOutdatedEntries(clbDao.getAllUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE), localLimitPref.getValue())
         }
-        updateItemCount()
     }
 
     fun favoriteEntries() = clbDao.favoriteEntries()
@@ -274,7 +263,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     suspend fun importPhrases(phrases: List<String>): Int {
         val texts = PhraseTransfer.validate(phrases)
         return mutex.withLock {
-            val imported = clbDb.withTransaction {
+            val (imported, trimmed) = clbDb.withTransaction {
                 val favorites = clbDao.getFavoriteTextEntries().mapTo(mutableSetOf()) { it.text }
                 val timestamp = System.currentTimeMillis()
                 val firstOrder = clbDao.maxFavoriteOrder() + texts.size
@@ -297,8 +286,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                         added++
                     }
                 }
-                added
+                added to removeOutdated()
             }
+            deleteClipboardCacheCopies(trimmed)
             updateItemCount()
             imported
         }
@@ -381,17 +371,16 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     suspend fun addFavoriteText(text: String): ClipboardEntry? {
         if (text.isBlank()) return null
         return mutex.withLock {
-            val entry = clbDb.withTransaction {
+            val (entry, trimmed) = clbDb.withTransaction {
                 val timestamp = System.currentTimeMillis()
                 val existing = clbDao.find(text, sensitive = false, source = ClipboardEntry.SOURCE_LOCAL)
-                if (existing != null) {
+                val favorite = if (existing != null) {
                     val order = if (existing.pinned) existing.favoriteOrder else clbDao.maxFavoriteOrder() + 1
                     clbDao.updatePinStatus(existing.id, true)
                     clbDao.updateTime(existing.id, timestamp)
                     clbDao.updateFavoriteOrder(existing.id, order)
                     existing.copy(pinned = true, timestamp = timestamp, favoriteOrder = order)
                 } else {
-                    // Pin at insertion so a zero local-history limit cannot trim the selection.
                     val rowId = clbDao.insert(ClipboardEntry(
                         text = text,
                         pinned = true,
@@ -400,7 +389,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                     ))
                     checkNotNull(clbDao.get(rowId))
                 }
+                favorite to removeOutdated()
             }
+            deleteClipboardCacheCopies(trimmed)
             updateItemCount()
             entry
         }
@@ -604,38 +595,20 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     // Return cache candidates to the caller so no files are removed until the transaction commits.
     private suspend fun removeOutdated(): List<String> {
-        var deletedAny = false
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardKeywords.SOURCE),
-            localLimitPref.getValue()
-        ) || deletedAny
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_LOCAL),
-            localLimitPref.getValue()
-        ) || deletedAny
-        deletedAny = trimOutdatedEntries(
-            clbDao.getAllUnpinnedTextEntriesBySource(ClipboardEntry.SOURCE_REMOTE),
-            remoteLimitPref.getValue()
-        ) || deletedAny
-        val media = clbDao.getAllUnpinnedMediaEntries()
-        val ids = findClipboardIdsToTrim(media, mediaLimitPref.getValue())
-        // Only these rows are final. Batch large limit reductions within SQLite's bind limit.
-        ids.chunked(999).forEach { clbDao.deleteTrimmedEntries(it) }
-        if (deletedAny || ids.isNotEmpty()) {
-            updateItemCount()
-        }
+        val entries = clbDao.getHistoryEntries()
+        val ids = findClipboardIdsToTrim(
+            entries, totalLimitPref.getValue(), textLimitPref.getValue(), mediaLimitPref.getValue()
+        )
         if (ids.isEmpty()) return emptyList()
-        val trimmedIds = ids.toSet()
-        return media.mapNotNull { if (it.id in trimmedIds) it.text else null }
-    }
-
-    private suspend fun trimOutdatedEntries(entries: List<ClipboardEntry>, limit: Int): Boolean {
-        val toDelete = findClipboardIdsToTrim(entries, limit)
-        if (toDelete.isEmpty()) {
-            return false
-        }
-        clbDao.markAsDeleted(*toDelete.toIntArray())
-        return true
+        // Text history keeps the existing undoable deletion behavior. Media rows are
+        // permanently removed so their staged files can be reclaimed immediately.
+        val trimmed = ids.toSet()
+        val textIds = entries.filter { it.id in trimmed && !it.isUriEntry() }.map { it.id }
+        textIds.chunked(999).forEach { clbDao.markAsDeleted(*it.toIntArray()) }
+        val mediaIds = entries.filter { it.id in trimmed && it.isUriEntry() }.map { it.id }
+        mediaIds.chunked(999).forEach { clbDao.deleteTrimmedEntries(it) }
+        updateItemCount()
+        return entries.mapNotNull { if (it.id in trimmed && it.isUriEntry()) it.text else null }
     }
 
     suspend fun deleteClipboardSourceFiles(targets: Collection<ClipboardSourceDeletionTarget>) {
@@ -683,13 +656,29 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
 }
 
-internal fun findClipboardIdsToTrim(entries: List<ClipboardEntry>, limit: Int): List<Int> {
-    if (entries.size <= limit) {
-        return emptyList()
+internal fun findClipboardIdsToTrim(
+    entries: List<ClipboardEntry>,
+    limit: Int,
+    textLimit: Int = limit,
+    fileLimit: Int = limit
+): List<Int> {
+    if (entries.size <= minOf(limit, textLimit, fileLimit)) return emptyList()
+    var remaining = limit
+    var text = textLimit
+    var files = fileLimit
+    val expired = mutableListOf<Int>()
+    // Favorites reserve capacity first and are never removed by automatic trimming.
+    val newestFirst = compareByDescending<ClipboardEntry> { it.pinned }
+        .thenByDescending { it.timestamp }.thenByDescending { it.id }
+    for (entry in entries.sortedWith(newestFirst)) {
+        val isFile = entry.isUriEntry()
+        val available = if (isFile) files else text
+        if (!entry.pinned && (remaining <= 0 || available <= 0)) {
+            expired.add(entry.id)
+        } else {
+            remaining--
+            if (isFile) files-- else text--
+        }
     }
-    val retainedCount = limit.coerceAtLeast(0)
-    return entries
-        .sortedWith(compareBy<ClipboardEntry> { it.timestamp }.thenBy { it.id })
-        .dropLast(retainedCount)
-        .map { it.id }
+    return expired.asReversed()
 }
