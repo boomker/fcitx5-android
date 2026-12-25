@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.PopupMenu
 import android.widget.TextView
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.allViews
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -30,6 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import splitties.dimensions.dp
+import splitties.resources.styledColor
 
 class ClipboardPhraseDragTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -108,6 +110,15 @@ class ClipboardPhraseDragTest {
             listOf(R.string.copy, R.string.remove_from_favorites, R.string.edit, R.string.share, R.string.delete).forEach {
                 assertTrue("Existing phrase action must remain available", session.activity.getString(it) in titles)
             }
+            val removeLabel = session.activity.getString(R.string.remove_from_favorites)
+            val remove = (0 until popup.menu.size()).map(popup.menu::getItem)
+                .single { it.title == removeLabel }
+            val context = session.holder(0).itemView.context
+            val unpin = requireNotNull(context.getDrawable(R.drawable.ic_baseline_push_pin_off_24)).apply {
+                setTint(context.styledColor(android.R.attr.colorControlNormal))
+            }
+            assertTrue("Remove from favorites must use the crossed-out pushpin",
+                unpin.toBitmap().sameAs(requireNotNull(remove.icon).toBitmap()))
             assertTrue(session.adapter.dragStarts.isEmpty())
             assertTrue(session.adapter.pasted.isEmpty())
         }

@@ -310,7 +310,7 @@ abstract class ClipboardAdapter(
         val fileUri = if (isUriEntry) runCatching { Uri.parse(entry.text) }.getOrNull() else null
 
         if (entry.pinned) {
-            menu.item(R.string.remove_from_favorites, R.drawable.ic_outline_push_pin_24, iconTint) {
+            menu.item(R.string.remove_from_favorites, R.drawable.ic_baseline_push_pin_off_24, iconTint) {
                 onUnpin(entry.id)
             }
         } else {

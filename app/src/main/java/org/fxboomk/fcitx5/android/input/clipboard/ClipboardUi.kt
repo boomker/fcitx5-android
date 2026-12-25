@@ -98,12 +98,14 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
                 setColor(theme.keyBackgroundColor)
             }
             setPaddingDp(2, 2, 2, 2)
-            sectionButtons.values.forEach { button ->
+            sectionButtons.values.forEachIndexed { index, button ->
                 button.setPaddingDp(8, 0, 8, 0)
                 button.isSingleLine = true
                 button.ellipsize = TextUtils.TruncateAt.END
                 button.contentDescription = button.text
-                add(button, lParams(dp(64), dp(24)))
+                add(button, lParams(dp(64), dp(24)) {
+                    if (index > 0) marginStart = dp(4)
+                })
             }
         }, lParams(wrapContent, wrapContent))
     }.also {
@@ -140,8 +142,8 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
 
     val extension = horizontalLayout {
         add(searchButton, lParams(dp(40), dp(40)))
-        add(settingsButton, lParams(dp(40), dp(40)))
         add(deleteAllButton, lParams(dp(40), dp(40)))
+        add(settingsButton, lParams(dp(40), dp(40)))
     }
 
     private fun setActionButtonsShown(enabled: Boolean) {

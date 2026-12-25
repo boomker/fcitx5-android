@@ -113,8 +113,15 @@ class ClipboardCategoryButtonsTest {
                     ui.sectionSwitcher.right <= ui.extension.left)
                 assertTrue("Section capsule is too tall in $language",
                     ui.sectionSwitcher.getChildAt(0).height <= context.dp(30))
+                val buttons = sectionButtons(ui)
+                assertEquals("Section gap in $language", context.dp(4),
+                    buttons.getValue(true).left - buttons.getValue(false).right)
+                assertTrue("Search must precede delete in $language",
+                    ui.searchButton.right <= ui.deleteAllButton.left)
+                assertTrue("Delete must precede settings in $language",
+                    ui.deleteAllButton.right <= ui.settingsButton.left)
                 assertEquals(context.getText(R.string.clipboard_phrases),
-                    sectionButtons(ui).getValue(true).contentDescription)
+                    buttons.getValue(true).contentDescription)
             }
         }
     }
