@@ -289,6 +289,91 @@ int main() {
     confirmProjected("xu");
     FCITX_ASSERT(rankOf("不许") >= 0);
     frontend.resetInputContext();
+
+    // The uncommon zhai reading remains selectable in both 26-key schemes.
+    typeKeys("vd");
+    FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
+    frontend.resetInputContext();
+    instance.setCurrentInputMethod(ic, "pinyin", true);
+    RawConfig fullConfig;
+    fullConfig.setValueByPath("PreeditMode", "Do not show");
+    fullConfig.setValueByPath("Fuzzy/Correction", "QWERTY");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), fullConfig);
+    typeKeys("zhai");
+    FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
+    confirmProjected("zhai");
+    FCITX_ASSERT(rankOf("侧") > 0);
+    frontend.resetInputContext();
+    typeKeys("ce");
+    FCITX_ASSERT(rankOf("侧") == 0);
+    frontend.resetInputContext();
+    typeKeys("zhaiyao");
+    FCITX_ASSERT(rankOf("摘要") == 0);
+    frontend.resetInputContext();
+
+    const auto checkConfirmation = [&](std::string_view keys, const char *before,
+                                       const char *choice, const char *after) {
+      typeKeys(keys);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == before);
+      confirmProjected(choice);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == after)
+          << ic->inputPanel().preedit().toString();
+      if (keys == "zdhc") {
+        const auto ctrl = KeyStates(KeyState::Virtual) | KeyState::Ctrl;
+        const auto &preedit = ic->inputPanel().preedit();
+        const std::string_view expected(after);
+        const auto boundary = static_cast<int>(expected.find(' '));
+        frontend.keyEvent(Key(FcitxKey_Left, ctrl), false, 0);
+        FCITX_ASSERT(preedit.cursor() == boundary)
+            << preedit.toString() << " cursor=" << preedit.cursor();
+        frontend.keyEvent(Key(FcitxKey_Left, ctrl), false, 0);
+        FCITX_ASSERT(preedit.cursor() == 0);
+        frontend.keyEvent(Key(FcitxKey_Right, ctrl), false, 0);
+        FCITX_ASSERT(preedit.cursor() == boundary);
+        frontend.keyEvent(Key(FcitxKey_Right, ctrl), false, 0);
+        FCITX_ASSERT(preedit.cursor() == static_cast<int>(expected.size()));
+      }
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == before);
+      frontend.resetInputContext();
+    };
+    for (const bool full : {false, true}) {
+      fullConfig.setValueByPath("PinyinInPreedit", full ? "True" : "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), fullConfig);
+      checkConfirmation("zai", "zai", "zao", "zao");
+    }
+    instance.setCurrentInputMethod(ic, "shuangpin", true);
+    auto confirmationConfig = config;
+    confirmationConfig.setValueByPath("Fuzzy/Z_ZH", "True");
+    confirmationConfig.setValueByPath("Fuzzy/PartialFinal", "True");
+    for (const bool full : {false, true}) {
+      confirmationConfig.setValueByPath("PinyinInPreedit", full ? "True" : "False");
+      confirmationConfig.setValueByPath("PartialSpLength", "0");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), confirmationConfig);
+      checkConfirmation("zd", full ? "zai" : "zd", "zhai", full ? "zhai" : "vd");
+      checkConfirmation("zdhc", full ? "zai hao" : "zd hc", "zhai",
+                        full ? "zhai hao" : "vd hc");
+      checkConfirmation("a", "a", "ang", full ? "ang" : "ah");
+      confirmationConfig.setValueByPath("PartialSpLength", "2");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), confirmationConfig);
+      checkConfirmation("zdhc", full ? "zai hao" : "zd hc", "zhai",
+                        full ? "zhai hao" : "vd hc");
+      typeKeys("zdhc");
+      confirmProjected("zhai");
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyStates(KeyState::Virtual) | KeyState::Ctrl),
+                        false, 0);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == (full ? "zhai" : "vd"));
+      frontend.resetInputContext();
+    }
+    config.setValueByPath("Fuzzy/Z_ZH", "False");
+    config.setValueByPath("Fuzzy/PartialFinal", "False");
+    config.setValueByPath("PartialSpLength", "2");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), config);
     sendCompact(static_cast<KeySym>(0x0200e101));
     // The WE key contains both the unfinished w and the complete vowel e.
     for (int index : {16, 4, 1}) {
