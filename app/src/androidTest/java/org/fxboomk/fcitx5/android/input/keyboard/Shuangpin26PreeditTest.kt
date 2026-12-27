@@ -4,6 +4,8 @@
  */
 package org.fxboomk.fcitx5.android.input.keyboard
 
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.text.Normalizer
@@ -27,6 +29,7 @@ import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.data.pinyin.dict.TextDictionary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -451,6 +454,51 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun unmappedConfirmationStaysOutOfFinishedEditorText() {
+        val name = CustomShuangpinSchemeStore.currentUniqueName()
+        withIme(name) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val app = instrumentation.targetContext.createDeviceProtectedStorageContext()
+            val file = File(app.getExternalFilesDir(null) ?: app.filesDir, "config/pinyin/sp.dat")
+            val original = file.takeIf(File::isFile)?.readBytes()
+            try {
+                file.parentFile!!.mkdirs()
+                file.writeText("=*\nai=d\n")
+                for (panel in listOf(true, false)) {
+                    reset()
+                    setImConfig(name, getImConfig(name)["cfg"].deepCopy().apply {
+                        getOrCreate("PreeditMode").value = if (panel) "Commit preview" else "Composing pinyin"
+                        getOrCreate("Fuzzy").getOrCreate("Z_ZH").value = "True"
+                    })
+                    typeCode("zd")
+                    pickSyllable("zhai")
+                    if (panel) {
+                        awaitPanelCode("zd✓")
+                    } else {
+                        awaitCode("zd")
+                        val code = clientPreeditCached.toString()
+                        instrumentation.runOnMainSync {
+                            val editor = EditText(instrumentation.targetContext)
+                            editor.setText("abc")
+                            editor.setSelection(3)
+                            val connection = requireNotNull(editor.onCreateInputConnection(EditorInfo()))
+                            assertTrue(connection.setComposingText(code, 1))
+                            editor.setSelection(0)
+                            assertTrue(connection.finishComposingText())
+                            assertEquals("abczd", editor.text.toString())
+                        }
+                    }
+                    nextPanel { press("BackSpace") }
+                    awaitPanel("zhai available again") { it.tabs.any { action -> action.text == "zhai" } }
+                }
+            } finally {
+                if (original != null) file.writeBytes(original)
+                else if (file.exists()) assertTrue(file.delete())
+            }
+        }
+    }
+
+    @Test
     fun confirmedAndPendingPairsUseTheSameDisplayMode() = withIme(syllableBar = true) {
         for (full in listOf(false, true)) {
             for (partialLength in listOf(0, 2)) {
@@ -814,7 +862,17 @@ class Shuangpin26PreeditTest {
         val head = choices.first { it.text == "fu" }
         val tail = choices.last { it.text == "fu" }
         assertNotEquals(head.id, tail.id)
-        nextPanel { triggerCandidateListTabAction(tail.id) }
+        nextPanel { triggerCandidateListTabAction(head.id) }
+        awaitPanel("two pending hu syllables share fu after a head click") {
+            it.preedit.toString().startsWith("fu") &&
+                it.syllables?.count { action -> action.text == "fu" } == 1
+        }
+        nextPanel { press("BackSpace") }
+        awaitPanel("undo restores two independent fu endpoints") {
+            it.syllables?.count { action -> action.text == "fu" } == 2
+        }
+        val restoredTail = inputPanelCached.syllables!!.last { it.text == "fu" }
+        nextPanel { triggerCandidateListTabAction(restoredTail.id) }
         awaitPanel("the right fu action confirms only the tail") {
             it.syllables?.count { action -> action.text == "fu" } == 1
         }

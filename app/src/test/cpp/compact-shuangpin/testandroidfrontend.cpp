@@ -312,6 +312,13 @@ int main() {
     FCITX_ASSERT(rankOf("摘要") == 0);
     frontend.resetInputContext();
 
+    typeKeys("ni'zai'hao");
+    for (const auto label : {"hao", "zai", "ni"}) {
+      confirmProjected(label);
+    }
+    FCITX_ASSERT(projected().empty());
+    frontend.resetInputContext();
+
     const auto checkConfirmation = [&](std::string_view keys, const char *before,
                                        const char *choice, const char *after) {
       typeKeys(keys);
@@ -383,6 +390,19 @@ int main() {
     const auto divider = std::find(mixed.begin(), mixed.end(), "|");
     FCITX_ASSERT(divider != mixed.end() && mixed.end() - divider == 2 &&
                  mixed.back() == "e");
+    const auto checkVowel = [&]() {
+      const auto before = ic->inputPanel().preedit().toString();
+      confirmProjected("e");
+      const auto confirmed = ic->inputPanel().preedit().toString();
+      FCITX_ASSERT(confirmed.ends_with(" e")) << confirmed;
+      sendCompact(static_cast<KeySym>(0x0200e00a));
+      FCITX_ASSERT(ic->inputPanel().preedit().toString().ends_with(" e h"));
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == confirmed);
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+      FCITX_ASSERT(ic->inputPanel().preedit().toString() == before);
+    };
+    checkVowel();
     frontend.resetInputContext();
 
     typeNiHao();
@@ -506,10 +526,56 @@ int main() {
     FCITX_ASSERT(commits == std::vector<std::string>{"你好"});
     frontend.resetInputContext();
 
+    // bn io z sd fg jk. A confirmed tail can outlive the best candidate.
+    for (int index : {16, 5, 13, 8, 9, 11}) {
+      sendCompact(static_cast<KeySym>(0x0200e000 + index));
+    }
+    const auto checkPanel = [ic](std::string_view expected) {
+      const auto shown = ic->inputPanel().preedit().toString();
+      FCITX_ASSERT(shown == expected) << shown << " expected " << expected;
+    };
+    checkPanel("ni zd gj");
+    confirmProjected("guai");
+    checkPanel("ni zd gk");
+    confirmProjected("zong");
+    checkPanel("ni zs gk");
+    confirmProjected("bi");
+    checkPanel("bi zs gk");
+    FCITX_ASSERT(projected().empty());
+    for (const auto expected : {"ni zs gk", "ni zd gk", "ni zd gj"}) {
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+      checkPanel(expected);
+    }
+    frontend.resetInputContext();
+
+    // Three identical grouped pairs keep distinct left/right actions as
+    // the right edge moves. Use a fresh action ID after every click.
+    for (int index : {16, 5, 16, 5, 16, 5}) {
+      sendCompact(static_cast<KeySym>(0x0200e000 + index));
+    }
+    for (const auto label : {"ni", "bi"}) {
+      const auto actions = projected();
+      const auto divider = std::ranges::find_if(
+          actions, [](const auto &a) { return a.isSeparator; });
+      FCITX_ASSERT(divider != actions.end());
+      const auto right = std::find_if(
+          divider, actions.end(), [label](const auto &a) { return a.text == label; });
+      FCITX_ASSERT(right != actions.end());
+      frontend.triggerCandidateListTabAction(right->id);
+    }
+    confirmProjected("ni");
+    checkPanel("ni bi ni");
+    frontend.resetInputContext();
+
     // Direct full-pinyin syllables remain available until confirmed.
     config.setValueByPath("PinyinInPreedit", "True");
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), config);
+    frontend.resetInputContext();
+    for (int index : {16, 4, 1}) {
+      sendCompact(static_cast<KeySym>(0x0200e000 + index));
+    }
+    checkVowel();
     frontend.resetInputContext();
     typeNiHao();
     FCITX_ASSERT(ic->inputPanel().preedit().toString() == "ni hao");

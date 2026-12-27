@@ -191,6 +191,41 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
+    fun groupedTailConfirmationsMoveLeftAndUndoInClickOrder() {
+        for (full in listOf(false, true)) {
+            withIme(XIAOHE, completePinyin = full, syllableBar = true) {
+                // bn io z sd fg jk
+                grouped("nizdgj")
+                val states = if (full) {
+                    listOf("ni zai gan", "ni zai guai", "ni zong guai", "bi zong guai")
+                } else {
+                    listOf("ni zd gj", "ni zd gk", "ni zs gk", "bi zs gk")
+                }
+                awaitPanelPreedit(states.first())
+                for ((index, label) in listOf("guai", "zong", "bi").withIndex()) {
+                    awaitPanel("rightmost pending $label") { panel ->
+                        panel.syllables?.any { it.text == label } == true
+                    }
+                    val actions = inputPanelCached.syllables!!
+                    val choice = actions.single { it.text == label }
+                    if (index < 2) {
+                        val divider = actions.indexOfFirst { it.isSeparator }
+                        assertTrue(divider > 0 && actions.indexOf(choice) > divider)
+                    }
+                    nextPanel("confirm $label") { triggerCandidateListTabAction(choice.id) }
+                    awaitPanelPreedit(states[index + 1])
+                    assertEquals(states[index + 1].length, inputPanelCached.preedit.cursor)
+                }
+                awaitPanel("all three confirmed") { it.syllables?.isEmpty() == true }
+                for (expected in states.dropLast(1).asReversed()) {
+                    nextPanel("undo to $expected") { press("BackSpace") }
+                    awaitPanelPreedit(expected)
+                }
+            }
+        }
+    }
+
+    @Test
     fun displayedEquivalentTailCanBeConfirmedBeforeTheHeadInEighteenKeys() =
         withIme(XIAOHE, syllableBar = true) {
             grouped("keyj")

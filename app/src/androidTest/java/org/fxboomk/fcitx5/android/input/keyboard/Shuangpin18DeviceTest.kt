@@ -239,8 +239,10 @@ class Shuangpin18DeviceTest {
                     val context = InstrumentationRegistry.getInstrumentation().targetContext
                         .createDeviceProtectedStorageContext()
                     val root = context.getExternalFilesDir(null) ?: context.filesDir
-                    val profileFile = File(root, "config/profile")
-                    val originalProfile = profileFile.takeIf(File::exists)?.readBytes()
+                    val originalFiles = listOf(
+                        File(root, "config/profile"),
+                        File(root, "config/conf/pinyin/$uniqueName.conf"),
+                    ).associateWith { it.takeIf(File::exists)?.readBytes() }
                     val names = (listOf("keyboard-us") + originalEnabled + uniqueName).distinct()
                     assertTrue("The installed APK does not expose $uniqueName",
                         availableIme().any { it.uniqueName == uniqueName })
@@ -267,8 +269,10 @@ class Shuangpin18DeviceTest {
                                 }
                             } finally {
                                 // Preserve exact group layout/defaults even if native teardown fails.
-                                if (originalProfile != null) profileFile.writeBytes(originalProfile)
-                                else if (profileFile.exists()) assertTrue(profileFile.delete())
+                                originalFiles.forEach { (file, bytes) ->
+                                    if (bytes != null) file.writeBytes(bytes)
+                                    else if (file.exists()) assertTrue(file.delete())
+                                }
                             }
                         }
                     }
