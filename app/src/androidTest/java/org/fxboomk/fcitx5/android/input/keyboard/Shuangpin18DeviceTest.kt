@@ -59,11 +59,20 @@ class Shuangpin18DeviceTest {
                 val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
                 assertEquals("$keys expected one $word in $words", 1, words.count { it == word })
                 if (keys == "hi") {
-                    assertTrue("Unexpected v or ∨ in $words", "v" !in words && "∨" !in words)
+                    assertTrue("Unexpected letter v in $words", "v" !in words)
+                    assertEquals("Expected one ∨ in $words", 1, words.count { it == "∨" })
+                    val candidates = getCandidateViewportSnapshot(CANDIDATE_LIMIT).candidates
+                    val symbol = candidates.single { it.text == "∨" }
+                    assertTrue("∨ should be a symbol candidate", symbol.symbolSourceId >= 0)
+                    assertEquals("∨ should be a symbol of 或",
+                        candidates.single { it.text == "或" }.nativeIndex, symbol.symbolSourceId)
                 }
                 selectWord(word)
                 assertTrue("$keys left input after committing $word", isEmpty())
             }
+            customGrouped("hi", groups)
+            selectWord("∨")
+            assertTrue("hi left input after committing ∨", isEmpty())
         } finally {
             withContext(NonCancellable) { setImConfig(scheme, original) }
         }
