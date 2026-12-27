@@ -40,6 +40,36 @@ class Shuangpin18DeviceTest {
     }
 
     @Test
+    fun groupedPairsOfferUniqueCharactersAndCommitThem() = withIme("shuangpin-xiaohe") {
+        val scheme = currentIme().uniqueName
+        val original = getImConfig(scheme)["cfg"]
+        try {
+            setImConfig(scheme, getImConfig(scheme)["cfg"].apply {
+                getOrCreate("PartialSpLength").value = "2"
+                getOrCreate("SymbolsEnabled").value = "True"
+                // Predictions would keep the panel open after a full commit.
+                getOrCreate("Prediction").value = "False"
+            })
+            val groups = Shuangpin18Keys.groups
+            configure(groups)
+            // Each letter taps one group (sd + we, l + we, h + io).
+            for ((keys, word) in listOf("sw" to "的", "lw" to "了", "hi" to "或")) {
+                reset()
+                customGrouped(keys, groups)
+                val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+                assertEquals("$keys expected one $word in $words", 1, words.count { it == word })
+                if (keys == "hi") {
+                    assertTrue("Unexpected v or ∨ in $words", "v" !in words && "∨" !in words)
+                }
+                selectWord(word)
+                assertTrue("$keys left input after committing $word", isEmpty())
+            }
+        } finally {
+            withContext(NonCancellable) { setImConfig(scheme, original) }
+        }
+    }
+
+    @Test
     fun microsoftLGroupIncludesSemicolon() = withIme("shuangpin-ms") {
         grouped("y;")
         selectWord("应")
