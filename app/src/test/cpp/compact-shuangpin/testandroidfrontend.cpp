@@ -292,37 +292,43 @@ int main() {
     FCITX_ASSERT(rankOf("不许") >= 0);
     frontend.resetInputContext();
 
-    // A short candidate list cannot rely on score alone to hide a reading.
-    const auto checkDeferred = [&](std::string_view keys, std::string_view words) {
+    // A rare reading may compete for a rare character's place, but never
+    // becomes the unlearned default. Deferred choices remain in expansion.
+    const auto checkReading = [&](std::string_view keys, std::string_view words,
+                                  bool requireDeferred = false) {
       const auto list = ic->inputPanel().candidateList();
       FCITX_ASSERT(list && list->size() > 0) << keys;
       const auto *bulk = list->toBulk();
       FCITX_ASSERT(bulk && !bulk->candidateFromAll(0).isDeferredFallback()) << keys;
       for (const auto word : utf8::MakeUTF8StringViewRange(words)) {
+        FCITX_ASSERT(list->candidate(0).text().toString() != word) << keys << word;
+        FCITX_ASSERT(bulk->candidateFromAll(0).text().toString() != word) << keys << word;
         bool found = false;
         for (int i = 0; i < bulk->totalSize(); ++i) {
           const auto &item = bulk->candidateFromAll(i);
-          if (item.isDeferredFallback() && item.text().toString() == word) {
-            found = true;
-            break;
+          if (item.text().toString() != word) continue;
+          if (requireDeferred && !item.isDeferredFallback()) continue;
+          found = true;
+          if (item.isDeferredFallback()) {
+            for (int slot = 0; slot < list->size(); ++slot) {
+              FCITX_ASSERT(&list->candidate(slot) != &item) << keys << word;
+            }
           }
+          break;
         }
         FCITX_ASSERT(found) << keys << word;
-        for (int i = 0; i < list->size(); ++i) {
-          FCITX_ASSERT(list->candidate(i).text().toString() != word) << keys << word;
-        }
       }
     };
     typeKeys("cf");
-    checkDeferred("cf", "参");
+    checkReading("cf", "参", true);
     frontend.resetInputContext();
     typeKeys("is");
-    checkDeferred("is", "种");
+    checkReading("is", "种", true);
     frontend.resetInputContext();
 
     // The uncommon zhai reading remains selectable in both 26-key schemes.
     typeKeys("vd");
-    checkDeferred("vd", "侧");
+    checkReading("vd", "侧", true);
     FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
     frontend.resetInputContext();
     instance.setCurrentInputMethod(ic, "pinyin", true);
@@ -331,9 +337,24 @@ int main() {
     fullConfig.setValueByPath("Fuzzy/Correction", "QWERTY");
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), fullConfig);
+    typeKeys("cen");
+    const auto cen = ic->inputPanel().candidateList();
+    FCITX_ASSERT(cen && cen->size() >= 4);
+    FCITX_ASSERT(cen->candidate(0).text().toString() == "岑");
+    FCITX_ASSERT(cen->candidate(1).text().toString() == "涔");
+    FCITX_ASSERT(cen->candidate(2).text().toString() == "梣");
+    FCITX_ASSERT(cen->candidate(3).text().toString() == "参")
+        << cen->candidate(3).text().toString();
+    frontend.resetInputContext();
+    typeKeys("ang");
+    checkReading("ang", "仰", true);
+    frontend.resetInputContext();
+    typeKeys("nun");
+    checkReading("nun", "媆", true);
+    frontend.resetInputContext();
     for (const auto &[syllable, characters] : rarePinyinReadings) {
       typeKeys(syllable);
-      checkDeferred(syllable, characters);
+      checkReading(syllable, characters);
       frontend.resetInputContext();
     }
     const auto checkCommonReading = [&](std::string_view keys, std::string_view word) {
@@ -357,7 +378,7 @@ int main() {
     typeKeys("zhai");
     FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
     confirmProjected("zhai");
-    checkDeferred("zhai", "侧祭");
+    checkReading("zhai", "侧祭", true);
     FCITX_ASSERT(rankOf("侧") > 0);
     frontend.resetInputContext();
     typeKeys("ce");
@@ -441,7 +462,8 @@ int main() {
     sendCompact(static_cast<KeySym>(0x0200e00e));
     sendCompact(static_cast<KeySym>(0x0200e009));
     confirmProjected("cen");
-    checkDeferred("cen", "参");
+    checkReading("cen", "参");
+    FCITX_ASSERT(rankOf("参") == 3) << rankOf("参");
     frontend.resetInputContext();
     // The WE key contains both the unfinished w and the complete vowel e.
     for (int index : {16, 4, 1}) {
@@ -1142,11 +1164,12 @@ int main() {
     checkDefault("zhai", "宅");
     checkDefault("zuan", "钻");
     checkDefault("zuan", "钻", true);
-    const auto chooseRare = [&](std::string_view keys, std::string_view word) {
+    const auto chooseRare = [&](std::string_view keys, std::string_view word,
+                                bool deferred = true) {
       typeKeys(keys);
       const auto words = frontend.getCandidates(0, 512);
       const auto match = std::find_if(words.begin(), words.end(), [&](const auto &item) {
-        return item.text == word && item.isDeferredFallback;
+        return item.text == word && item.isDeferredFallback == deferred;
       });
       FCITX_ASSERT(match != words.end()) << keys << word;
       const auto before = commits.size();
@@ -1176,7 +1199,7 @@ int main() {
     frontend.triggerCandidateAction(0, 0, 1);
     frontend.resetInputContext();
     checkDefault("zuan", "钻", true);
-    chooseRare("cen", "参");
+    chooseRare("cen", "参", false);
     checkDefault("cen", "参");
     checkFirstPage("cen", "参");
     // Learning 参 can promote segmented alternatives such as 参次.
@@ -1187,6 +1210,9 @@ int main() {
     frontend.triggerCandidateAction(0, 0, 1);
     frontend.resetInputContext();
     checkDefault("cen", "岑");
+    typeKeys("cen");
+    FCITX_ASSERT(rankOf("参") == 3);
+    frontend.resetInputContext();
     // A low dictionary score alone can bury an explicitly selected reading.
     chooseRare("ba", "伯");
     // Two deliberate commits in one retained context must stay independent.

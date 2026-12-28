@@ -131,9 +131,33 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun higherScoringReadingsPrecedeRareCharactersRegardlessOfAnnotationMode() = withIme("pinyin") {
+        for (mode in listOf("Only rare characters", "Always show", "Do not show")) {
+            reset()
+            setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+                getOrCreate("PinyinAnnotation").value = mode
+            })
+            typeCode("cen")
+            val all = allCandidates()
+            val words = all.filterNot { it.isDeferredFallback }
+            assertEquals(mode, listOf("岑", "涔", "梣", "参"), words.take(4).map { it.text })
+            val next = words.indexOfFirst { it.text == "㞤" }
+            assertTrue("Missing lower-scoring 㞤 in $mode", next > 3)
+            if (mode == "Only rare characters") {
+                assertTrue(words[3].comment.isEmpty())
+                assertTrue(words[next].comment.isNotEmpty())
+            }
+            val selected = words[3]
+            assertTrue("参 is missing its native index in $mode: $selected", selected.nativeIndex >= 0)
+            assertEquals(all[selected.nativeIndex].text, selected.text)
+            selectAndAssertCommit(selected.nativeIndex, "参")
+        }
+    }
+
+    @Test
     fun rareReadingsStayOffTheFirstRowAndCommitFromExpansion() = withIme("pinyin") {
         for ((code, word) in listOf(
-            "bo" to "般", "cen" to "参", "chong" to "种", "ga" to "夹",
+            "bo" to "般", "ang" to "仰", "chong" to "种", "ga" to "夹",
             "kuo" to "适", "zuan" to "赚", "ze" to "侧", "zhai" to "择",
         )) {
             reset()

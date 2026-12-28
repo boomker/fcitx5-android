@@ -764,15 +764,33 @@ class CandidateExpansionUiTest {
     }
 
     @Test
-    fun rareReadingSkipsTheVisibleRowButCommitsFromExpansion() = withEditor { session ->
+    fun higherScoringReadingPrecedesRareCharactersAndCommitsFromTheRow() = withEditor { session ->
         session.type("cen")
-        await("settled cen row", diagnostics = { session.rowDiagnostics() }) {
-            session.visibleTexts().firstOrNull() == "岑" && !session.row.isLayoutRequested
+        await("cen row with 参 after the ordinary characters", diagnostics = { session.rowDiagnostics() }) {
+            session.isLuaRowReady() && session.visibleTexts().take(4) == listOf("岑", "涔", "梣", "参")
         }
-        onMain { assertFalse("参 must stay off the cen row", "参" in session.visibleTexts()) }
+        lateinit var choice: View
+        onMain {
+            val holder = session.visibleHolders().single { it.text == "参" }
+            assertFalse(holder.candidate.isDeferredFallback)
+            assertTrue(holder.candidate.nativeIndex >= 0)
+            choice = holder.itemView
+        }
+        session.expectCommit("参", choice)
+    }
+
+    @Test
+    fun narrowRowKeepsTheHigherScoringReadingSelectableInExpansion() = withEditor { session ->
+        session.type("cen")
+        session.constrainRow((120 * context.resources.displayMetrics.density).toInt())
+        session.type("cen")
+        await("settled narrow cen row", diagnostics = { session.rowDiagnostics() }) {
+            session.isLuaRowReady() && session.visibleTexts().firstOrNull() == "岑"
+        }
+        onMain { assertFalse("参 should not displace ordinary candidates", "参" in session.visibleTexts()) }
         val expanded = session.expand()
         val rare = session.expandedHolder(expanded, "参")
-        onMain { assertTrue(rare.candidate.isDeferredFallback) }
+        onMain { assertFalse(rare.candidate.isDeferredFallback) }
         session.expectCommit("参", rare.itemView)
     }
 
