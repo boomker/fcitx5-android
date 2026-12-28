@@ -617,6 +617,62 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun fullPinyinHighlightChangesSegmentationWithoutEditingInput() = withIme("pinyin") {
+        setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+            getOrCreate("Fuzzy").apply {
+                getOrCreate("Inner").value = "True"
+                getOrCreate("Correction").value = "None"
+            }
+        })
+        reset()
+        typeCode("xian")
+        val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+        for ((word, code) in listOf("西安" to "xi an", "先" to "xian", "西" to "xi an", "先" to "xian")) {
+            val index = words.indexOf(word)
+            assertTrue("Missing $word in ${words.take(12)}", index >= 0)
+            assertTrue(setCandidateCursor(index))
+            val matched = withTimeoutOrNull(EVENT_TIMEOUT_MS) {
+                while (clientPreeditCached.toString() != code || clientPreeditCached.cursor != code.length) {
+                    delay(10)
+                }
+                true
+            }
+            assertTrue("$word expected '$code', got '$clientPreeditCached' at ${clientPreeditCached.cursor}",
+                matched == true)
+        }
+        assertEquals(words, getCandidates(0, CANDIDATE_LIMIT).map { it.text })
+        assertTrue(setCandidateCursor(words.indexOf("西安")))
+        moveCursor(4) // xi a|n
+        press("BackSpace")
+        awaitCode("xin")
+    }
+
+    @Test
+    fun shuangpinHighlightSwitchesBetweenFullPairAndInitials() =
+        withIme(boundaryDictionary = true, syllableBar = true) {
+            for (full in listOf(false, true)) {
+                setImConfig(XIAOHE, getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+                    getOrCreate("PartialSpLength").value = "2"
+                    getOrCreate("PinyinInPreedit").value = if (full) "True" else "False"
+                    getOrCreate("Fuzzy").getOrCreate("Correction").value = "None"
+                })
+                reset()
+                typeCode("bd")
+                val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+                val pair = if (full) "bai" else "bd"
+                for ((word, code) in listOf("白" to pair, "不对" to "b d", "白" to pair)) {
+                    val index = words.indexOf(word)
+                    assertTrue("Missing $word in ${words.take(12)}", index >= 0)
+                    assertTrue(setCandidateCursor(index))
+                    awaitPanel("$word with code '$code'") {
+                        it.preedit.toString() == code && it.preedit.cursor == code.length
+                    }
+                }
+                assertEquals(words, getCandidates(0, CANDIDATE_LIMIT).map { it.text })
+            }
+        }
+
+    @Test
     fun separateAbbreviatedInitialsKeepTheCompleteShuangpinAlternative() =
         withIme(boundaryDictionary = true, syllableBar = true) {
             for (completePinyin in listOf(false, true)) {
@@ -693,6 +749,25 @@ class Shuangpin26PreeditTest {
                 val first = if (tailFirst) choices.last() else choices.first()
                 nextPanel { triggerCandidateListTabAction(first.id) }
                 val partial = if (tailFirst) "b d $confirmed" else "$confirmed b d"
+                // The first row can promote two complete pairs ahead of the
+                // decoder's mixed reading. Both must leave one choice pending.
+                suspend fun highlightMixedReading() {
+                    val words = allCandidates().map { it.text }
+                    val mixed = if (tailFirst) "不对白" else "白不对"
+                    val index = words.indexOf(mixed)
+                    assertTrue("Missing $mixed in ${words.take(20)}", index >= 0)
+                    if (!tailFirst) {
+                        val whole = words.indexOf("白白")
+                        assertTrue("Missing 白白 in ${words.take(20)}", whole >= 0)
+                        assertTrue(setCandidateCursor(whole))
+                        awaitPanel("two complete pairs with one pending bai") {
+                            it.preedit.toString() == "$confirmed $confirmed" &&
+                                it.syllables?.count { action -> action.text == "bai" } == 1
+                        }
+                    }
+                    assertTrue(setCandidateCursor(index))
+                }
+                highlightMixedReading()
                 awaitPanel("only the clicked endpoint confirmed") {
                     it.preedit.toString() == partial &&
                         it.syllables?.count { action -> action.text == "bai" } == 1
@@ -705,6 +780,7 @@ class Shuangpin26PreeditTest {
                         it.syllables?.isEmpty() == true
                 }
                 nextPanel { press("BackSpace") }
+                highlightMixedReading()
                 awaitPanel("the most recent bai confirmation undone") {
                     it.preedit.toString() == partial &&
                         it.syllables?.count { action -> action.text == "bai" } == 1

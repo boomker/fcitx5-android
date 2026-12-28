@@ -70,6 +70,34 @@ class Shuangpin18PreeditTest {
     }
 
     @Test
+    fun groupedPreeditFollowsHighlightedCandidateSegmentation() = withIme(XIAOHE) {
+        val config = getImConfig(XIAOHE)["cfg"].deepCopy().apply {
+            getOrCreate("PartialSpLength").value = "2"
+        }
+        setImConfig(XIAOHE, config)
+        grouped("ce") // xc, we
+        val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+        val first = words.first()
+        val expected = when (first) {
+            "测", "侧", "册", "策" -> "ce"
+            "希望" -> "x w"
+            else -> error("Unexpected first candidate for xc, we: $first")
+        }
+        awaitClient("first candidate $first with preedit $expected") {
+            it.toString() == expected && it.cursor == expected.length
+        }
+        for ((word, code) in listOf("测" to "ce", "希望" to "x w", "测" to "ce")) {
+            val index = words.indexOf(word)
+            assertTrue("Missing $word in ${words.take(12)}", index >= 0)
+            assertTrue("Could not highlight $word", setCandidateCursor(index))
+            awaitClient("$word with preedit $code") {
+                it.toString() == code && it.cursor == code.length
+            }
+        }
+        assertEquals(words, getCandidates(0, CANDIDATE_LIMIT).map { it.text })
+    }
+
+    @Test
     fun exactSwipeLettersStayChineseAndMixWithGroupTapsWithoutCommitting() = withIme(XIAOHE) {
         for (exactFirst in listOf(true, false)) {
             reset()
