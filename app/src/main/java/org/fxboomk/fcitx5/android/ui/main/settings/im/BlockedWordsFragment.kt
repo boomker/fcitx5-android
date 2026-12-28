@@ -11,7 +11,10 @@ import android.widget.RadioButton
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
@@ -38,7 +41,6 @@ import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.ui.common.withLoadingDialog
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fxboomk.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 import org.fxboomk.fcitx5.android.utils.lazyRoute
 import org.fxboomk.fcitx5.android.utils.toast
 
@@ -88,15 +90,16 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                 return true
             }
         })
-        view.findViewById<View>(R.id.add_blocked_word).setOnClickListener {
-            search.clearFocus()
-            AddWordDialog().apply {
-                arguments = Bundle().apply {
-                    putString("word", state.value.query)
-                    putBoolean("prediction", pager.currentItem == TAB_PREDICTION)
-                }
-            }.show(childFragmentManager, "addWord")
-        }
+    }
+
+    private fun showAddDialog(prediction: Boolean) {
+        requireView().findViewById<SearchView>(R.id.blocked_words_search).clearFocus()
+        AddWordDialog().apply {
+            arguments = Bundle().apply {
+                putString("word", state.value.query)
+                putBoolean("prediction", prediction)
+            }
+        }.show(childFragmentManager, "addWord")
     }
 
     override fun onStart() {
@@ -128,43 +131,78 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
             super.onViewCreated(view, savedInstanceState)
             val parent = requireParentFragment() as BlockedWordsFragment
             val list = view.findViewById<RecyclerView>(R.id.blocked_words_list)
+            val browsingPadding = list.paddingBottom
+            val add = view.findViewById<View>(R.id.add_blocked_word)
             val empty = view.findViewById<TextView>(R.id.blocked_words_empty)
             val controls = view.findViewById<View>(R.id.blocked_words_selection)
-            val all = view.findViewById<MaterialCheckBox>(R.id.select_all_blocked_words)
+            val edit = view.findViewById<MaterialButton>(R.id.edit_blocked_words)
+            val all = view.findViewById<MaterialButton>(R.id.select_all_blocked_words)
+            val invert = view.findViewById<MaterialButton>(R.id.invert_blocked_words)
+            val cancel = view.findViewById<MaterialButton>(R.id.cancel_blocked_words)
             val remove = view.findViewById<MaterialButton>(R.id.remove_selected_blocked_words)
             val selected = mutableSetOf<String>()
             var displayed: Words? = null
+            var editing = false
             var saving = false
 
             // While a filter or a diff is pending, the old rows may still be visible.
-            fun canEdit() = isResumed && !saving && displayed == parent.state.value
+            fun canEdit() = editing && isResumed && !saving && displayed == parent.state.value
 
             fun updateControls() {
                 val count = selected.size
-                all.isEnabled = !saving
-                all.checkedState = when (count) {
-                    0 -> MaterialCheckBox.STATE_UNCHECKED
-                    list.adapter?.itemCount -> MaterialCheckBox.STATE_CHECKED
-                    else -> MaterialCheckBox.STATE_INDETERMINATE
-                }
+                val total = list.adapter?.itemCount ?: 0
+                controls.isVisible = total > 0 || editing
+                edit.isEnabled = !editing && !saving && total > 0
+                all.isEnabled = editing && !saving && count < total
+                invert.isEnabled = editing && !saving && total > 0
+                cancel.isEnabled = editing && !saving
                 remove.isVisible = count > 0
                 remove.isEnabled = !saving && count > 0
                 if (count > 0) remove.text = getString(R.string.remove_selected_blocked_words, count)
             }
 
-            val adapter = WordAdapter(selected) { word ->
+            fun toggle(word: String) {
+                if (!selected.add(word)) selected.remove(word)
+            }
+
+            val adapter = WordAdapter(selected, { editing }) { word ->
                 if (canEdit()) {
-                    if (!selected.add(word)) selected.remove(word)
+                    toggle(word)
                     updateControls()
                 }
             }
-            all.setOnClickListener {
-                if (canEdit()) {
-                    if (selected.size == adapter.itemCount) selected.clear()
-                    else selected.addAll(adapter.currentList)
-                    adapter.notifyItemRangeChanged(0, adapter.itemCount)
-                }
+
+            fun refreshSelection() {
+                adapter.notifyItemRangeChanged(0, adapter.itemCount)
                 updateControls()
+            }
+
+            fun setEditing(enabled: Boolean) {
+                editing = enabled
+                add.isVisible = !enabled
+                list.updatePadding(bottom = if (enabled) 0 else browsingPadding)
+                selected.clear()
+                refreshSelection()
+            }
+
+            add.setOnClickListener {
+                if (isResumed && !saving && !editing) parent.showAddDialog(prediction)
+            }
+            edit.setOnClickListener {
+                if (isResumed && !saving && !editing) setEditing(true)
+            }
+            all.setOnClickListener {
+                if (!canEdit()) return@setOnClickListener
+                selected.addAll(adapter.currentList)
+                refreshSelection()
+            }
+            invert.setOnClickListener {
+                if (!canEdit()) return@setOnClickListener
+                adapter.currentList.forEach(::toggle)
+                refreshSelection()
+            }
+            cancel.setOnClickListener {
+                if (isResumed && !saving) setEditing(false)
             }
             remove.setOnClickListener {
                 if (!canEdit() || selected.isEmpty()) return@setOnClickListener
@@ -177,6 +215,7 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                             unblockCandidates(parent.args.uniqueName, prediction, words)
                         }
                         if (saved) {
+                            setEditing(false)
                             parent.reload()
                         } else {
                             requireContext().toast(R.string.save_failed)
@@ -187,7 +226,10 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                     }
                 }
             }
-            list.applyNavBarInsetsBottomPadding()
+            ViewCompat.setOnApplyWindowInsetsListener(view) { page, insets ->
+                page.updatePadding(bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom)
+                insets
+            }
             list.itemAnimator = null
             list.adapter = adapter
             // ViewPager keeps the other tab STARTED. Only search the selected list.
@@ -199,8 +241,7 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                         if (selected.isNotEmpty() && (previous?.query != words.query ||
                                 previous.forType(prediction) != source)) {
                             selected.clear()
-                            adapter.notifyItemRangeChanged(0, adapter.itemCount)
-                            updateControls()
+                            refreshSelection()
                         }
                         val matches = if (words.query.isEmpty()) source else withContext(Dispatchers.Default) {
                             source.filter {
@@ -211,7 +252,6 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                         adapter.submitList(matches) {
                             if (parent.state.value != words) return@submitList
                             displayed = words
-                            controls.isVisible = matches.isNotEmpty()
                             updateControls()
                             empty.isVisible = matches.isEmpty()
                             if (matches.isEmpty()) {
@@ -229,25 +269,31 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
 
     private class WordAdapter(
         private val selected: Set<String>,
+        private val editing: () -> Boolean,
         private val toggle: (String) -> Unit
     ) : ListAdapter<String, WordAdapter.Holder>(object : DiffUtil.ItemCallback<String>() {
         override fun areItemsTheSame(oldItem: String, newItem: String) = oldItem == newItem
         override fun areContentsTheSame(oldItem: String, newItem: String) = oldItem == newItem
     }) {
-        class Holder(val word: MaterialCheckBox) : RecyclerView.ViewHolder(word)
+        class Holder(val word: TextView) : RecyclerView.ViewHolder(word)
+
+        // Browsing rows are plain text, including for accessibility services.
+        override fun getItemViewType(position: Int) =
+            if (editing()) R.layout.blocked_word_item else R.layout.blocked_word_text
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val inflater = LayoutInflater.from(parent.context)
-            return Holder(inflater.inflate(R.layout.blocked_word_item, parent, false) as MaterialCheckBox)
+            return Holder(inflater.inflate(viewType, parent, false) as TextView)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val word = getItem(position)
             holder.word.text = word
-            holder.word.isChecked = word in selected
-            holder.word.setOnClickListener {
+            val checkbox = holder.word as? MaterialCheckBox ?: return
+            checkbox.isChecked = word in selected
+            checkbox.setOnClickListener {
                 if (holder.bindingAdapterPosition != RecyclerView.NO_POSITION) toggle(word)
-                holder.word.isChecked = word in selected
+                checkbox.isChecked = word in selected
             }
         }
     }

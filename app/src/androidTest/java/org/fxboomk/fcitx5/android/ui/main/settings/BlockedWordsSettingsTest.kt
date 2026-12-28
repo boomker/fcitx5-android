@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.tabs.TabLayout
 import java.io.File
 import java.util.concurrent.FutureTask
@@ -172,19 +173,81 @@ class BlockedWordsSettingsTest {
             await { titles(0).size == 2 && titles(1) == listOf("好") }
             instrumentation.waitForIdleSync()
             fun selectAll(index: Int) = requireNotNull(listPage(index)).requireView()
-                .findViewById<MaterialCheckBox>(R.id.select_all_blocked_words)
+                .findViewById<MaterialButton>(R.id.select_all_blocked_words)
+            fun invert(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialButton>(R.id.invert_blocked_words)
+            fun cancel(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialButton>(R.id.cancel_blocked_words)
             fun remove(index: Int) = requireNotNull(listPage(index)).requireView()
                 .findViewById<MaterialButton>(R.id.remove_selected_blocked_words)
+            fun editButton(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialButton>(R.id.edit_blocked_words)
+            fun addButton(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<FloatingActionButton>(R.id.add_blocked_word)
+            fun checkBrowsing(index: Int) {
+                await {
+                    val recycler = list(index) ?: return@await false
+                    if (recycler.hasPendingAdapterUpdates() || recycler.childCount == 0) return@await false
+                    val fab = addButton(index)
+                    if (!fab.isLaidOut || fab.isLayoutRequested) return@await false
+                    assertTrue(fab.isShown && fab.isEnabled && fab.isClickable && fab.drawable != null)
+                    assertEquals(host.getString(R.string.add_blocked_word), fab.contentDescription.toString())
+                    assertEquals(fab.width, fab.height)
+                    assertTrue(fab.left > recycler.width / 2 && fab.top > recycler.height / 2)
+                    assertTrue(fab.right < recycler.width && fab.bottom < recycler.height)
+                    assertTrue(recycler.height - recycler.paddingBottom <= fab.top)
+                    val contrast = ColorUtils.calculateContrast(
+                        requireNotNull(fab.imageTintList).defaultColor,
+                        requireNotNull(fab.backgroundTintList).defaultColor
+                    )
+                    assertTrue("Low contrast for add icon: $contrast", contrast >= 4.5)
+                    val edit = editButton(index)
+                    assertTrue(edit.isShown && edit.isEnabled)
+                    assertEquals(host.getString(R.string.edit), edit.text.toString())
+                    val actions = listOf(edit, selectAll(index), invert(index), cancel(index))
+                    assertEquals(listOf(R.string.edit, R.string.tokenized_clipboard_select_all,
+                        R.string.tokenized_clipboard_invert_selection, R.string.cancel).map { host.getString(it) },
+                        actions.map { it.text.toString() })
+                    assertTrue(actions.all { it.isShown && it.width > 0 && it.icon != null })
+                    assertTrue(actions.drop(1).none { it.isEnabled })
+                    assertTrue(actions.zipWithNext().all { (left, right) ->
+                        left.right <= right.left && left.top < right.bottom && right.top < left.bottom
+                    })
+                    assertTrue(!remove(index).isShown)
+                    val searchBar = requireNotNull(current()).requireView()
+                        .findViewById<SearchView>(R.id.blocked_words_search)
+                    val searchPosition = IntArray(2).also(searchBar::getLocationOnScreen)
+                    val editPosition = IntArray(2).also(edit::getLocationOnScreen)
+                    val listPosition = IntArray(2).also(recycler::getLocationOnScreen)
+                    assertTrue(searchPosition[1] + searchBar.height <= editPosition[1])
+                    assertTrue(editPosition[1] + edit.height <= listPosition[1])
+                    for (i in 0 until recycler.childCount) {
+                        val row = recycler.getChildAt(i)
+                        assertTrue(row is TextView && row !is MaterialCheckBox && !row.isClickable)
+                    }
+                    true
+                }
+            }
+            fun startEditing(index: Int) {
+                checkBrowsing(index)
+                onMain {
+                    val edit = editButton(index)
+                    assertTrue(edit.performClick())
+                    assertTrue(!edit.isEnabled)
+                    assertTrue(!addButton(index).isShown)
+                    assertTrue(selectAll(index).isEnabled && invert(index).isEnabled && cancel(index).isEnabled)
+                    assertTrue(!remove(index).isShown)
+                }
+            }
             fun checkSelection(index: Int, count: Int) {
                 val button = remove(index)
                 if (count == 0) {
                     assertTrue(!button.isShown)
-                    assertEquals(MaterialCheckBox.STATE_UNCHECKED, selectAll(index).checkedState)
+                    assertEquals(cancel(index).isEnabled, selectAll(index).isEnabled)
                 } else {
                     checkButton(button, host.getString(R.string.remove_selected_blocked_words, count))
-                    val state = if (count == titles(index).size) MaterialCheckBox.STATE_CHECKED
-                        else MaterialCheckBox.STATE_INDETERMINATE
-                    assertEquals(state, selectAll(index).checkedState)
+                    assertEquals(count < titles(index).size, selectAll(index).isEnabled)
+                    assertTrue(invert(index).isEnabled && cancel(index).isEnabled)
                 }
             }
             fun toggle(index: Int, word: String, checked: Boolean) {
@@ -202,37 +265,60 @@ class BlockedWordsSettingsTest {
                     true
                 }
             }
-            onMain { checkSelection(0, 0) }
+            startEditing(0)
+            toggle(0, "好", true)
+            onMain {
+                checkSelection(0, 1)
+                assertTrue(cancel(0).performClick())
+                assertEquals(listOf("你好", "好"), titles(0))
+            }
+            startEditing(0)
+            onMain {
+                checkSelection(0, 0)
+                search.setQuery("不存在", false)
+            }
+            await { titles(0) == listOf(host.getString(R.string.blocked_words_no_matches)) }
+            onMain {
+                assertTrue(!selectAll(0).isEnabled && !invert(0).isEnabled)
+                assertTrue(cancel(0).isShown && cancel(0).isEnabled && cancel(0).performClick())
+                search.setQuery("", false)
+            }
+            await { titles(0).size == 2 }
+            startEditing(0)
             toggle(0, "好", true)
             onMain {
                 checkSelection(0, 1)
                 assertEquals(listOf("你好", "好"), titles(0))
             }
             select(1)
+            checkBrowsing(1)
             onMain { checkSelection(1, 0) }
             select(0)
             onMain {
                 checkSelection(0, 1)
                 assertTrue(selectAll(0).performClick())
                 checkSelection(0, 2)
-                assertTrue(selectAll(0).performClick())
+                assertTrue(invert(0).performClick())
                 checkSelection(0, 0)
             }
             toggle(0, "好", true)
             onMain { assertTrue(remove(0).performClick()) }
             await { titles(0) == listOf("你好") && titles(1) == listOf("好") }
             onMain { checkSelection(0, 0) }
-            instrumentation.waitForIdleSync()
+            checkBrowsing(0)
             select(1)
+            startEditing(1)
             toggle(1, "好", true)
             onMain { assertTrue(remove(1).performClick()) }
             await { titles(1) == listOf(host.getString(R.string.no_blocked_words)) }
-            onMain { assertTrue(!selectAll(1).isShown && !remove(1).isShown) }
+            onMain {
+                assertTrue(!editButton(1).isShown && !selectAll(1).isShown && !remove(1).isShown)
+            }
             fun addDialog(query: String): AlertDialog = onMain {
                 search.setQuery(query, false)
                 val page = current() as BlockedWordsFragment
-                val button = page.requireView().findViewById<MaterialButton>(R.id.add_blocked_word)
-                checkButton(button, host.getString(R.string.add))
+                val button = addButton(tabs().selectedTabPosition)
+                assertTrue(button.isShown && button.isEnabled && button.isClickable)
                 assertTrue(button.performClick())
                 page.childFragmentManager.executePendingTransactions()
                 (page.childFragmentManager.findFragmentByTag("addWord") as BlockedWordsFragment.AddWordDialog)
@@ -287,6 +373,7 @@ class BlockedWordsSettingsTest {
             await { titles(1).size == 1000 }
             instrumentation.waitForIdleSync()
             onMain { assertTrue(requireNotNull(list(1)).childCount in 1 until 1000) }
+            startEditing(1)
             // A new query clears a previous selection, including recycled rows.
             onMain {
                 assertTrue(selectAll(1).performClick())
@@ -302,6 +389,18 @@ class BlockedWordsSettingsTest {
             toggle(1, "测试99", false)
             onMain {
                 checkSelection(1, 10)
+                assertTrue(invert(1).performClick())
+                checkSelection(1, 1)
+            }
+            toggle(1, "测试99", false)
+            onMain {
+                checkSelection(1, 0)
+                assertTrue(invert(1).performClick())
+                checkSelection(1, 11)
+            }
+            toggle(1, "测试99", false)
+            onMain {
+                checkSelection(1, 10)
                 assertTrue(remove(1).performClick())
             }
             await { titles(1) == listOf("测试99") }
@@ -310,6 +409,14 @@ class BlockedWordsSettingsTest {
                 largeSearch.setQuery("", false)
             }
             await { titles(1).size == 990 }
+            checkBrowsing(1)
+            onMain { requireNotNull(list(1)).scrollToPosition(989) }
+            await {
+                val recycler = requireNotNull(list(1))
+                val last = recycler.findViewHolderForAdapterPosition(989)?.itemView ?: return@await false
+                assertTrue(last.bottom <= addButton(1).top)
+                true
+            }
             open(custom)
             select(1)
             await { titles(1) == listOf("自定义") }
