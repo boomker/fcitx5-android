@@ -66,7 +66,21 @@ class LabeledCandidateItemUi(
         cornerRadius = highlightRadius
     }
 
+    private var currentCandidate = CandidateWord.Empty
+    private var currentActive = false
+
     fun update(candidate: CandidateWord, active: Boolean) {
+        currentCandidate = candidate
+        currentActive = active
+        render(candidate, active)
+    }
+
+    internal fun setMenuHighlight(selected: Boolean?) {
+        val active = selected ?: currentActive
+        if (active != (root.background === highlightDrawable)) render(currentCandidate, active)
+    }
+
+    private fun render(candidate: CandidateWord, active: Boolean) {
         pinyinText.typeface = CandidateAnnotationStyle.typeface()
         pinyinText.setTextSize(
             android.util.TypedValue.COMPLEX_UNIT_PX,

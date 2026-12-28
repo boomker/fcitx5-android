@@ -5,12 +5,21 @@
 #ifndef FCITX5_ANDROID_ANDROIDFRONTEND_PUBLIC_H
 #define FCITX5_ANDROID_ANDROIDFRONTEND_PUBLIC_H
 
+#include <functional>
+#include <unordered_set>
 #include <fcitx/text.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/candidateaction.h>
 #include <fcitx-utils/key.h>
 
 #include "../helper-types.h"
+
+// The IO worker only reads a shared snapshot. The dispatcher publishes a
+// change after the worker finishes and serializes it with edits and reloads.
+struct BlockedCandidateUpdate {
+    std::function<bool()> save;
+    std::function<void()> publish;
+};
 
 typedef std::function<void(const std::vector<CandidateEntity> &, const int)> CandidateListCallback;
 typedef std::function<void(const std::string &, const int, bool)> CommitStringCallback;
@@ -75,19 +84,22 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy, bool())
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinBlockedWords,
+                             const std::unordered_set<std::string> *(fcitx::InputContext *, uint64_t &))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, candidateBlockScope, std::string())
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedCandidates,
                              std::vector<std::string>(const std::string &, bool))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, addBlockedCandidate,
-                             bool(const std::string &, bool, const std::string &))
+                             bool(const std::string &, bool, const std::string &, BlockedCandidateUpdate &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, unblockCandidate,
-                             bool(const std::string &, bool, const std::string &))
+                             bool(const std::string &, bool, const std::string &, BlockedCandidateUpdate &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, blockCandidate,
-                             bool(const std::string &, const std::string &))
+                             bool(const std::string &, const std::string &, BlockedCandidateUpdate &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerCandidateAction,
                              void(const int, const int, const int))

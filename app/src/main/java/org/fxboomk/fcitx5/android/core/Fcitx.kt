@@ -11,10 +11,14 @@ import android.os.Bundle
 import android.os.Message
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
@@ -107,7 +111,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     internal suspend fun reloadLuaPlugins() = withFcitxContext { reloadFcitxLuaPlugins() }
 
-    override suspend fun reloadConfig() = withFcitxContext { reloadFcitxConfig() }
+    override suspend fun reloadConfig() = withContext(Dispatchers.IO) {
+        blockedCandidateMutex.withLock { withFcitxContext { reloadFcitxConfig() } }
+    }
 
     /**
      * Pull the latest input method status from the engine (name, subMode, ...)
@@ -247,7 +253,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     override suspend fun addons() = withFcitxContext { getFcitxAddons() ?: emptyArray() }
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) =
-        withFcitxContext { setFcitxAddonState(name, state) }
+        withContext(Dispatchers.IO) {
+            // Changing addon state reloads every addon, including the frontend.
+            blockedCandidateMutex.withLock { withFcitxContext { setFcitxAddonState(name, state) } }
+        }
 
     override suspend fun triggerQuickPhrase() = withFcitxContext { triggerQuickPhraseInput() }
     override suspend fun triggerUnicode() = withFcitxContext { triggerUnicodeInput() }
@@ -308,16 +317,39 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         setFcitxCandidateViewportIfCurrent(revision, firstPageSize, firstPageIndices, firstSymbolIndex)
     }
 
+    private val blockedCandidateMutex = Mutex()
+
+    // Keep the caller suspended through the atomic save, but let the dispatcher
+    // process keys while the snapshot is written. Once admitted, a write must
+    // be finalized even if the settings screen or IME gets dismissed.
+    private suspend fun changeBlockedCandidates(prepare: () -> Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            blockedCandidateMutex.withLock {
+                if (!isReady) return@withLock false
+                withContext(NonCancellable) write@{
+                    if (!withFcitxContext { prepare() }) return@write false
+                    val saved = persistBlockedCandidates()
+                    withFcitxContext { finishBlockedCandidates(saved) }
+                    saved
+                }
+            }
+        }
+
     override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String> =
-        withFcitxContext { getFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction).orEmpty().toList() }
+        withContext(Dispatchers.Default) {
+            val words = withFcitxContext {
+                getFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction)
+            }
+            words.orEmpty().sorted()
+        }
 
     override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
-        withFcitxContext {
+        changeBlockedCandidates {
             addFcitxBlockedCandidate(scheme.encodeToByteArray(), prediction, text.encodeToByteArray())
         }
 
     override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
-        withFcitxContext {
+        changeBlockedCandidates {
             unblockFcitxCandidate(scheme.encodeToByteArray(), prediction, text.encodeToByteArray())
         }
 
@@ -346,14 +378,16 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         actionId: Int,
         actionText: String,
         actionIcon: String,
-    ): Boolean = withFcitxContext {
-        triggerFcitxCandidateActionIfCurrent(
+    ): Boolean {
+        fun trigger() = triggerFcitxCandidateActionIfCurrent(
             idx,
             candidateText.encodeToByteArray(),
             actionId,
             actionText.encodeToByteArray(),
             actionIcon.encodeToByteArray(),
         )
+        return if (actionIcon == "block-candidate") changeBlockedCandidates { trigger() }
+        else withFcitxContext { trigger() }
     }
 
     override suspend fun setCandidatePagingMode(mode: Int) =
@@ -590,6 +624,12 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun getFcitxBlockedCandidates(scheme: ByteArray, prediction: Boolean): Array<String>?
+
+        @JvmStatic
+        external fun persistBlockedCandidates(): Boolean
+
+        @JvmStatic
+        external fun finishBlockedCandidates(saved: Boolean)
 
         @JvmStatic
         external fun addFcitxBlockedCandidate(scheme: ByteArray, prediction: Boolean, text: ByteArray): Boolean
@@ -861,7 +901,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         ClipboardManager.removeOnUpdateListener(onClipboardUpdate)
         CountryFlagHistory.shared.preferences.unregisterOnSharedPreferenceChangeListener(onCountryFlagSelected)
         FcitxPluginServices.disconnectAll()
-        dispatcher.stop().let {
+        // Pending writes resume on IO and the Fcitx dispatcher, never the caller
+        // thread. Drain them before the dispatcher can drop a finalization job.
+        runBlocking { blockedCandidateMutex.withLock { dispatcher.stop() } }.let {
             if (it.isNotEmpty())
                 Timber.w("${it.size} job(s) didn't get a chance to run!")
         }

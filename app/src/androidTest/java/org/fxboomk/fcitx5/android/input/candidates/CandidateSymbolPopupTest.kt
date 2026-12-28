@@ -11,15 +11,17 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.allViews
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -347,12 +349,33 @@ class CandidateSymbolPopupTest {
         val detailLabel = session.anchor.context.getString(R.string.candidate_card_details)
         val deadline = SystemClock.uptimeMillis() + 5_000
         val automation = instrumentation.uiAutomation
+        // Wait for the menu enter animation before taking screen coordinates.
+        automation.waitForIdle(300, 3_000)
         var clicked: Boolean
         do {
             val action = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(detailLabel)
-                ?.firstOrNull { it.text?.toString() == detailLabel }
+                ?.firstOrNull { it.isVisibleToUser && it.text?.toString() == detailLabel }
             clicked = generateSequence(action) { it.parent }.firstOrNull { it.isClickable }
                 ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            // Some ListView menus expose the text without a clickable node.
+            // Tap the visible label in that case and still require the real card.
+            if (!clicked && action != null) {
+                val bounds = Rect().also(action::getBoundsInScreen)
+                if (!bounds.isEmpty) {
+                    val down = SystemClock.uptimeMillis()
+                    fun touch(type: Int): Boolean {
+                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type,
+                            bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                        return try {
+                            event.source = InputDevice.SOURCE_TOUCHSCREEN
+                            automation.injectInputEvent(event, true)
+                        } finally {
+                            event.recycle()
+                        }
+                    }
+                    clicked = touch(MotionEvent.ACTION_DOWN) && touch(MotionEvent.ACTION_UP)
+                }
+            }
             if (!clicked) SystemClock.sleep(50)
         } while (!clicked && SystemClock.uptimeMillis() < deadline)
         assertTrue("Could not open the detail action from the long-press menu", clicked)
@@ -402,6 +425,109 @@ class CandidateSymbolPopupTest {
     }
 
     @Test
+    fun longPressMovesHighlightUntilDismissalOrRebind() {
+        for (expanded in listOf(false, true)) {
+            val theme = if (expanded) ThemePreset.MaterialDark else ThemePreset.MaterialLight
+            withSession(theme) { session ->
+                lateinit var initial: CandidateItemUi
+                lateinit var target: CandidateItemUi
+                session.onMain {
+                    initial = CandidateItemUi(session.anchor.context, theme)
+                    target = CandidateItemUi(session.anchor.context, theme)
+                    val row = session.anchor.parent as FrameLayout
+                    initial.updateCandidate(CandidateWord("", "首选", ""))
+                    initial.setActive(true)
+                    initial.applyFirstCandidateStyle(
+                        theme.genericActiveBackgroundColor, theme.dividerColor, theme.keyPressHighlightColor
+                    )
+                    row.addView(initial.root, FrameLayout.LayoutParams(180, 100))
+                    target.updateCandidate(CandidateWord("", "开始", ""))
+                    row.addView(target.root, FrameLayout.LayoutParams(180, 100).apply { leftMargin = 200 })
+                    session.connection.candidateText = "开始"
+                    session.connection.actions = arrayOf(
+                        CandidateAction(0, "Forget candidate", false, "", false, false),
+                        CandidateAction(1, "Pin to top as custom phrase", false, "", false, false),
+                        CandidateAction(2, "Delete from custom phrase", false, "", false, false),
+                        CandidateAction(-1, "Candidate:pinyin", false, "block-candidate", false, false)
+                    )
+                    session.input.bindCandidateGesture(target.root, 1, "开始", !expanded)
+                }
+                instrumentation.waitForIdleSync()
+                session.onMain {
+                    val normal = theme.candidateTextColor
+                    val selected = initial.text.currentTextColor
+                    assertTrue(normal != selected)
+                    assertTrue(target.root.performLongClick())
+                    assertEquals(normal, initial.text.currentTextColor)
+                    assertEquals(selected, target.text.currentTextColor)
+                    val popup = requireNotNull(session.menu())
+                    val menu = popup.menu
+                    val title = menu.getItem(0).title as Spanned
+                    val color = title.getSpans(0, title.length, ForegroundColorSpan::class.java).single()
+                    val background = if (theme.isDark) 0xff303030.toInt() else Color.WHITE
+                    assertTrue(ColorUtils.calculateContrast(color.foregroundColor, background) >= 4.5)
+                    assertEquals(8, menu.size())
+                    for (i in 0 until menu.size()) assertNotNull(menu.getItem(i).icon)
+                    popup.dismiss()
+                    assertEquals(selected, initial.text.currentTextColor)
+                    assertEquals(normal, target.text.currentTextColor)
+                    assertTrue(target.root.performLongClick())
+                    session.input.bindCandidateGesture(target.root, 2, "新词", !expanded)
+                    assertNull(session.menu())
+                    assertEquals(selected, initial.text.currentTextColor)
+                    assertEquals(normal, target.text.currentTextColor)
+                    assertTrue(session.connection.triggered.isEmpty())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun holdingFloatingPredictionMovesHighlightAndCancelRestoresIt() = withSession { session ->
+        lateinit var first: LabeledCandidateItemUi
+        lateinit var pressed: LabeledCandidateItemUi
+        session.onMain {
+            val row = session.anchor.parent as FrameLayout
+            fun candidate(text: String, active: Boolean) =
+                LabeledCandidateItemUi(row.context, session.input.theme, {}, 0f).apply {
+                    root.tag = this
+                    update(CandidateWord("", text, ""), active)
+                    row.addView(root, FrameLayout.LayoutParams(180, 100).apply {
+                        leftMargin = if (active) 0 else 200
+                    })
+                }
+            first = candidate("首选", true)
+            pressed = candidate("预测", false)
+            session.connection.candidateText = "预测"
+            session.connection.actions = arrayOf(
+                CandidateAction(-1, "Prediction:pinyin", false, "block-candidate", false, false)
+            )
+            session.input.bindCandidateGesture(pressed.root, 1, "预测")
+        }
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            val now = SystemClock.uptimeMillis()
+            fun touch(action: Int) {
+                val event = MotionEvent.obtain(now, now, action, 40f, 40f, 0)
+                try {
+                    pressed.root.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            assertTrue(pressed.root.performLongClick())
+            assertNull(first.root.background)
+            assertNotNull(pressed.root.background)
+            touch(MotionEvent.ACTION_CANCEL)
+            assertNotNull(first.root.background)
+            assertNull(pressed.root.background)
+            assertNull(session.menu())
+            assertTrue(session.connection.triggered.isEmpty())
+        }
+    }
+
+    @Test
     fun blockMenuUsesThePressedTextForOrdinaryAndPredictionCandidates() {
         for (ordinary in listOf(true, false)) {
             withSession { session ->
@@ -416,6 +542,7 @@ class CandidateSymbolPopupTest {
                 session.releaseAtAnchor()
                 session.onMain {
                     val menu = requireNotNull(session.menu()).menu
+                    for (i in 0 until menu.size()) assertNotNull(menu.getItem(i).icon)
                     val context = session.anchor.context
                     val candidate = context.getString(R.string.block_candidate)
                     val prediction = context.getString(R.string.block_prediction)

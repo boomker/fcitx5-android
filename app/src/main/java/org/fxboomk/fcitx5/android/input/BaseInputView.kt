@@ -9,20 +9,23 @@ package org.fxboomk.fcitx5.android.input
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.widget.PopupMenu
 import android.widget.PopupWindow
+import androidx.appcompat.widget.PopupMenu
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.graphics.ColorUtils
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.allViews
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +42,16 @@ import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.input.candidates.CandidateCardContent
 import org.fxboomk.fcitx5.android.input.candidates.CandidateCharacterPopup
 import org.fxboomk.fcitx5.android.input.candidates.CandidateInfoPopup
+import org.fxboomk.fcitx5.android.input.candidates.CandidateItemUi
 import org.fxboomk.fcitx5.android.input.candidates.candidateCharacters
 import org.fxboomk.fcitx5.android.input.candidates.candidateEdgeCharacters
+import org.fxboomk.fcitx5.android.input.candidates.floating.LabeledCandidateItemUi
 import org.fxboomk.fcitx5.android.input.candidates.foldedSymbolActions
 import org.fxboomk.fcitx5.android.input.candidates.isCandidateFrequencyResetActionText
 import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView
 import org.fxboomk.fcitx5.android.utils.item
 import org.fxboomk.fcitx5.android.utils.navbarFrameHeight
+import org.fxboomk.fcitx5.android.utils.setup
 import org.fxboomk.fcitx5.android.utils.styledColorOrDefault
 import org.fxboomk.fcitx5.android.utils.toast
 import splitties.dimensions.dp
@@ -120,6 +126,42 @@ abstract class BaseInputView(
         candidateActionRequestAnchor = null
     }
 
+    private var menuAnchor: View? = null
+    private val highlightedItems = mutableListOf<View>()
+
+    private fun showMenuHighlight(anchor: View) {
+        clearMenuHighlight()
+        menuAnchor = anchor
+        // Expanded candidates share the highlight with the row above them.
+        // Walk attached views only on long press, never while typing.
+        for (view in allViews) {
+            when (val ui = view.tag) {
+                is CandidateItemUi -> ui.setMenuHighlight(view === anchor)
+                is LabeledCandidateItemUi -> ui.setMenuHighlight(view === anchor)
+                else -> continue
+            }
+            highlightedItems += view
+        }
+    }
+
+    private fun clearMenuHighlight(anchor: View? = null) {
+        if (menuAnchor == null || (anchor != null && menuAnchor !== anchor)) return
+        menuAnchor = null
+        for (view in highlightedItems) {
+            when (val ui = view.tag) {
+                is CandidateItemUi -> ui.setMenuHighlight(null)
+                is LabeledCandidateItemUi -> ui.setMenuHighlight(null)
+            }
+        }
+        highlightedItems.clear()
+    }
+
+    private fun releaseMenuAnchor(view: View) {
+        if (menuAnchor !== view) return
+        candidateActionMenu?.dismiss()
+        clearMenuHighlight(view)
+    }
+
     private fun loadCandidateActions(
         idx: Int,
         candidateText: String,
@@ -127,11 +169,16 @@ abstract class BaseInputView(
         onLoaded: (Array<CandidateAction>) -> Unit
     ) {
         cancelCandidateActionRequest()
+        showMenuHighlight(view)
         candidateActionRequestAnchor = view
         val version = candidateActionRequestVersion
         candidateActionRequestJob = service.lifecycleScope.launch {
             val actions = fcitx.runOnReady { getCandidateActionsIfCurrent(idx, candidateText) }
-            if (version != candidateActionRequestVersion || !view.isAttachedToWindow) return@launch
+            if (version != candidateActionRequestVersion) return@launch
+            if (!view.isAttachedToWindow) {
+                clearMenuHighlight(view)
+                return@launch
+            }
             candidateActionRequestJob = null
             onLoaded(actions ?: emptyArray<CandidateAction>())
         }
@@ -183,6 +230,7 @@ abstract class BaseInputView(
         text: String,
         allowDirectionalActions: Boolean = true
     ) {
+        releaseMenuAnchor(view)
         view.cancelGestures()
         dismissCandidateInfoPopup(view)
         if (candidateActionRequestAnchor === view) {
@@ -272,6 +320,8 @@ abstract class BaseInputView(
                     if (menuAfterRelease && folded.isEmpty()) {
                         menuAfterRelease = false
                         showCandidateActions(idx, text, view, actions)
+                    } else {
+                        clearMenuHighlight(view)
                     }
                     return@loadCandidateActions
                 }
@@ -297,6 +347,7 @@ abstract class BaseInputView(
                 MotionEvent.ACTION_DOWN -> {
                     cancelCandidateActionRequest()
                     candidateActionMenu?.dismiss()
+                    clearMenuHighlight()
                     touching = true
                     longPressArmed = false
                     actionsPending = false
@@ -369,6 +420,7 @@ abstract class BaseInputView(
                     actionsPending = false
                     resetFrequency = false
                     actionTriggered = false
+                    if (!menuAfterRelease && candidateActionMenu == null) clearMenuHighlight(view)
                     // Return false so CustomGestureView still runs its ACTION_UP housekeeping
                     // (state reset + click suppression). performClick only fires for a plain tap,
                     // since an armed long press sets longPressTriggered and suppresses the click.
@@ -383,6 +435,8 @@ abstract class BaseInputView(
                     menuAfterRelease = false
                     pendingDirectionalDrag = false
                     cancelCandidateActionRequest(view)
+                    // A focusable popup can cancel the touch that opened it.
+                    if (candidateActionMenu == null) clearMenuHighlight(view)
                     resetFrequency = false
                     actionTriggered = false
                     popup = null
@@ -396,6 +450,7 @@ abstract class BaseInputView(
     }
 
     fun unbindCandidateGesture(view: CustomGestureView) {
+        releaseMenuAnchor(view)
         view.cancelGestures()
         dismissCandidateInfoPopup(view)
         cancelCandidateActionRequest(view)
@@ -491,6 +546,18 @@ abstract class BaseInputView(
         }
     }
 
+    private fun candidateMenuAccent(surface: Int): Int {
+        val background = ColorUtils.setAlphaComponent(surface, 255)
+        val accent = ColorUtils.setAlphaComponent(theme.genericActiveBackgroundColor, 255)
+        val target = if (ColorUtils.calculateContrast(Color.BLACK, background) >
+            ColorUtils.calculateContrast(Color.WHITE, background)) Color.BLACK else Color.WHITE
+        for (step in 0..20) {
+            val color = ColorUtils.blendARGB(accent, target, step / 20f)
+            if (ColorUtils.calculateContrast(color, background) >= 4.5) return color
+        }
+        return target
+    }
+
     private fun showCandidateActions(
         idx: Int,
         text: String,
@@ -499,34 +566,34 @@ abstract class BaseInputView(
     ) {
         val folded = actions.foldedSymbolActions()
         if (folded.isNotEmpty()) {
+            clearMenuHighlight(view)
             showFoldedSymbolPopup(idx, text, view, folded)
             return
         }
         val edgeCharacters = text.candidateEdgeCharacters()
         InputFeedbacks.hapticFeedback(view, longPress = true)
-        candidateActionMenu = PopupMenu(themedContext, view).apply {
-            menu.add(buildSpannedString {
-                bold {
-                    color(
-                        context.styledColorOrDefault(
-                            android.R.attr.colorAccent,
-                            theme.genericActiveForegroundColor
-                        )
-                    ) {
-                        append(text)
-                    }
-                }
-            }).apply {
-                isEnabled = false
-            }
-            menu.item(R.string.candidate_card_details) {
+        val menuContext = context.withTheme(
+            if (theme.isDark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
+            else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
+        )
+        val surface = menuContext.styledColorOrDefault(
+            androidx.appcompat.R.attr.colorBackgroundFloating, theme.popupBackgroundColor
+        )
+        val accent = candidateMenuAccent(surface)
+        val iconTint = menuContext.styledColorOrDefault(android.R.attr.colorControlNormal, accent)
+        candidateActionMenu = PopupMenu(menuContext, view).apply {
+            setForceShowIcon(true)
+            menu.item(buildSpannedString {
+                bold { color(accent) { append(text) } }
+            }, R.drawable.ic_baseline_format_quote_24, accent).isEnabled = false
+            menu.item(R.string.candidate_card_details, R.drawable.ic_baseline_info_24, iconTint) {
                 showCandidateInfo(text, view)
             }
             edgeCharacters?.let { characters ->
-                menu.item(R.string.commit_first_candidate_character) {
+                menu.item(R.string.commit_first_candidate_character, R.drawable.ic_baseline_first_page_24, iconTint) {
                     commitCandidateCharacter(characters.first)
                 }
-                menu.item(R.string.commit_last_candidate_character) {
+                menu.item(R.string.commit_last_candidate_character, R.drawable.ic_baseline_last_page_24, iconTint) {
                     commitCandidateCharacter(characters.last)
                 }
             }
@@ -535,6 +602,7 @@ abstract class BaseInputView(
                     val prediction = action.text.startsWith("Prediction:")
                     val label = if (prediction) R.string.block_prediction else R.string.block_candidate
                     menu.add(0, label, 0, label)
+                        .setup(R.drawable.ic_block_candidate_24, iconTint, false, null)
                         .setOnMenuItemClickListener {
                             fcitx.runIfReady {
                                 val blocked = triggerCandidateActionIfCurrent(
@@ -550,23 +618,31 @@ abstract class BaseInputView(
                         }
                     return@forEach
                 }
-                val label = when (action.text) {
+                val reset = action.text.isCandidateFrequencyResetActionText()
+                val (label, icon) = when (action.text) {
                     "Pin to top as custom phrase", "以自定义词组的方式置顶", "作為自訂字詞置頂",
-                    "Закрепить вверху как пользовательскую фразу" -> context.getString(R.string.pin_candidate)
-                    else -> action.text
+                    "Закрепить вверху как пользовательскую фразу" ->
+                        context.getString(R.string.pin_candidate) to R.drawable.ic_baseline_push_pin_24
+                    "Delete from custom phrase", "从自定义词组中删除", "從自訂字詞中刪除",
+                    "Удалить из пользовательской фразы" -> action.text to R.drawable.ic_baseline_delete_24
+                    else -> action.text to if (reset) R.drawable.ic_baseline_settings_backup_restore_24
+                        else R.drawable.ic_baseline_more_horiz_24
                 }
-                menu.item(label) {
-                    val isOnFirstPage = if (action.text.isCandidateFrequencyResetActionText()) {
+                menu.item(label, icon, iconTint) {
+                    val isOnFirstPage = if (reset) {
                         service.inputView?.wasCandidateOnFirstPage(idx)
                     } else null
                     triggerCandidateAction(idx, action.id, isOnFirstPage)
                 }
             }
             setOnDismissListener {
-                candidateActionMenu = null
+                if (candidateActionMenu === it) {
+                    candidateActionMenu = null
+                    clearMenuHighlight(view)
+                }
             }
-            show()
         }
+        candidateActionMenu?.show()
     }
 
     private fun showCandidateInfo(candidateText: String, view: View) {
@@ -663,6 +739,7 @@ abstract class BaseInputView(
         blockSnackbar?.dismiss()
         cancelCandidateActionRequest()
         candidateActionMenu?.dismiss()
+        clearMenuHighlight()
         dismissCandidateInfoPopup()
         dismissCandidateCharacterPopup()
         handleEvents = false

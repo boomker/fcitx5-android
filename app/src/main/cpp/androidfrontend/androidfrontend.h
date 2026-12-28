@@ -6,6 +6,7 @@
 #ifndef FCITX5_ANDROID_ANDROIDFRONTEND_H
 #define FCITX5_ANDROID_ANDROIDFRONTEND_H
 
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <fcitx/instance.h>
@@ -25,11 +26,15 @@ public:
 
     void reloadConfig() override;
     std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) const;
-    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text);
-    bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text);
+    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text,
+                             BlockedCandidateUpdate &update);
+    bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text,
+                          BlockedCandidateUpdate &update);
     bool usesCandidateViewportPolicy() const;
+    const std::unordered_set<std::string> *pinyinBlockedWords(InputContext *ic, uint64_t &version) const;
     std::string candidateBlockScope() const;
-    bool blockCandidate(const std::string &scope, const std::string &text);
+    bool blockCandidate(const std::string &scope, const std::string &text,
+                        BlockedCandidateUpdate &update);
 
     Instance *instance() { return instance_; }
 
@@ -100,6 +105,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getCandidateActions);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, pinyinBlockedWords);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedCandidates);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, addBlockedCandidate);
@@ -123,9 +129,11 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
 
-    bool saveCandidateBlock(const std::string &scope, const std::string &text);
-    bool saveBlockedCandidates() const;
-    std::unordered_map<std::string, std::unordered_set<std::string>> blockedCandidates_;
+    bool prepareBlockedCandidate(const std::string &scope, const std::string &text,
+                                 bool remove, BlockedCandidateUpdate &update);
+    uint64_t blockedVersion_ = 0;
+    using BlockedWords = std::unordered_map<std::string, std::unordered_set<std::string>>;
+    std::shared_ptr<BlockedWords> blockedCandidates_;
     Instance *instance_;
     FocusGroup focusGroup_;
     AndroidInputContext *activeIC_;

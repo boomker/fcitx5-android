@@ -40,6 +40,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsLua,
 FCITX_ADDON_DECLARE_FUNCTION(
         PinyinEngine, filterAndroidCandidates,
         bool(fcitx::InputContext *, const std::function<bool(const fcitx::CandidateWord &)> &))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshAndroidCandidateFilter,
+                             int(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshCandidatePreedit,
                              void(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, setCandidateViewport,
@@ -102,6 +104,8 @@ bool isReturnKey(const Key &key) {
 
 class AndroidInputContext : public InputContextV2 {
     std::int64_t candidateRevision_ = 0;
+    std::weak_ptr<CandidateList> filteredCommonList_;
+    std::unordered_set<const CandidateWord *> hiddenCommonWords_;
     bool refreshBlockedPreedit_ = false;
     bool pinyinAnnotationPlacementApiMissing_ = false;
     bool pinyinPreferredFallbackApiMissing_ = false;
@@ -216,10 +220,56 @@ public:
         const auto list = inputPanel().candidateList();
         auto *bulk = list ? list->toBulk() : nullptr;
         if (!bulk || bulk->totalSize() < 0) return;
+        if (list->toTabbed()) {
+            if (auto *addon = candidateViewportAddon()) {
+                try {
+                    const int changed = addon->call<IPinyinEngine::refreshAndroidCandidateFilter>(this);
+                    if (changed >= 0) {
+                        if (changed) {
+                            candidateRevision_ = 0;
+                            refreshBlockedPreedit_ = true;
+                        }
+                        return;
+                    }
+                } catch (const std::runtime_error &error) {
+                    if (std::string_view(error.what()) !=
+                        IPinyinEngine::refreshAndroidCandidateFilter::Name::data()) throw;
+                }
+            }
+        }
         const auto hidden = [&](const CandidateWord &word) {
             return !word.isPlaceHolder() && !word.sourceCandidate() &&
                    blocked.contains(filterString(word.text()));
         };
+        // Predictions are short. Re-evaluate the original words so toggling
+        // conversion can reveal a previously hidden word without resetting
+        // the cursor when the visible sequence is unchanged.
+        auto *common = dynamic_cast<CommonCandidateList *>(list.get());
+        if (common && !list->toTabbed()) {
+            std::unordered_set<const CandidateWord *> excluded;
+            for (size_t i = 0; i < common->originSize(); ++i) {
+                const auto &word = common->originCandidate(i);
+                if (!blocked.empty() && hidden(word)) excluded.insert(&word);
+            }
+            if (excluded.empty()) {
+                if (filteredCommonList_.lock() != list) return;
+                common->clearFilter();
+                filteredCommonList_.reset();
+                hiddenCommonWords_.clear();
+            } else {
+                if (filteredCommonList_.lock() == list && excluded == hiddenCommonWords_) return;
+                filteredCommonList_ = list;
+                hiddenCommonWords_ = std::move(excluded);
+                common->setFilter([this](const CandidateWord &word) {
+                    return !hiddenCommonWords_.contains(&word);
+                });
+            }
+            if (common->empty()) common->setGlobalCursorIndex(-1);
+            else if (common->globalCursorIndex() < 0) common->setGlobalCursorIndex(0);
+            candidateRevision_ = 0;
+            refreshBlockedPreedit_ = true;
+            return;
+        }
         if (!restore) {
             int i = 0;
             while (i < bulk->totalSize() && !hidden(bulk->candidateFromAll(i))) ++i;
@@ -228,7 +278,6 @@ public:
 
         std::function<bool(const CandidateWord &)> visible;
         if (!blocked.empty()) visible = [&](const CandidateWord &word) { return !hidden(word); };
-        auto *common = dynamic_cast<CommonCandidateList *>(list.get());
         bool filtered = false;
         if (!common || list->toTabbed()) {
             if (auto *addon = candidateViewportAddon()) {
@@ -859,10 +908,10 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
             EventType::InputContextUpdateUI, EventWatcherPhase::Default,
             [this](Event &event) {
                 auto &e = static_cast<InputContextUpdateUIEvent &>(event);
-                if (blockedCandidates_.empty() || !activeIC_ || e.inputContext() != activeIC_ ||
+                if (blockedCandidates_->empty() || !activeIC_ || e.inputContext() != activeIC_ ||
                     e.component() != UserInterfaceComponent::InputPanel) return;
-                const auto it = blockedCandidates_.find(candidateBlockScope());
-                if (it != blockedCandidates_.end()) activeIC_->filterBlockedCandidates(it->second);
+                const auto it = blockedCandidates_->find(candidateBlockScope());
+                if (it != blockedCandidates_->end()) activeIC_->filterBlockedCandidates(it->second);
             }
     ));
     eventHandlers_.emplace_back(instance_->watchEvent(
@@ -913,18 +962,39 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
 void AndroidFrontend::reloadConfig() {
     RawConfig config;
     readAsIni(config, BlockedCandidatesPath);
-    blockedCandidates_.clear();
+    ++blockedVersion_;
+    const auto previous = std::exchange(blockedCandidates_, std::make_shared<BlockedWords>());
     for (const auto &scope : config.subItems()) {
         const auto &section = config[scope];
         for (const auto &key : section.subItems()) {
             const auto &text = section.get(key)->value();
-            if (!text.empty()) blockedCandidates_[scope].insert(text);
+            if (!text.empty()) (*blockedCandidates_)[scope].insert(text);
         }
+    }
+    if (!activeIC_ || !previous) return;
+    const auto scope = candidateBlockScope();
+    if (previous->contains(scope) && !blockedCandidates_->contains(scope)) {
+        activeIC_->filterBlockedCandidates({}, true);
+    }
+    if (previous->contains(scope) || blockedCandidates_->contains(scope)) {
+        activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
 }
 
 bool AndroidFrontend::usesCandidateViewportPolicy() const {
     return activeIC_ && activeIC_->usesCandidateViewportPolicy();
+}
+
+// Borrowed only during a synchronous Pinyin callback on the engine thread.
+// The panel preedit has not been populated yet when a new list is built.
+const std::unordered_set<std::string> *AndroidFrontend::pinyinBlockedWords(
+        InputContext *ic, uint64_t &version) const {
+    version = blockedVersion_;
+    if (blockedCandidates_->empty() || ic != activeIC_) return nullptr;
+    const auto *entry = instance_->inputMethodEntry(ic);
+    if (!entry) return nullptr;
+    const auto it = blockedCandidates_->find(blockScope(entry->uniqueName(), false));
+    return it == blockedCandidates_->end() ? nullptr : &it->second;
 }
 
 std::string AndroidFrontend::candidateBlockScope() const {
@@ -939,63 +1009,67 @@ std::string AndroidFrontend::candidateBlockScope() const {
 
 std::vector<std::string> AndroidFrontend::getBlockedCandidates(
         const std::string &scheme, bool prediction) const {
-    const auto it = blockedCandidates_.find(blockScope(scheme, prediction));
-    if (it == blockedCandidates_.end()) return {};
-    std::vector<std::string> words(it->second.begin(), it->second.end());
-    std::sort(words.begin(), words.end());
-    return words;
+    const auto it = blockedCandidates_->find(blockScope(scheme, prediction));
+    if (it == blockedCandidates_->end()) return {};
+    return {it->second.begin(), it->second.end()};
 }
 
 bool AndroidFrontend::unblockCandidate(
-        const std::string &scheme, bool prediction, const std::string &text) {
-    auto it = blockedCandidates_.find(blockScope(scheme, prediction));
-    if (it == blockedCandidates_.end()) return true;
-    auto &words = it->second;
-    auto removed = words.extract(text);
-    if (removed.empty()) return true;
-    if (!saveBlockedCandidates()) {
-        words.insert(std::move(removed));
-        return false;
-    }
-    if (it->first == candidateBlockScope() && activeIC_) {
-        activeIC_->filterBlockedCandidates(words, true);
-        activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
-    }
-    if (words.empty()) blockedCandidates_.erase(it);
-    return true;
+        const std::string &scheme, bool prediction, const std::string &text,
+        BlockedCandidateUpdate &update) {
+    return prepareBlockedCandidate(blockScope(scheme, prediction), text, true, update);
 }
 
-bool AndroidFrontend::saveBlockedCandidates() const {
-    RawConfig config;
-    for (const auto &[name, entries] : blockedCandidates_) {
-        int index = 0;
-        for (const auto &word : entries) config[name][std::to_string(index++)] = word;
-    }
-    return safeSaveAsIni(config, BlockedCandidatesPath);
-}
-
-bool AndroidFrontend::blockCandidate(const std::string &scope, const std::string &text) {
+bool AndroidFrontend::blockCandidate(const std::string &scope, const std::string &text,
+                                     BlockedCandidateUpdate &update) {
     if (scope.empty() || scope != candidateBlockScope()) return false;
-    return saveCandidateBlock(scope, text);
+    return prepareBlockedCandidate(scope, text, false, update);
 }
 
 bool AndroidFrontend::addBlockedCandidate(
-        const std::string &scheme, bool prediction, const std::string &text) {
+        const std::string &scheme, bool prediction, const std::string &text,
+        BlockedCandidateUpdate &update) {
     if (scheme.empty() || scheme.find_first_of("/[]\r\n") != std::string::npos) return false;
-    return saveCandidateBlock(blockScope(scheme, prediction), text);
+    return prepareBlockedCandidate(blockScope(scheme, prediction), text, false, update);
 }
 
-bool AndroidFrontend::saveCandidateBlock(const std::string &scope, const std::string &text) {
+bool AndroidFrontend::prepareBlockedCandidate(const std::string &scope, const std::string &text,
+                                              bool remove, BlockedCandidateUpdate &update) {
     if (text.empty() || text.find('\0') != std::string::npos) return false;
-    auto &words = blockedCandidates_[scope];
-    if (words.insert(text).second && !saveBlockedCandidates()) {
-        words.erase(text);
-        if (words.empty()) blockedCandidates_.erase(scope);
-        return false;
-    }
-    if (activeIC_ && scope == candidateBlockScope()) {
-        activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
-    }
+    const auto existing = blockedCandidates_->find(scope);
+    const bool present = existing != blockedCandidates_->end() && existing->second.contains(text);
+    if (present != remove) return true;
+
+    // Writes and reloads are serialized until publication. Key events only
+    // read the current map, so preparing the IO snapshot takes constant time.
+    update.save = [snapshot = std::shared_ptr<const BlockedWords>(blockedCandidates_),
+                   scope, text, remove] {
+        RawConfig config;
+        for (const auto &[name, entries] : *snapshot) {
+            int index = 0;
+            for (const auto &word : entries) {
+                if (remove && name == scope && word == text) continue;
+                config[name][std::to_string(index++)] = word;
+            }
+        }
+        if (!remove) {
+            const auto existing = snapshot->find(scope);
+            const auto index = existing == snapshot->end() ? 0 : existing->second.size();
+            config[scope][std::to_string(index)] = text;
+        }
+        return safeSaveAsIni(config, BlockedCandidatesPath);
+    };
+    update.publish = [this, scope, text, remove] {
+        ++blockedVersion_;
+        auto &words = (*blockedCandidates_)[scope];
+        if (remove) words.erase(text);
+        else words.insert(text);
+        if (activeIC_ && scope == candidateBlockScope()) {
+            if (remove) activeIC_->filterBlockedCandidates(words, true);
+            activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
+        }
+        if (words.empty()) blockedCandidates_->erase(scope);
+    };
     return true;
 }
 

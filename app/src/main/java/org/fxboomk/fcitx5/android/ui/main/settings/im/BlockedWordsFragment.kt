@@ -3,37 +3,48 @@ package org.fxboomk.fcitx5.android.ui.main.settings.im
 
 import android.app.Dialog
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.RadioButton
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.Preference
-import androidx.preference.PreferenceViewHolder
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
-import org.fxboomk.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fxboomk.fcitx5.android.ui.common.withLoadingDialog
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fxboomk.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 import org.fxboomk.fcitx5.android.utils.lazyRoute
-import org.fxboomk.fcitx5.android.utils.setup
 import org.fxboomk.fcitx5.android.utils.toast
 
 class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
     private val viewModel: MainViewModel by activityViewModels()
     private val args by lazyRoute<SettingsRoute.BlockedWords>()
     private val state = MutableStateFlow(Words())
+    private val unblocking = mutableSetOf<Pair<Boolean, String>>()
     private var mediator: TabLayoutMediator? = null
 
     private data class Words(
@@ -109,62 +120,84 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
         state.value = Words(regular, predictions, state.value.query)
     }
 
-    private fun unblock(row: Preference, prediction: Boolean, word: String) {
-        row.isEnabled = false
+    private fun unblock(prediction: Boolean, word: String) {
+        // A previous diff can still be visible while the next query is running.
+        val words = state.value
+        if (!word.contains(words.query, ignoreCase = true) || word !in words.forType(prediction)) return
+        val key = prediction to word
+        if (!unblocking.add(key)) return
         viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
-            val saved = viewModel.fcitx.runOnReady {
-                unblockCandidate(args.uniqueName, prediction, word)
-            }
-            if (saved) reload() else {
-                row.isEnabled = true
-                row.context.toast(R.string.save_failed)
+            try {
+                val saved = viewModel.fcitx.runOnReady {
+                    unblockCandidate(args.uniqueName, prediction, word)
+                }
+                if (saved) reload() else requireContext().toast(R.string.save_failed)
+            } finally {
+                unblocking.remove(key)
             }
         }
     }
 
-    class WordListFragment : PaddingPreferenceFragment() {
+    class WordListFragment : Fragment(R.layout.blocked_words_list) {
         val prediction get() = requireArguments().getBoolean("prediction")
-
-        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
-        }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
-            // Do not leave stale, clickable copies of rows around during search.
-            listView.itemAnimator = null
             val parent = requireParentFragment() as BlockedWordsFragment
-            viewLifecycleOwner.lifecycleScope.launch {
-                parent.state.collect { words ->
-                    render(parent, words.forType(prediction), words.query)
-                }
+            val list = view.findViewById<RecyclerView>(R.id.blocked_words_list)
+            val empty = view.findViewById<TextView>(R.id.blocked_words_empty)
+            val adapter = WordAdapter { word ->
+                if (isResumed) parent.unblock(prediction, word)
             }
-        }
-
-        private fun render(parent: BlockedWordsFragment, words: List<String>, query: String) {
-            preferenceScreen.removeAll()
-            for (word in words) {
-                if (!word.contains(query, ignoreCase = true)) continue
-                val row = object : Preference(requireContext()) {
-                    override fun onBindViewHolder(holder: PreferenceViewHolder) {
-                        super.onBindViewHolder(holder)
-                        holder.findViewById(R.id.unblock_candidate).setOnClickListener {
-                            holder.itemView.performClick()
+            list.applyNavBarInsetsBottomPadding()
+            list.itemAnimator = null
+            list.adapter = adapter
+            // ViewPager keeps the other tab STARTED. Only search the selected list.
+            viewLifecycleOwner.lifecycleScope.launch {
+                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    parent.state.collectLatest { words ->
+                        val source = words.forType(prediction)
+                        val matches = if (words.query.isEmpty()) source else withContext(Dispatchers.Default) {
+                            source.filter {
+                                ensureActive()
+                                it.contains(words.query, ignoreCase = true)
+                            }
+                        }
+                        adapter.submitList(matches) {
+                            empty.isVisible = matches.isEmpty()
+                            if (matches.isEmpty()) {
+                                empty.setText(
+                                    if (words.query.isEmpty()) R.string.no_blocked_words
+                                    else R.string.blocked_words_no_matches
+                                )
+                            }
                         }
                     }
                 }
-                row.widgetLayoutResource = R.layout.preference_unblock_candidate
-                row.setup(word) { parent.unblock(row, prediction, word) }
-                preferenceScreen.addPreference(row)
             }
-            if (preferenceScreen.preferenceCount == 0) {
-                preferenceScreen.addPreference(Preference(requireContext()).apply {
-                    val message = if (query.isEmpty()) R.string.no_blocked_words
-                        else R.string.blocked_words_no_matches
-                    setup(context.getString(message))
-                    isSelectable = false
-                })
-            }
+        }
+    }
+
+    private class WordAdapter(private val unblock: (String) -> Unit) :
+        ListAdapter<String, WordAdapter.Holder>(object : DiffUtil.ItemCallback<String>() {
+            override fun areItemsTheSame(oldItem: String, newItem: String) = oldItem == newItem
+            override fun areContentsTheSame(oldItem: String, newItem: String) = oldItem == newItem
+        }) {
+        class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val word: TextView = view.findViewById(R.id.blocked_word)
+            val button: View = view.findViewById(R.id.unblock_candidate)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val inflater = LayoutInflater.from(parent.context)
+            return Holder(inflater.inflate(R.layout.preference_unblock_candidate, parent, false))
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val word = getItem(position)
+            holder.word.text = word
+            holder.itemView.setOnClickListener { unblock(word) }
+            holder.button.setOnClickListener { unblock(word) }
         }
     }
 

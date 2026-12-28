@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <android/log.h>
@@ -712,11 +713,31 @@ public:
     }
 
     bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text) {
-        return p_frontend->call<fcitx::IAndroidFrontend::addBlockedCandidate>(scheme, prediction, text);
+        return p_frontend->call<fcitx::IAndroidFrontend::addBlockedCandidate>(
+                scheme, prediction, text, blockedUpdate_);
     }
 
     bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text) {
-        return p_frontend->call<fcitx::IAndroidFrontend::unblockCandidate>(scheme, prediction, text);
+        return p_frontend->call<fcitx::IAndroidFrontend::unblockCandidate>(
+                scheme, prediction, text, blockedUpdate_);
+    }
+
+    // Serialized by Fcitx.blockedCandidateMutex. Only the IO method touches
+    // the save callback between preparation and publication.
+    bool persistBlockedCandidates() {
+        auto save = std::exchange(blockedUpdate_.save, {});
+        if (!save) return true;
+        try {
+            return save();
+        } catch (const std::exception &error) {
+            FCITX_ERROR() << "Failed to persist blocked candidates: " << error.what();
+            return false;
+        }
+    }
+
+    void finishBlockedCandidates(bool saved) {
+        auto publish = std::exchange(blockedUpdate_.publish, {});
+        if (saved && publish) publish();
     }
 
     static constexpr char BlockCandidateIcon[] = "block-candidate";
@@ -782,7 +803,8 @@ public:
             if (!action.isSeparator && action.id == actionId &&
                 action.text == actionText && action.icon == actionIcon) {
                 if (actionIcon == BlockCandidateIcon) {
-                    return p_frontend->call<fcitx::IAndroidFrontend::blockCandidate>(actionText, candidateText);
+                    return p_frontend->call<fcitx::IAndroidFrontend::blockCandidate>(
+                            actionText, candidateText, blockedUpdate_);
                 }
                 triggerCandidateAction(idx, actionId);
                 return true;
@@ -848,6 +870,7 @@ public:
     }
 
 private:
+    BlockedCandidateUpdate blockedUpdate_;
     std::unordered_map<int, fcitx::ScopedConnection> rimeSchemaActionLifetimes;
     std::unique_ptr<fcitx::Instance> p_instance;
     std::unique_ptr<fcitx::EventDispatcher> p_dispatcher;
@@ -1686,6 +1709,18 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedCandidates(
         env->SetObjectArrayElement(array, i, *JString(env, words[i]));
     }
     return array;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(JNIEnv *, jclass) {
+    return Fcitx::Instance().persistBlockedCandidates();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_finishBlockedCandidates(JNIEnv *, jclass, jboolean saved) {
+    Fcitx::Instance().finishBlockedCandidates(saved);
 }
 
 extern "C"

@@ -3,6 +3,7 @@ package org.fxboomk.fcitx5.android.ui.main.settings
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.View
 import android.widget.EditText
 import android.widget.RadioButton
 import android.widget.TextView
@@ -11,6 +12,8 @@ import androidx.appcompat.widget.SearchView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.allViews
 import androidx.navigation.fragment.NavHostFragment
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.button.MaterialButton
@@ -57,6 +60,8 @@ class BlockedWordsSettingsTest {
                     [Prediction:$custom]
                     0=自定义
                 """.trimIndent())
+                file.appendText("\n[Prediction:shuangpin-xiaohe]\n" +
+                    (1..1000).joinToString("\n") { "$it=测试$it" })
                 reloadConfig()
                 assertEquals(listOf("你好", "好"), getBlockedCandidates("pinyin", false))
                 val results = SettingsSearchIndex.fcitxItems(context, this)
@@ -79,9 +84,13 @@ class BlockedWordsSettingsTest {
                 ?.filterIsInstance<BlockedWordsFragment.WordListFragment>()
                 ?.singleOrNull { it.prediction == (index == 1) && it.view != null }
 
-            fun titles(index: Int) = listPage(index)?.preferenceScreen?.let { screen ->
-                (0 until screen.preferenceCount).map { screen.getPreference(it).title.toString() }
-            }.orEmpty()
+            fun list(index: Int) = listPage(index)?.view?.findViewById<RecyclerView>(R.id.blocked_words_list)
+            fun titles(index: Int): List<String> {
+                val view = listPage(index)?.view ?: return emptyList()
+                val empty = view.findViewById<TextView>(R.id.blocked_words_empty)
+                if (empty.visibility == View.VISIBLE) return listOf(empty.text.toString())
+                return (list(index)?.adapter as? ListAdapter<*, *>)?.currentList.orEmpty().map { it.toString() }
+            }
 
             fun tabs() = requireNotNull(current()).requireView().findViewById<TabLayout>(R.id.blocked_words_tabs)
             fun selected(index: Int): Boolean {
@@ -130,7 +139,7 @@ class BlockedWordsSettingsTest {
                 }
                 await {
                     current() is BlockedWordsFragment && current()?.isResumed == true &&
-                        titles(0).isNotEmpty() && titles(1).isNotEmpty() && selected(0)
+                        titles(0).isNotEmpty() && selected(0)
                 }
             }
             open("pinyin")
@@ -138,34 +147,37 @@ class BlockedWordsSettingsTest {
             onMain {
                 assertEquals(2, tabs().tabCount)
                 assertEquals(listOf("你好", "好"), titles(0))
-                assertEquals(listOf("好"), titles(1))
+                assertTrue(titles(1).isEmpty())
                 assertEquals(host.getString(R.string.blocked_regular_candidates), tabs().getTabAt(0)?.text)
                 assertEquals(host.getString(R.string.blocked_predictions), tabs().getTabAt(1)?.text)
             }
             val search = onMain {
                 requireNotNull(current()).requireView().findViewById<SearchView>(R.id.blocked_words_search)
             }
-            onMain { search.setQuery("你", false) }
-            await { titles(0) == listOf("你好") &&
-                titles(1) == listOf(host.getString(R.string.blocked_words_no_matches)) }
             select(1)
+            await { titles(1) == listOf("好") }
+            select(0)
+            onMain { search.setQuery("你", false) }
+            await { titles(0) == listOf("你好") }
+            // The hidden tab must not rebuild its list on each keystroke.
+            onMain { assertEquals(listOf("好"), titles(1)) }
+            select(1)
+            await { titles(1) == listOf(host.getString(R.string.blocked_words_no_matches)) }
             onMain {
                 assertEquals("你", search.query.toString())
                 search.setQuery("", false)
             }
+            await { titles(1) == listOf("好") }
             select(0)
             await { titles(0).size == 2 && titles(1) == listOf("好") }
             instrumentation.waitForIdleSync()
             fun clickWord(groupIndex: Int) {
                 await {
                     if (!selected(groupIndex)) return@await false
-                    val page = listPage(groupIndex) ?: return@await false
-                    val list = page.listView
+                    val list = list(groupIndex) ?: return@await false
                     if (list.isAnimating || list.hasPendingAdapterUpdates()) return@await false
-                    val section = page.preferenceScreen
-                    val index = (0 until section.preferenceCount).single {
-                        section.getPreference(it).title == "好"
-                    }
+                    val rows = titles(groupIndex)
+                    val index = rows.indices.single { rows[it] == "好" }
                     val target = list.findViewHolderForAdapterPosition(index)?.itemView
                         ?: return@await false
                     assertTrue(target.allViews.filterIsInstance<TextView>()
@@ -224,9 +236,25 @@ class BlockedWordsSettingsTest {
             await { current() is InputMethodConfigFragment && current()?.isResumed == true }
             open("shuangpin-xiaohe")
             await { titles(0) == listOf("好") }
-            open(custom)
-            await { titles(1) == listOf("自定义") }
             select(1)
+            await { titles(1).size == 1000 }
+            val largeSearch = onMain {
+                requireNotNull(current()).requireView().findViewById<SearchView>(R.id.blocked_words_search)
+            }
+            onMain {
+                largeSearch.setQuery("测试9", false)
+                largeSearch.setQuery("测试99", false)
+                largeSearch.setQuery("不存在", false)
+                largeSearch.setQuery("测试999", false)
+            }
+            await { titles(1) == listOf("测试999") }
+            onMain { largeSearch.setQuery("", false) }
+            await { titles(1).size == 1000 }
+            instrumentation.waitForIdleSync()
+            onMain { assertTrue(requireNotNull(list(1)).childCount in 1 until 1000) }
+            open(custom)
+            select(1)
+            await { titles(1) == listOf("自定义") }
             onMain {
                 assertEquals(listOf(host.getString(R.string.no_blocked_words)), titles(0))
                 assertEquals(listOf("自定义"), titles(1))

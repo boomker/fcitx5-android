@@ -34,6 +34,60 @@ import org.junit.Test
 /** Exercises the shipped pinyin engine and checked JNI calls in a sensitive test context. */
 class CandidateActionGuardTest {
     @Test
+    fun blockedDefaultIsExcludedFromPreviewAndSwitchCommit() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("PreeditMode").value = "Commit preview"
+            getOrCreate("SwitchInputMethodBehavior").value = "Commit default selection"
+        })
+        typePinyin("nihao")
+        val original = nativeCandidates().first().text
+        assertEquals("你好", original)
+        assertTrue(addBlockedCandidate(PINYIN, false, original))
+        val replacement = nativeCandidates().first().text
+        assertTrue(replacement != original)
+        suspend fun awaitPreview(expected: String) {
+            withTimeout(EVENT_TIMEOUT_MS) {
+                while (clientPreeditCached.toString() != expected) delay(10)
+            }
+        }
+        awaitPreview(replacement)
+        assertTrue(unblockCandidate(PINYIN, false, original))
+        awaitPreview(original)
+        assertTrue(addBlockedCandidate(PINYIN, false, original))
+        typePinyin("nihao")
+        awaitPreview(replacement)
+        expectCommit(replacement) { activateIme("keyboard-us") }
+    }
+
+    @Test
+    fun blockedWordTracksConversionDuringComposition() = withPinyin {
+        val action = statusArea().first { it.name == "chttrans" }
+        typePinyin("zhongguo")
+        val original = nativeCandidates().first().text
+        activateAction(action.id)
+        val converted = try {
+            val word = nativeCandidates().first().text
+            assertTrue(original != word)
+            assertTrue(addBlockedCandidate(PINYIN, false, word))
+            assertTrue(nativeCandidates().none { it.text == word })
+            word
+        } finally {
+            activateAction(action.id)
+        }
+        assertEquals(original, nativeCandidates().first().text)
+        activateAction(action.id)
+        try {
+            assertTrue(nativeCandidates().none { it.text == converted })
+            typePinyin("zhongguo")
+            assertTrue(nativeCandidates().none { it.text == converted })
+            assertTrue(unblockCandidate(PINYIN, false, converted))
+            assertEquals(converted, nativeCandidates().first().text)
+        } finally {
+            activateAction(action.id)
+        }
+    }
+
+    @Test
     fun blockRemovesOnlyThePressedWordAndSurvivesReload() = withPinyin {
         typePinyin("nihao")
         val before = nativeCandidates()
@@ -174,6 +228,36 @@ class CandidateActionGuardTest {
         switchTo(PINYIN)
         typePinyin("hao")
         assertTrue(nativeCandidates().any { it.text == "好" })
+    }
+
+    @Test
+    fun typingWhileSavingLargeListKeepsTheCurrentComposition() = withPinyin {
+        val storage = InstrumentationRegistry.getInstrumentation().targetContext
+            .createDeviceProtectedStorageContext()
+        val file = File(storage.getExternalFilesDir(null) ?: storage.filesDir,
+            "config/conf/blocked-candidates.conf")
+        file.parentFile!!.mkdirs()
+        val rows = (1..5000).joinToString("\n") { "$it=测试$it" }
+        file.writeText("[Candidate:pinyin]\n$rows")
+        reloadConfig()
+        typePinyin("nihao")
+        val head = nativeCandidates().first().text
+        coroutineScope {
+            val save = async(start = CoroutineStart.UNDISPATCHED) {
+                addBlockedCandidate(PINYIN, false, head)
+            }
+            typePinyin("zhongguo")
+            assertEquals("中国", getCandidates(0, 1).single().text)
+            assertTrue(save.await())
+        }
+        assertEquals("中国", getCandidates(0, 1).single().text)
+        expectCommit("中国") { sendKey("space") }
+        reloadConfig()
+        assertEquals(5001, getBlockedCandidates(PINYIN, false).size)
+        typePinyin("nihao")
+        assertTrue(nativeCandidates().none { it.text == head })
+        assertTrue(unblockCandidate(PINYIN, false, head))
+        assertEquals(head, getCandidates(0, 1).single().text)
     }
 
     @Test

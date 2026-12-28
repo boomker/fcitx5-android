@@ -843,7 +843,7 @@
     <string name="manage_blocked_words">Manage blocked words</string>
     <string name="blocked_regular_candidates">Regular candidates</string>
     <string name="blocked_predictions">Predictions</string>
-    <string name="unblock_candidate">Unblock</string>
+    <string name="unblock_candidate">Remove</string>
     <string name="no_blocked_words">No blocked words</string>
     <string name="block_candidate">Block candidate</string>
     <string name="block_prediction">Block prediction</string>

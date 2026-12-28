@@ -811,7 +811,7 @@
     <string name="manage_blocked_words">차단 단어 관리</string>
     <string name="blocked_regular_candidates">일반 후보</string>
     <string name="blocked_predictions">예측 단어</string>
-    <string name="unblock_candidate">차단 해제</string>
+    <string name="unblock_candidate">삭제</string>
     <string name="no_blocked_words">차단한 단어가 없습니다</string>
     <string name="block_candidate">후보 차단</string>
     <string name="block_prediction">예측 단어 차단</string>

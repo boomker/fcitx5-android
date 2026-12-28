@@ -651,7 +651,7 @@
     <string name="manage_blocked_words">屏蔽词管理</string>
     <string name="blocked_regular_candidates">普通候选词</string>
     <string name="blocked_predictions">预测词</string>
-    <string name="unblock_candidate">解除屏蔽</string>
+    <string name="unblock_candidate">移除</string>
     <string name="no_blocked_words">暂无屏蔽词</string>
     <string name="block_candidate">屏蔽候选词</string>
     <string name="block_prediction">屏蔽预测词</string>

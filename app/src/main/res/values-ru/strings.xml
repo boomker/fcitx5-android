@@ -379,7 +379,7 @@
     <string name="manage_blocked_words">Управление заблокированными словами</string>
     <string name="blocked_regular_candidates">Обычные кандидаты</string>
     <string name="blocked_predictions">Подсказки</string>
-    <string name="unblock_candidate">Разблокировать</string>
+    <string name="unblock_candidate">Удалить</string>
     <string name="no_blocked_words">Нет заблокированных слов</string>
     <string name="block_candidate">Заблокировать кандидата</string>
     <string name="block_prediction">Заблокировать подсказку</string>

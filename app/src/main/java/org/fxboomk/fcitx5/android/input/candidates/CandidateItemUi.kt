@@ -105,6 +105,9 @@ class CandidateItemUi(
     private var currentCandidate = CandidateWord.Empty
     private var isActive = false
     private var hasFirstCandidateStyle = false
+    private var menuHighlight: Boolean? = null
+    private val highlighted: Boolean
+        get() = menuHighlight ?: (isActive || hasFirstCandidateStyle)
     private var firstCandidateBackgroundColor: Int? = null
     private var indexLabelNumber: Int? = null
     private var fontScale = 1f
@@ -141,7 +144,6 @@ class CandidateItemUi(
     }
 
     private fun renderIndexLabelColor() {
-        val highlighted = isActive || hasFirstCandidateStyle
         indexLabel.setTextColor(
             if (highlighted && horizontalHighlightPadding == null) {
                 ColorUtils.setAlphaComponent(activeForegroundColor, 190)
@@ -302,6 +304,26 @@ class CandidateItemUi(
         root.background = candidateBackground(active)
     }
 
+    // The menu temporarily overrides only the paint, keeping the engine
+    // cursor, measured text width and original first-candidate style intact.
+    internal fun setMenuHighlight(selected: Boolean?) {
+        if (menuHighlight == selected) return
+        val wasHighlighted = highlighted
+        menuHighlight = selected
+        if (wasHighlighted == highlighted) return
+        if (selected == null && hasFirstCandidateStyle) {
+            applyFirstCandidateStyle(
+                firstCandidateBackgroundColor ?: theme.genericActiveBackgroundColor,
+                theme.dividerColor, theme.keyPressHighlightColor
+            )
+        } else {
+            updateHighlightRadius()
+            content.background = null
+            root.background = candidateBackground(highlighted)
+            renderCandidate()
+        }
+    }
+
     fun updateCandidate(candidate: CandidateWord) {
         if (currentCandidate != candidate) {
             content.followTextUpdate()
@@ -311,7 +333,6 @@ class CandidateItemUi(
     }
 
     private fun renderCandidate() {
-        val highlighted = isActive || hasFirstCandidateStyle
         val fg = if (highlighted) activeForegroundColor else theme.candidateTextColor
         val altFg = if (highlighted) activeForegroundColor else theme.candidateCommentColor
         renderIndexLabelColor()
@@ -371,6 +392,7 @@ class CandidateItemUi(
     }
 
     private val candidateRoot = view(::ScrollableCandidateGestureView) {
+        tag = this@CandidateItemUi
         baselineProvider = {
             // At a natural height, FrameLayout can keep a MATCH_PARENT child
             // smaller than its minimum height. Account for both centered

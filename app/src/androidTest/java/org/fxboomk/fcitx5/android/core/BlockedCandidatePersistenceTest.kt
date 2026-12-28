@@ -1,0 +1,86 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fxboomk.fcitx5.android.core
+
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BlockedCandidatePersistenceTest {
+    @Test
+    fun concurrentEditsAndReloadKeepBothLists() = withBlockFile { file ->
+        val words = List(12) { "测试$it" }
+        coroutineScope {
+            words.mapIndexed { index, word ->
+                async {
+                    assertTrue(addBlockedCandidate("pinyin", index % 2 == 0, word))
+                    if (index % 3 == 0) reloadConfig()
+                    if (index % 4 == 0) assertTrue(unblockCandidate("pinyin", true, word))
+                }
+            }.awaitAll()
+        }
+        assertTrue(file.isFile)
+        reloadConfig()
+        assertEquals(words.filterIndexed { i, _ -> i % 2 == 1 }.sorted(),
+            getBlockedCandidates("pinyin", false))
+        assertEquals(words.filterIndexed { i, _ -> i % 4 == 2 }.sorted(),
+            getBlockedCandidates("pinyin", true))
+    }
+
+    @Test
+    fun failedAtomicSaveDoesNotPublishAnEdit() = withBlockFile { file ->
+        assertTrue(addBlockedCandidate("pinyin", false, "保留"))
+        val saved = file.readBytes()
+        assertTrue(file.delete())
+        assertTrue(file.mkdir()) // Prevent atomic rename onto the target.
+        try {
+            assertFalse(addBlockedCandidate("pinyin", false, "失败"))
+            assertFalse(unblockCandidate("pinyin", false, "保留"))
+            assertEquals(listOf("保留"), getBlockedCandidates("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(addBlockedCandidate("pinyin", false, "恢复"))
+        reloadConfig()
+        assertEquals(listOf("保留", "恢复"), getBlockedCandidates("pinyin", false))
+    }
+
+    private fun withBlockFile(test: suspend FcitxAPI.(File) -> Unit) = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+            .createDeviceProtectedStorageContext()
+        val file = File(context.getExternalFilesDir(null) ?: context.filesDir,
+            "config/conf/blocked-candidates.conf")
+        val connection = FcitxDaemon.connect(javaClass.name)
+        try {
+            withTimeout(30_000) {
+                connection.runOnReady {
+                    val original = file.takeIf { it.exists() }?.readBytes()
+                    try {
+                        if (file.exists()) assertTrue(file.delete())
+                        reloadConfig()
+                        test(file)
+                    } finally {
+                        withContext(NonCancellable) {
+                            if (original != null) file.writeBytes(original)
+                            else if (file.exists()) assertTrue(file.delete())
+                            reloadConfig()
+                        }
+                    }
+                }
+            }
+        } finally {
+            FcitxDaemon.disconnect(javaClass.name)
+        }
+    }
+}

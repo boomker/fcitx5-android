@@ -536,7 +536,7 @@
     <string name="manage_blocked_words">封鎖詞管理</string>
     <string name="blocked_regular_candidates">一般候選詞</string>
     <string name="blocked_predictions">預測詞</string>
-    <string name="unblock_candidate">解除封鎖</string>
+    <string name="unblock_candidate">移除</string>
     <string name="no_blocked_words">尚無封鎖詞</string>
     <string name="block_candidate">封鎖候選詞</string>
     <string name="block_prediction">封鎖預測詞</string>

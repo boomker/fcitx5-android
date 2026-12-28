@@ -818,7 +818,7 @@
     <string name="manage_blocked_words">Blockierte Wörter verwalten</string>
     <string name="blocked_regular_candidates">Normale Kandidaten</string>
     <string name="blocked_predictions">Vorhersagen</string>
-    <string name="unblock_candidate">Freigeben</string>
+    <string name="unblock_candidate">Entfernen</string>
     <string name="no_blocked_words">Keine blockierten Wörter</string>
     <string name="block_candidate">Kandidaten blockieren</string>
     <string name="block_prediction">Vorhersage blockieren</string>
