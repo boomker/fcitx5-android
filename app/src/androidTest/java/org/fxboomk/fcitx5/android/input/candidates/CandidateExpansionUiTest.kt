@@ -1350,6 +1350,29 @@ class CandidateExpansionUiTest {
                 }
 
                 onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+                for ((keys, word) in listOf("l" to "了", "s" to "的")) {
+                    typeKeys(keys, compact = true)
+                    val row = session.awaitLuaRow(keys)
+                    val expanded = session.expand()
+                    await("expanded grouped candidates for $keys", diagnostics = {
+                        session.luaDiagnostics(expanded)
+                    }) {
+                        session.isLuaRowReady() && expanded.adapter.snapshot().items.isNotEmpty()
+                    }
+                    onMain {
+                        val visible = session.visibleHolders().map { it.candidate }
+                        val combined = visible + expanded.adapter.snapshot().items
+                        val diagnostics = "$keys ${session.luaDiagnostics(expanded)}"
+                        assertEquals(diagnostics, row.visibleIndices, visible.map { it.nativeIndex })
+                        assertEquals(diagnostics, row.offset, expanded.adapter.offset)
+                        assertEquals(diagnostics, combined.size, combined.map { it.nativeIndex }.distinct().size)
+                        assertEquals(diagnostics, 1, combined.count { it.text == word })
+                    }
+                    val choice = session.visibleHolders().firstOrNull { it.text == word }
+                        ?: session.expandedHolder(expanded, word)
+                    session.expectCommit(word, choice.itemView)
+                }
+
                 // Xiaohe can parse all three pairs in ba-na-na as Chinese.
                 for (word in listOf("orange", "banana")) {
                     typeKeys(word, compact = false)

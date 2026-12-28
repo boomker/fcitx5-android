@@ -312,10 +312,10 @@ class ShuangpinAbbreviationRankingTest {
     @Test
     fun compactGroupedSelectionPromotesTheRepeatedlyChosenCandidate() = withIsolatedLearning { scene ->
         val groups = listOf("h", "xc", "bn") // The h, xc, and b keys.
-        suspend fun typeCompactGroups(): List<CandidateWord> = scene.api {
+        suspend fun typeCompactGroups(keys: List<String> = groups): List<CandidateWord> = scene.api {
             reset()
             setCompact(true)
-            for (groupId in groups) {
+            for (groupId in keys) {
                 val group = Shuangpin18Keys.groups.indexOf(groupId)
                 assertTrue("Missing 18-key group $groupId", group >= 0)
                 val key = KeySym(0x0200E000 + group)
@@ -342,6 +342,18 @@ class ShuangpinAbbreviationRankingTest {
         }
         assertEquals("Repeated compact selections did not promote 好吧: $learned",
             "好吧", learned.first().text)
+
+        for ((key, word) in listOf("l;" to "了", "sd" to "的")) {
+            val single = listOf(key)
+            var candidates = typeCompactGroups(single)
+            repeat(5) {
+                assertEquals("$key duplicated $word", 1, candidates.count { it.text == word })
+                scene.choose(word)
+                candidates = typeCompactGroups(single)
+            }
+            assertEquals("$key lost its learned selection", word, candidates.first().text)
+            assertEquals("$key duplicated learned $word", 1, candidates.count { it.text == word })
+        }
     }
 
     @Test

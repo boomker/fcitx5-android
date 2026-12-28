@@ -52,8 +52,10 @@ class Shuangpin18DeviceTest {
             })
             val groups = Shuangpin18Keys.groups
             configure(groups)
-            // Each letter taps one group (sd + we, l + we, h + io).
-            for ((keys, word) in listOf("sw" to "的", "lw" to "了", "hi" to "或")) {
+            // Each letter taps one group (sd, l, sd + we, l + we, h + io).
+            for ((keys, word) in listOf(
+                "l" to "了", "s" to "的", "sw" to "的", "lw" to "了", "hi" to "或"
+            )) {
                 reset()
                 customGrouped(keys, groups)
                 val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
