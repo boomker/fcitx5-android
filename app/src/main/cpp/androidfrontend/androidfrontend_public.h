@@ -17,8 +17,10 @@
 // The IO worker only reads a shared snapshot. The dispatcher publishes a
 // change after the worker finishes and serializes it with edits and reloads.
 struct BlockedCandidateUpdate {
-    std::function<bool()> save;
-    std::function<void()> publish;
+    using Selection = std::unordered_set<std::string>;
+    std::function<bool(const Selection &)> save;
+    std::function<void(const Selection &)> publish;
+    Selection removals;
 };
 
 typedef std::function<void(const std::vector<CandidateEntity> &, const int)> CandidateListCallback;
@@ -95,8 +97,8 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedCandidates,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, addBlockedCandidate,
                              bool(const std::string &, bool, const std::string &, BlockedCandidateUpdate &))
 
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, unblockCandidate,
-                             bool(const std::string &, bool, const std::string &, BlockedCandidateUpdate &))
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, prepareUnblock,
+                             bool(const std::string &, bool, BlockedCandidateUpdate &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, blockCandidate,
                              bool(const std::string &, const std::string &, BlockedCandidateUpdate &))

@@ -97,6 +97,9 @@ object FcitxDaemon {
             override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String) =
                 realFcitx.addBlockedCandidate(scheme, prediction, text)
 
+            override suspend fun unblockCandidates(scheme: String, prediction: Boolean, words: List<String>) =
+                realFcitx.unblockCandidates(scheme, prediction, words)
+
             override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String) =
                 realFcitx.unblockCandidate(scheme, prediction, text)
 

@@ -172,6 +172,8 @@ interface FcitxAPI {
     /** The settings page may manage a scheme other than the active input method. */
     suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String>
     suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean
+    /** Remove the selection in a single atomic update of one scheme and candidate type. */
+    suspend fun unblockCandidates(scheme: String, prediction: Boolean, words: List<String>): Boolean
     suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String): Boolean
 
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>

@@ -10,13 +10,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.allViews
 import androidx.navigation.fragment.NavHostFragment
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.tabs.TabLayout
 import java.io.File
 import java.util.concurrent.FutureTask
@@ -38,7 +38,7 @@ class BlockedWordsSettingsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun unblockOneRowFromSchemeSettingsKeepsOtherListsIntact() = runBlocking {
+    fun batchRemovalUsesOnlyCheckedWordsInTheCurrentSchemeAndTab() = runBlocking {
         val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val file = File(root, "config/conf/blocked-candidates.conf")
@@ -104,9 +104,9 @@ class BlockedWordsSettingsTest {
                 await { selected(index) }
             }
 
-            fun checkButton(button: MaterialButton, label: Int) {
+            fun checkButton(button: MaterialButton, label: String) {
                 assertTrue(button.isShown && button.isEnabled && button.isClickable)
-                assertEquals(host.getString(label), button.text.toString())
+                assertEquals(label, button.text.toString())
                 assertTrue(button.icon != null)
                 val background = requireNotNull(button.backgroundTintList).defaultColor
                 val contrast = ColorUtils.calculateContrast(button.currentTextColor, background)
@@ -171,33 +171,68 @@ class BlockedWordsSettingsTest {
             select(0)
             await { titles(0).size == 2 && titles(1) == listOf("好") }
             instrumentation.waitForIdleSync()
-            fun clickWord(groupIndex: Int) {
-                await {
-                    if (!selected(groupIndex)) return@await false
-                    val list = list(groupIndex) ?: return@await false
-                    if (list.isAnimating || list.hasPendingAdapterUpdates()) return@await false
-                    val rows = titles(groupIndex)
-                    val index = rows.indices.single { rows[it] == "好" }
-                    val target = list.findViewHolderForAdapterPosition(index)?.itemView
-                        ?: return@await false
-                    assertTrue(target.allViews.filterIsInstance<TextView>()
-                        .any { it.text == "好" && it.isShown })
-                    val button = target.findViewById<MaterialButton>(R.id.unblock_candidate)
-                    checkButton(button, R.string.unblock_candidate)
-                    button.performClick()
+            fun selectAll(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialCheckBox>(R.id.select_all_blocked_words)
+            fun remove(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialButton>(R.id.remove_selected_blocked_words)
+            fun checkSelection(index: Int, count: Int) {
+                val button = remove(index)
+                if (count == 0) {
+                    assertTrue(!button.isShown)
+                    assertEquals(MaterialCheckBox.STATE_UNCHECKED, selectAll(index).checkedState)
+                } else {
+                    checkButton(button, host.getString(R.string.remove_selected_blocked_words, count))
+                    val state = if (count == titles(index).size) MaterialCheckBox.STATE_CHECKED
+                        else MaterialCheckBox.STATE_INDETERMINATE
+                    assertEquals(state, selectAll(index).checkedState)
                 }
             }
-            clickWord(0)
+            fun toggle(index: Int, word: String, checked: Boolean) {
+                await {
+                    if (!selected(index)) return@await false
+                    val recycler = list(index) ?: return@await false
+                    if (recycler.hasPendingAdapterUpdates()) return@await false
+                    val position = titles(index).indexOf(word)
+                    if (position < 0) return@await false
+                    val row = recycler.findViewHolderForAdapterPosition(position)?.itemView
+                        as? MaterialCheckBox ?: return@await false
+                    assertEquals(word, row.text.toString())
+                    assertTrue(row.isShown && row.performClick())
+                    assertEquals(checked, row.isChecked)
+                    true
+                }
+            }
+            onMain { checkSelection(0, 0) }
+            toggle(0, "好", true)
+            onMain {
+                checkSelection(0, 1)
+                assertEquals(listOf("你好", "好"), titles(0))
+            }
+            select(1)
+            onMain { checkSelection(1, 0) }
+            select(0)
+            onMain {
+                checkSelection(0, 1)
+                assertTrue(selectAll(0).performClick())
+                checkSelection(0, 2)
+                assertTrue(selectAll(0).performClick())
+                checkSelection(0, 0)
+            }
+            toggle(0, "好", true)
+            onMain { assertTrue(remove(0).performClick()) }
             await { titles(0) == listOf("你好") && titles(1) == listOf("好") }
+            onMain { checkSelection(0, 0) }
             instrumentation.waitForIdleSync()
             select(1)
-            clickWord(1)
+            toggle(1, "好", true)
+            onMain { assertTrue(remove(1).performClick()) }
             await { titles(1) == listOf(host.getString(R.string.no_blocked_words)) }
+            onMain { assertTrue(!selectAll(1).isShown && !remove(1).isShown) }
             fun addDialog(query: String): AlertDialog = onMain {
                 search.setQuery(query, false)
                 val page = current() as BlockedWordsFragment
                 val button = page.requireView().findViewById<MaterialButton>(R.id.add_blocked_word)
-                checkButton(button, R.string.add)
+                checkButton(button, host.getString(R.string.add))
                 assertTrue(button.performClick())
                 page.childFragmentManager.executePendingTransactions()
                 (page.childFragmentManager.findFragmentByTag("addWord") as BlockedWordsFragment.AddWordDialog)
@@ -252,6 +287,29 @@ class BlockedWordsSettingsTest {
             await { titles(1).size == 1000 }
             instrumentation.waitForIdleSync()
             onMain { assertTrue(requireNotNull(list(1)).childCount in 1 until 1000) }
+            // A new query clears a previous selection, including recycled rows.
+            onMain {
+                assertTrue(selectAll(1).performClick())
+                checkSelection(1, 1000)
+                largeSearch.setQuery("测试99", false)
+            }
+            await { titles(1).size == 11 }
+            onMain {
+                checkSelection(1, 0)
+                assertTrue(selectAll(1).performClick())
+                checkSelection(1, 11)
+            }
+            toggle(1, "测试99", false)
+            onMain {
+                checkSelection(1, 10)
+                assertTrue(remove(1).performClick())
+            }
+            await { titles(1) == listOf("测试99") }
+            onMain {
+                checkSelection(1, 0)
+                largeSearch.setQuery("", false)
+            }
+            await { titles(1).size == 990 }
             open(custom)
             select(1)
             await { titles(1) == listOf("自定义") }
@@ -264,6 +322,8 @@ class BlockedWordsSettingsTest {
                 assertEquals(listOf("你好", "测试AbC"), getBlockedCandidates("pinyin", false))
                 assertEquals(listOf("你好"), getBlockedCandidates("pinyin", true))
                 assertEquals(listOf("好"), getBlockedCandidates("shuangpin-xiaohe", false))
+                assertEquals((1..989).map { "测试$it" }.plus("测试1000").sorted(),
+                    getBlockedCandidates("shuangpin-xiaohe", true))
             }
         } finally {
             onMain { activity?.finish() }

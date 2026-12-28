@@ -322,18 +322,21 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     // Keep the caller suspended through the atomic save, but let the dispatcher
     // process keys while the snapshot is written. Once admitted, a write must
     // be finalized even if the settings screen or IME gets dismissed.
-    private suspend fun changeBlockedCandidates(prepare: () -> Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            blockedCandidateMutex.withLock {
-                if (!isReady) return@withLock false
-                withContext(NonCancellable) write@{
-                    if (!withFcitxContext { prepare() }) return@write false
-                    val saved = persistBlockedCandidates()
-                    withFcitxContext { finishBlockedCandidates(saved) }
-                    saved
-                }
+    private suspend fun changeBlockedCandidates(
+        removals: List<String> = emptyList(),
+        prepare: () -> Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val encoded = removals.map { it.encodeToByteArray() }.toTypedArray()
+        blockedCandidateMutex.withLock {
+            if (!isReady) return@withLock false
+            withContext(NonCancellable) write@{
+                if (!withFcitxContext { prepare() }) return@write false
+                val saved = persistBlockedCandidates(encoded)
+                withFcitxContext { finishBlockedCandidates(saved) }
+                saved
             }
         }
+    }
 
     override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String> =
         withContext(Dispatchers.Default) {
@@ -349,8 +352,11 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         }
 
     override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
-        changeBlockedCandidates {
-            unblockFcitxCandidate(scheme.encodeToByteArray(), prediction, text.encodeToByteArray())
+        unblockCandidates(scheme, prediction, listOf(text))
+
+    override suspend fun unblockCandidates(scheme: String, prediction: Boolean, words: List<String>): Boolean =
+        words.isEmpty() || changeBlockedCandidates(words) {
+            prepareFcitxUnblock(scheme.encodeToByteArray(), prediction)
         }
 
     override suspend fun getCandidateActions(idx: Int): Array<CandidateAction> =
@@ -626,7 +632,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         external fun getFcitxBlockedCandidates(scheme: ByteArray, prediction: Boolean): Array<String>?
 
         @JvmStatic
-        external fun persistBlockedCandidates(): Boolean
+        external fun persistBlockedCandidates(removals: Array<ByteArray>): Boolean
 
         @JvmStatic
         external fun finishBlockedCandidates(saved: Boolean)
@@ -635,7 +641,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         external fun addFcitxBlockedCandidate(scheme: ByteArray, prediction: Boolean, text: ByteArray): Boolean
 
         @JvmStatic
-        external fun unblockFcitxCandidate(scheme: ByteArray, prediction: Boolean, text: ByteArray): Boolean
+        external fun prepareFcitxUnblock(scheme: ByteArray, prediction: Boolean): Boolean
 
         @JvmStatic
         external fun getFcitxCandidateActions(idx: Int): Array<CandidateAction>?

@@ -7,6 +7,7 @@
 #define FCITX5_ANDROID_ANDROIDFRONTEND_H
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <fcitx/instance.h>
@@ -28,8 +29,7 @@ public:
     std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) const;
     bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text,
                              BlockedCandidateUpdate &update);
-    bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text,
-                          BlockedCandidateUpdate &update);
+    bool prepareUnblock(const std::string &scheme, bool prediction, BlockedCandidateUpdate &update);
     bool usesCandidateViewportPolicy() const;
     const std::unordered_set<std::string> *pinyinBlockedWords(InputContext *ic, uint64_t &version) const;
     std::string candidateBlockScope() const;
@@ -109,7 +109,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedCandidates);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, addBlockedCandidate);
-    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, unblockCandidate);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, prepareUnblock);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, blockCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerCandidateAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerTabAction);
@@ -129,8 +129,8 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
 
-    bool prepareBlockedCandidate(const std::string &scope, const std::string &text,
-                                 bool remove, BlockedCandidateUpdate &update);
+    bool prepareBlockedCandidate(const std::string &scope, const std::optional<std::string> &addition,
+                                 BlockedCandidateUpdate &update);
     uint64_t blockedVersion_ = 0;
     using BlockedWords = std::unordered_map<std::string, std::unordered_set<std::string>>;
     std::shared_ptr<BlockedWords> blockedCandidates_;

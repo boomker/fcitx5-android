@@ -38,6 +38,49 @@ class BlockedCandidatePersistenceTest {
     }
 
     @Test
+    fun batchRemovalIsScopedAndSurvivesReload() = withBlockFile { file ->
+        val words = List(1000) { "屏蔽$it" } + "𠀀"
+        file.parentFile!!.mkdirs()
+        file.writeText("[Candidate:pinyin]\n" +
+            words.mapIndexed { i, word -> "$i=$word" }.joinToString("\n") +
+            "\n[Prediction:pinyin]\n0=屏蔽0\n[Candidate:shuangpin-xiaohe]\n0=屏蔽0\n")
+        reloadConfig()
+        assertTrue(unblockCandidates("pinyin", false, emptyList()))
+        assertTrue(unblockCandidates("pinyin", false, words.dropLast(2) + listOf("𠀀", "屏蔽0", "缺失")))
+        assertEquals(listOf("屏蔽999"), getBlockedCandidates("pinyin", false))
+        reloadConfig()
+        assertEquals(listOf("屏蔽999"), getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("屏蔽0"), getBlockedCandidates("shuangpin-xiaohe", false))
+        assertEquals(listOf("屏蔽0"), getBlockedCandidates("pinyin", true))
+        assertTrue(unblockCandidates("pinyin", true, listOf("屏蔽0")))
+        reloadConfig()
+        assertTrue(getBlockedCandidates("pinyin", true).isEmpty())
+        assertEquals(listOf("屏蔽999"), getBlockedCandidates("pinyin", false))
+    }
+
+    @Test
+    fun failedBatchRemovalKeepsEveryWordAndCanBeRetried() = withBlockFile { file ->
+        val words = listOf("一", "三", "二")
+        words.forEach { assertTrue(addBlockedCandidate("pinyin", false, it)) }
+        val saved = file.readBytes()
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(unblockCandidates("pinyin", false, words))
+            assertEquals(words, getBlockedCandidates("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertFalse(unblockCandidates("pinyin", false, listOf("一", "")))
+        reloadConfig()
+        assertEquals(words, getBlockedCandidates("pinyin", false))
+        assertTrue(unblockCandidates("pinyin", false, words))
+        reloadConfig()
+        assertTrue(getBlockedCandidates("pinyin", false).isEmpty())
+    }
+
+    @Test
     fun failedAtomicSaveDoesNotPublishAnEdit() = withBlockFile { file ->
         assertTrue(addBlockedCandidate("pinyin", false, "保留"))
         val saved = file.readBytes()

@@ -813,6 +813,7 @@
     <string name="manage_blocked_words">ブロックした単語の管理</string>
     <string name="blocked_regular_candidates">通常の候補</string>
     <string name="blocked_predictions">予測候補</string>
+    <string name="remove_selected_blocked_words">選択項目を削除（%1$d）</string>
     <string name="unblock_candidate">削除</string>
     <string name="no_blocked_words">ブロックした単語はありません</string>
     <string name="block_candidate">候補をブロック</string>

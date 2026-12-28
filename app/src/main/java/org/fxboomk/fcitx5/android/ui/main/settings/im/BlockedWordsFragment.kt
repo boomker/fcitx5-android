@@ -24,6 +24,8 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +46,6 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
     private val viewModel: MainViewModel by activityViewModels()
     private val args by lazyRoute<SettingsRoute.BlockedWords>()
     private val state = MutableStateFlow(Words())
-    private val unblocking = mutableSetOf<Pair<Boolean, String>>()
     private var mediator: TabLayoutMediator? = null
 
     private data class Words(
@@ -120,24 +121,6 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
         state.value = Words(regular, predictions, state.value.query)
     }
 
-    private fun unblock(prediction: Boolean, word: String) {
-        // A previous diff can still be visible while the next query is running.
-        val words = state.value
-        if (!word.contains(words.query, ignoreCase = true) || word !in words.forType(prediction)) return
-        val key = prediction to word
-        if (!unblocking.add(key)) return
-        viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
-            try {
-                val saved = viewModel.fcitx.runOnReady {
-                    unblockCandidate(args.uniqueName, prediction, word)
-                }
-                if (saved) reload() else requireContext().toast(R.string.save_failed)
-            } finally {
-                unblocking.remove(key)
-            }
-        }
-    }
-
     class WordListFragment : Fragment(R.layout.blocked_words_list) {
         val prediction get() = requireArguments().getBoolean("prediction")
 
@@ -146,8 +129,63 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
             val parent = requireParentFragment() as BlockedWordsFragment
             val list = view.findViewById<RecyclerView>(R.id.blocked_words_list)
             val empty = view.findViewById<TextView>(R.id.blocked_words_empty)
-            val adapter = WordAdapter { word ->
-                if (isResumed) parent.unblock(prediction, word)
+            val controls = view.findViewById<View>(R.id.blocked_words_selection)
+            val all = view.findViewById<MaterialCheckBox>(R.id.select_all_blocked_words)
+            val remove = view.findViewById<MaterialButton>(R.id.remove_selected_blocked_words)
+            val selected = mutableSetOf<String>()
+            var displayed: Words? = null
+            var saving = false
+
+            // While a filter or a diff is pending, the old rows may still be visible.
+            fun canEdit() = isResumed && !saving && displayed == parent.state.value
+
+            fun updateControls() {
+                val count = selected.size
+                all.isEnabled = !saving
+                all.checkedState = when (count) {
+                    0 -> MaterialCheckBox.STATE_UNCHECKED
+                    list.adapter?.itemCount -> MaterialCheckBox.STATE_CHECKED
+                    else -> MaterialCheckBox.STATE_INDETERMINATE
+                }
+                remove.isVisible = count > 0
+                remove.isEnabled = !saving && count > 0
+                if (count > 0) remove.text = getString(R.string.remove_selected_blocked_words, count)
+            }
+
+            val adapter = WordAdapter(selected) { word ->
+                if (canEdit()) {
+                    if (!selected.add(word)) selected.remove(word)
+                    updateControls()
+                }
+            }
+            all.setOnClickListener {
+                if (canEdit()) {
+                    if (selected.size == adapter.itemCount) selected.clear()
+                    else selected.addAll(adapter.currentList)
+                    adapter.notifyItemRangeChanged(0, adapter.itemCount)
+                }
+                updateControls()
+            }
+            remove.setOnClickListener {
+                if (!canEdit() || selected.isEmpty()) return@setOnClickListener
+                val words = selected.toList()
+                saving = true
+                updateControls()
+                viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
+                    try {
+                        val saved = parent.viewModel.fcitx.runOnReady {
+                            unblockCandidates(parent.args.uniqueName, prediction, words)
+                        }
+                        if (saved) {
+                            parent.reload()
+                        } else {
+                            requireContext().toast(R.string.save_failed)
+                        }
+                    } finally {
+                        saving = false
+                        updateControls()
+                    }
+                }
             }
             list.applyNavBarInsetsBottomPadding()
             list.itemAnimator = null
@@ -157,6 +195,13 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                 viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     parent.state.collectLatest { words ->
                         val source = words.forType(prediction)
+                        val previous = displayed
+                        if (selected.isNotEmpty() && (previous?.query != words.query ||
+                                previous.forType(prediction) != source)) {
+                            selected.clear()
+                            adapter.notifyItemRangeChanged(0, adapter.itemCount)
+                            updateControls()
+                        }
                         val matches = if (words.query.isEmpty()) source else withContext(Dispatchers.Default) {
                             source.filter {
                                 ensureActive()
@@ -164,6 +209,10 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                             }
                         }
                         adapter.submitList(matches) {
+                            if (parent.state.value != words) return@submitList
+                            displayed = words
+                            controls.isVisible = matches.isNotEmpty()
+                            updateControls()
                             empty.isVisible = matches.isEmpty()
                             if (matches.isEmpty()) {
                                 empty.setText(
@@ -178,26 +227,28 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
         }
     }
 
-    private class WordAdapter(private val unblock: (String) -> Unit) :
-        ListAdapter<String, WordAdapter.Holder>(object : DiffUtil.ItemCallback<String>() {
-            override fun areItemsTheSame(oldItem: String, newItem: String) = oldItem == newItem
-            override fun areContentsTheSame(oldItem: String, newItem: String) = oldItem == newItem
-        }) {
-        class Holder(view: View) : RecyclerView.ViewHolder(view) {
-            val word: TextView = view.findViewById(R.id.blocked_word)
-            val button: View = view.findViewById(R.id.unblock_candidate)
-        }
+    private class WordAdapter(
+        private val selected: Set<String>,
+        private val toggle: (String) -> Unit
+    ) : ListAdapter<String, WordAdapter.Holder>(object : DiffUtil.ItemCallback<String>() {
+        override fun areItemsTheSame(oldItem: String, newItem: String) = oldItem == newItem
+        override fun areContentsTheSame(oldItem: String, newItem: String) = oldItem == newItem
+    }) {
+        class Holder(val word: MaterialCheckBox) : RecyclerView.ViewHolder(word)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val inflater = LayoutInflater.from(parent.context)
-            return Holder(inflater.inflate(R.layout.preference_unblock_candidate, parent, false))
+            return Holder(inflater.inflate(R.layout.blocked_word_item, parent, false) as MaterialCheckBox)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val word = getItem(position)
             holder.word.text = word
-            holder.itemView.setOnClickListener { unblock(word) }
-            holder.button.setOnClickListener { unblock(word) }
+            holder.word.isChecked = word in selected
+            holder.word.setOnClickListener {
+                if (holder.bindingAdapterPosition != RecyclerView.NO_POSITION) toggle(word)
+                holder.word.isChecked = word in selected
+            }
         }
     }
 

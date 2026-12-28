@@ -1,15 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/blocked_words_list"
+    <LinearLayout
+        android:id="@+id/blocked_words_selection"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+        android:layout_height="wrap_content"
+        android:background="@color/blocked_words_unblock_background"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="16dp"
+        android:visibility="gone">
+
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/select_all_blocked_words"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="52dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
+            android:saveEnabled="false"
+            android:text="@android:string/selectAll"
+            android:textColor="@color/blocked_words_accent"
+            app:buttonIcon="@drawable/blocked_words_partial_selection"
+            app:buttonIconTint="@color/blocked_words_accent"
+            app:buttonTint="@color/blocked_words_accent" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/remove_selected_blocked_words"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:textAllCaps="false"
+            android:textColor="@color/blocked_words_on_accent"
+            android:visibility="gone"
+            app:backgroundTint="@color/blocked_words_accent"
+            app:cornerRadius="20dp"
+            app:icon="@drawable/ic_baseline_delete_24"
+            app:iconGravity="textStart"
+            app:iconPadding="4dp"
+            app:iconSize="18dp"
+            app:iconTint="@color/blocked_words_on_accent" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/blocked_words_empty"
@@ -18,4 +59,11 @@
         android:padding="16dp"
         android:textAppearance="@style/TextAppearance.AppCompat.Subhead"
         android:visibility="gone" />
-</FrameLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/blocked_words_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+</LinearLayout>
