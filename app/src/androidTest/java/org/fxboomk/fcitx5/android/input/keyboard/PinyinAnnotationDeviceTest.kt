@@ -92,7 +92,7 @@ class PinyinAnnotationDeviceTest {
         withIme(XIAOHE) {
             annotationMode(XIAOHE, ALL)
             annotationPlacement(XIAOHE, TOP)
-            val corrections = candidates("fm").filter { it.isFallback || it.isDeferredFallback }
+            val corrections = candidates("fm").filter { it.isFallback || it.isDeferredCorrection }
             assertTrue(corrections.isNotEmpty())
             val singles = corrections.filter { it.text.codePointCount(0, it.text.length) == 1 }
             assertTrue(singles.isNotEmpty())
@@ -221,7 +221,7 @@ class PinyinAnnotationDeviceTest {
     fun shuangpinCorrectionsRespectAnnotationModesWithoutChangingOrder() = withIme(XIAOHE) {
         annotationMode(XIAOHE, ALL)
         val all = candidates("fm")
-        val corrections = all.filter { it.isFallback || it.isDeferredFallback }
+        val corrections = all.filter { it.isFallback || it.isDeferredCorrection }
         assertTrue("The real xiaohe engine did not produce a correction group for fm", corrections.isNotEmpty())
         val singleCorrections = corrections.filter { it.text.codePointCount(0, it.text.length) == 1 }
         assertTrue("The real xiaohe correction group contains no single characters", singleCorrections.isNotEmpty())
@@ -238,7 +238,7 @@ class PinyinAnnotationDeviceTest {
 
         annotationMode(XIAOHE, AUTO)
         val automatic = candidates("fm")
-        val polyphonicCorrections = automatic.filter { it.isFallback || it.isDeferredFallback }
+        val polyphonicCorrections = automatic.filter { it.isFallback || it.isDeferredCorrection }
         assertEquals("Only polyphonic characters changed the correction group", corrections.map { it.text },
             polyphonicCorrections.map { it.text })
         for (correction in polyphonicCorrections) {
@@ -250,7 +250,7 @@ class PinyinAnnotationDeviceTest {
         }
 
         annotationMode(XIAOHE, NONE)
-        val hidden = candidates("fm").filter { it.isFallback || it.isDeferredFallback }
+        val hidden = candidates("fm").filter { it.isFallback || it.isDeferredCorrection }
         assertEquals(corrections.map { it.text }, hidden.map { it.text })
         assertTrue("Disabled annotation left correction pinyin visible", hidden.all { it.comment.isEmpty() })
     }

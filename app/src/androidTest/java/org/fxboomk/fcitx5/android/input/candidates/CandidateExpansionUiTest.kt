@@ -764,6 +764,19 @@ class CandidateExpansionUiTest {
     }
 
     @Test
+    fun rareReadingSkipsTheVisibleRowButCommitsFromExpansion() = withEditor { session ->
+        session.type("cen")
+        await("settled cen row", diagnostics = { session.rowDiagnostics() }) {
+            session.visibleTexts().firstOrNull() == "岑" && !session.row.isLayoutRequested
+        }
+        onMain { assertFalse("参 must stay off the cen row", "参" in session.visibleTexts()) }
+        val expanded = session.expand()
+        val rare = session.expandedHolder(expanded, "参")
+        onMain { assertTrue(rare.candidate.isDeferredFallback) }
+        session.expectCommit("参", rare.itemView)
+    }
+
+    @Test
     fun hiddenSourceEmojisRenderTogetherAndTapTheMappedChoice() = withEditor { session ->
         session.type("cha")
         session.constrainRow((96 * context.resources.displayMetrics.density).toInt())

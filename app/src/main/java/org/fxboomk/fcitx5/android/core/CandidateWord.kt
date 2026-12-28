@@ -12,7 +12,7 @@ data class CandidateWord @JvmOverloads constructor(
     val spaceBetweenComment: Boolean = true,
     /** Default recovery placement hint; adaptive corrections retain their native rank. */
     val isFallback: Boolean = false,
-    /** Manually deferred recovery: omit it from the initial row, keep it in later candidates. */
+    /** Omit this candidate from the initial row and keep it available in expansion. */
     val isDeferredFallback: Boolean = false,
     /** Original engine index when a UI row changes candidate order. */
     val nativeIndex: Int = -1,
@@ -36,6 +36,8 @@ data class CandidateWord @JvmOverloads constructor(
     val isPreferredFallback: Boolean = false,
     /** Lua-generated alternatives retain their consecutive engine order across rows. */
     val isLuaCandidate: Boolean = false,
+    /** This off-page candidate belongs to the Shuangpin correction group. */
+    val isDeferredCorrection: Boolean = false,
 ) {
     val topPinyinAnnotation: String?
         get() = if (isPinyinAnnotationOnTop && displayComment == null) {

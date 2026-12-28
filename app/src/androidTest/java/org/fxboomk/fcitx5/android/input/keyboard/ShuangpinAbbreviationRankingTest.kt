@@ -161,6 +161,71 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
+    fun learnedRareReadingReturnsToTheFirstPageUntilForgotten() = withIsolatedLearning { scene ->
+        // Xiaohe ce, vd and ze all offer 侧, with three distinct readings.
+        scene.candidates("ce")
+        scene.choose("侧")
+        assertTrue(scene.candidates("vd").first { it.text == "侧" }.isDeferredFallback)
+        scene.choose("侧")
+
+        // Keep both selections in one history sentence without resetting
+        // between commits. The second commit must not hide the first choice.
+        scene.api {
+            setImConfig(scene.inputMethodName, getImConfig(scene.inputMethodName)["cfg"].deepCopy().apply {
+                getOrCreate("KeepCurrentContext").value = "True"
+            })
+            assertEquals("True", getImConfig(scene.inputMethodName)["cfg"]["KeepCurrentContext"].value)
+        }
+        assertTrue(scene.candidates("ba").first { it.text == "伯" }.isDeferredFallback)
+        scene.choose("伯")
+        scene.api {
+            for (key in "ni") {
+                sendKey(key, states = KeyStates.Virtual.states)
+                sendKey(key, states = KeyStates.Virtual.states, up = true)
+            }
+        }
+        scene.choose("你")
+
+        suspend fun checkLearned() {
+            val words = scene.candidates("vd")
+            assertTrue("Learned zhai missing from first page: " + words.take(6),
+                words.filterNot { it.isDeferredFallback }.take(5).any { it.text == "侧" })
+            assertTrue(scene.candidates("ze").first { it.text == "侧" }.isDeferredFallback)
+            val ba = scene.candidates("ba").filterNot { it.isDeferredFallback }
+            assertTrue("Learned ba missing from first page: " + ba.take(6),
+                ba.take(5).any { it.text == "伯" })
+        }
+        checkLearned()
+        scene.api { reset() }
+        FcitxDaemon.stopFcitx()
+        FcitxDaemon.startFcitx()
+        scene.activate()
+        checkLearned()
+
+        scene.candidates("ze")
+        scene.choose("侧")
+        val learned = scene.candidates("vd")
+        val index = learned.indexOfFirst { it.text == "侧" }
+        assertTrue(index >= 0)
+        scene.api {
+            val native = learned[index].nativeIndex.takeIf { it >= 0 } ?: index
+            val forget = getCandidateActions(native).single { it.id == 0 }
+            triggerCandidateAction(native, forget.id, true)
+        }
+        suspend fun checkForgotten() {
+            assertTrue(scene.candidates("vd").first { it.text == "侧" }.isDeferredFallback)
+            assertFalse(scene.candidates("ze").first { it.text == "侧" }.isDeferredFallback)
+            assertTrue(scene.candidates("ba").take(5).any { it.text == "伯" })
+        }
+        checkForgotten()
+        scene.api { reset() }
+        FcitxDaemon.stopFcitx()
+        FcitxDaemon.startFcitx()
+        scene.activate()
+        checkForgotten()
+    }
+
+    @Test
     fun oneLearnedCompletionCanOutrankTheBestThreeInitialAbbreviation() = withIsolatedLearning { scene ->
         val before = scene.candidates("wum")
         assertEquals("为什么", before.bestAbbreviation().text)

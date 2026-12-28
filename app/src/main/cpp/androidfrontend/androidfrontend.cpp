@@ -31,6 +31,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
                              bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsPreferredFallback,
                              bool(const fcitx::CandidateWord *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsShuangpinCorrection,
+                             bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsLua,
                              bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshCandidatePreedit,
@@ -93,6 +95,7 @@ class AndroidInputContext : public InputContextV2 {
     bool pinyinAnnotationPlacementApiMissing_ = false;
     bool pinyinPreferredFallbackApiMissing_ = false;
     bool pinyinLuaCandidateApiMissing_ = false;
+    bool pinyinCorrectionApiMissing_ = false;
     std::weak_ptr<CandidateList> revisionCandidateList_;
     std::uint64_t viewportGeneration_ = 0;
     std::weak_ptr<CandidateList> viewportCandidateList_;
@@ -720,6 +723,23 @@ private:
                 pinyinPreferredFallbackApiMissing_ = true;
                 FCITX_WARN() << "Pinyin addon does not provide candidateIsPreferredFallback; "
                                 "keeping normal correction placement.";
+            }
+        }
+        if (entity.isDeferredFallback && !pinyinCorrectionApiMissing_) {
+            if (auto *addon = candidateViewportAddon()) {
+                try {
+                    entity.isDeferredCorrection =
+                        addon->call<IPinyinEngine::candidateIsShuangpinCorrection>(&candidate);
+                } catch (const std::runtime_error &error) {
+                    if (std::string_view(error.what()) !=
+                        IPinyinEngine::candidateIsShuangpinCorrection::Name::data()) {
+                        throw;
+                    }
+                    // Older optional addons still supply the off-page flag.
+                    pinyinCorrectionApiMissing_ = true;
+                    FCITX_WARN() << "Pinyin addon does not provide candidateIsShuangpinCorrection; "
+                                    "deferred candidates retain placement without correction metadata.";
+                }
             }
         }
         entity.isLuaCandidate = isLuaCandidate(candidate);

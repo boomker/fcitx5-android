@@ -129,6 +129,7 @@ public:
     bool isPinyinAnnotationOnTop = false;
     bool isPreferredFallback = false;
     bool isLuaCandidate = false;
+    bool isDeferredCorrection = false;
 
     explicit CandidateEntity(std::string label, std::string text, std::string comment) :
             label(std::move(label)),

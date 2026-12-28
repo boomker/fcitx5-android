@@ -31,10 +31,14 @@ import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.data.pinyin.dict.TextDictionary
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaDateTime
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPlugin
+import org.fxboomk.fcitx5.android.input.plugin.lua.LuaPluginStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 /** Verify ordinary 26-key input uses the same ordered confirmations as 18-key. */
@@ -127,6 +131,61 @@ class Shuangpin26PreeditTest {
     }
 
     @Test
+    fun rareReadingsStayOffTheFirstRowAndCommitFromExpansion() = withIme("pinyin") {
+        for ((code, word) in listOf(
+            "bo" to "般", "cen" to "参", "chong" to "种", "ga" to "夹",
+            "kuo" to "适", "zuan" to "赚", "ze" to "侧", "zhai" to "择",
+        )) {
+            reset()
+            typeCode(code)
+            val expanded = getExpandedCandidates(0, CANDIDATE_LIMIT, 0)
+            val rare = expanded.first { it.text == word }
+            assertTrue("$code / $word is eligible for the first row", rare.isDeferredFallback)
+            assertTrue("$code lost its normal candidates", expanded.any { !it.isDeferredFallback })
+            selectAndAssertCommit(rare.nativeIndex, word)
+        }
+    }
+
+    @Test
+    fun exactShortcutOverridesRareReadingInPreviewAndDefaultCommit() = withIme("pinyin", syllableBar = true) {
+        val store = LuaPluginStore.appStore()
+        val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        assumeFalse("Preserve an imported date plugin", store.entries(assets::open).any {
+            it.builtin == LuaPlugin.Date && it.imported
+        })
+        val original = store.dateTime()
+        val enabled = LuaPlugin.Date in store.enabled()
+        val reload = FcitxDaemon::applyLuaPlugins
+        try {
+            store.setDateTime(LuaDateTime(dateCode = "cen"), reload)
+            store.setEnabled(LuaPlugin.Date, true, reload)
+            setImConfig("pinyin", getImConfig("pinyin")["cfg"].deepCopy().apply {
+                getOrCreate("SwitchInputMethodBehavior").value = "Commit default selection"
+            })
+            typeCode("cen")
+            val first = getCandidates(0, 1).single()
+            assertTrue("Expected a date shortcut for cen: $first", first.isLuaCandidate)
+            assertTrue(first.text.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
+            awaitCode(first.text)
+            coroutineScope {
+                val commit = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(EVENT_TIMEOUT_MS) {
+                        eventFlow.filterIsInstance<FcitxEvent.CommitStringEvent>().first().data.text
+                    }
+                }
+                activateIme("keyboard-us")
+                assertEquals(first.text, commit.await())
+            }
+        } finally {
+            try {
+                store.setDateTime(original, reload)
+            } finally {
+                store.setEnabled(LuaPlugin.Date, enabled, reload)
+            }
+        }
+    }
+
+    @Test
     fun zhaiKeepsTheRareReadingSelectableAndZaoReplacesZaiUntilUndo() =
         withIme("pinyin", syllableBar = true) {
             typeCode("zhai")
@@ -134,6 +193,7 @@ class Shuangpin26PreeditTest {
             val candidates = allCandidates()
             val index = candidates.indexOfFirst { it.text == "侧" }
             assertTrue("Expected 侧 after the first candidate: $candidates", index > 0)
+            assertTrue("侧 must stay off the zhai homepage", candidates[index].isDeferredFallback)
             selectAndAssertCommit(candidates[index].nativeIndex.takeIf { it >= 0 } ?: index, "侧")
             reset()
             typeCode("zai")
@@ -342,7 +402,7 @@ class Shuangpin26PreeditTest {
         assertFalse("The complete primary correction was marked deferred", main.value.isDeferredFallback)
         assertEquals("The recovery must consume both syllables", 2,
             Character.codePointCount(main.value.text, 0, main.value.text.length))
-        val group = candidates.filter { it.isFallback || it.isDeferredFallback }
+        val group = candidates.filter { it.isFallback || it.isDeferredCorrection }
         assertTrue("The recovery alternatives exceeded their limit", group.size in 1..3)
         assertEquals("Recovery alternatives duplicated a word and reading", group.size,
             group.map { it.text to it.comment }.distinct().size)
@@ -398,7 +458,7 @@ class Shuangpin26PreeditTest {
         typeCode("fqyi")
         awaitCode("fqyi")
         assertFalse("Disabled correction still generated a complete recovery",
-            getCandidates(0, CANDIDATE_LIMIT).any { it.isFallback || it.isDeferredFallback })
+            getCandidates(0, CANDIDATE_LIMIT).any { it.isFallback || it.isDeferredCorrection })
         assertFalse("Disabled correction still offered fei for fq",
             inputPanelCached.tabs.any { it.id >= 0 && it.text == "fei" })
     }

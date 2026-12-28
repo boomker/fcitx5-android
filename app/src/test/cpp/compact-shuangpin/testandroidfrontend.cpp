@@ -8,6 +8,7 @@
 #include <fcitx-utils/eventdispatcher.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/testing.h>
+#include <fcitx-utils/utf8.h>
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <optional>
@@ -15,6 +16,7 @@
 #include <string_view>
 #include <vector>
 #include "../../../../../lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin/pinyinconfigmigration.h"
+#include "../../../../../lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin/rarepinyinreadings.h"
 
 // Compile the real frontend in one translation unit: helper-types.h currently
 // defines PagedCandidateEntity::Empty alongside its declarations.
@@ -290,8 +292,37 @@ int main() {
     FCITX_ASSERT(rankOf("不许") >= 0);
     frontend.resetInputContext();
 
+    // A short candidate list cannot rely on score alone to hide a reading.
+    const auto checkDeferred = [&](std::string_view keys, std::string_view words) {
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() > 0) << keys;
+      const auto *bulk = list->toBulk();
+      FCITX_ASSERT(bulk && !bulk->candidateFromAll(0).isDeferredFallback()) << keys;
+      for (const auto word : utf8::MakeUTF8StringViewRange(words)) {
+        bool found = false;
+        for (int i = 0; i < bulk->totalSize(); ++i) {
+          const auto &item = bulk->candidateFromAll(i);
+          if (item.isDeferredFallback() && item.text().toString() == word) {
+            found = true;
+            break;
+          }
+        }
+        FCITX_ASSERT(found) << keys << word;
+        for (int i = 0; i < list->size(); ++i) {
+          FCITX_ASSERT(list->candidate(i).text().toString() != word) << keys << word;
+        }
+      }
+    };
+    typeKeys("cf");
+    checkDeferred("cf", "参");
+    frontend.resetInputContext();
+    typeKeys("is");
+    checkDeferred("is", "种");
+    frontend.resetInputContext();
+
     // The uncommon zhai reading remains selectable in both 26-key schemes.
     typeKeys("vd");
+    checkDeferred("vd", "侧");
     FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
     frontend.resetInputContext();
     instance.setCurrentInputMethod(ic, "pinyin", true);
@@ -300,9 +331,33 @@ int main() {
     fullConfig.setValueByPath("Fuzzy/Correction", "QWERTY");
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), fullConfig);
+    for (const auto &[syllable, characters] : rarePinyinReadings) {
+      typeKeys(syllable);
+      checkDeferred(syllable, characters);
+      frontend.resetInputContext();
+    }
+    const auto checkCommonReading = [&](std::string_view keys, std::string_view word) {
+      typeKeys(keys);
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() && list->candidate(0).text().toString() == word)
+          << keys << word;
+      frontend.resetInputContext();
+    };
+    checkCommonReading("bore", "般若");
+    checkCommonReading("cenci", "参差");
+    checkCommonReading("cen'ci", "参差");
+    checkCommonReading("canjia", "参加");
+    checkCommonReading("zhongzi", "种子");
+    checkCommonReading("hang", "行");
+    checkCommonReading("xing", "行");
+    checkCommonReading("shuo", "说");
+    checkCommonReading("cen", "岑");
+    checkCommonReading("zuan", "钻");
+    checkCommonReading("cen'ci'bu'qi", "参差不齐");
     typeKeys("zhai");
     FCITX_ASSERT(rankOf("侧") > 0) << rankOf("侧");
     confirmProjected("zhai");
+    checkDeferred("zhai", "侧祭");
     FCITX_ASSERT(rankOf("侧") > 0);
     frontend.resetInputContext();
     typeKeys("ce");
@@ -382,6 +437,12 @@ int main() {
     instance.inputMethodEngine(ic)->setConfigForInputMethod(
         *instance.inputMethodEntry(ic), config);
     sendCompact(static_cast<KeySym>(0x0200e101));
+    // Grouped XC + FG also offers other readings. Only cen is constrained.
+    sendCompact(static_cast<KeySym>(0x0200e00e));
+    sendCompact(static_cast<KeySym>(0x0200e009));
+    confirmProjected("cen");
+    checkDeferred("cen", "参");
+    frontend.resetInputContext();
     // The WE key contains both the unfinished w and the complete vowel e.
     for (int index : {16, 4, 1}) {
       sendCompact(static_cast<KeySym>(0x0200e000 + index));
@@ -1045,6 +1106,119 @@ int main() {
     assertCompositionPunctuation("ke", false, FcitxKey_comma);
     assertCompositionPunctuation("ma", false, FcitxKey_period);
     FCITX_ASSERT(forwardedKeys == 5);
+
+    // Learn only after the checks that require a fresh history and commit log.
+    sendCompact(static_cast<KeySym>(0x0200e100));
+    instance.setCurrentInputMethod(ic, "pinyin", true);
+    RawConfig preview;
+    preview.setValueByPath("PreeditMode", "Commit preview");
+    preview.setValueByPath("SwitchInputMethodBehavior", "Commit default selection");
+    preview.setValueByPath("KeepCurrentContext", "True");
+    preview.setValueByPath("Prediction", "False");
+    const auto checkDefault = [&](std::string_view code, std::string_view first,
+                                  bool moveInside = false) {
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), preview);
+      typeKeys(code);
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() && list->candidate(0).text().toString() == first)
+          << code << first;
+      if (moveInside) {
+        // At zu|an the displayed candidates cover only the first segment.
+        for (int i = 0; i < 2; ++i) {
+          frontend.keyEvent(Key(FcitxKey_Left, KeyState::Virtual), false, 0);
+        }
+        FCITX_ASSERT(rankOf(first) == -1) << code << first;
+      }
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == first)
+          << code << ic->inputPanel().clientPreedit().toString();
+      const auto before = commits.size();
+      instance.setCurrentInputMethod(ic, "keyboard-us", true);
+      FCITX_ASSERT(commits.size() == before + 1 && commits.back() == first)
+          << code << commits.back();
+      instance.setCurrentInputMethod(ic, "pinyin", true);
+    };
+    checkDefault("cen", "岑");
+    checkDefault("zhai", "宅");
+    checkDefault("zuan", "钻");
+    checkDefault("zuan", "钻", true);
+    const auto chooseRare = [&](std::string_view keys, std::string_view word) {
+      typeKeys(keys);
+      const auto words = frontend.getCandidates(0, 512);
+      const auto match = std::find_if(words.begin(), words.end(), [&](const auto &item) {
+        return item.text == word && item.isDeferredFallback;
+      });
+      FCITX_ASSERT(match != words.end()) << keys << word;
+      const auto before = commits.size();
+      FCITX_ASSERT(frontend.selectCandidate(static_cast<int>(match - words.begin())));
+      FCITX_ASSERT(commits.size() == before + 1 && commits.back() == word);
+    };
+    const auto checkFirstPage = [&](std::string_view keys, std::string_view word) {
+      typeKeys(keys);
+      const auto list = ic->inputPanel().candidateList();
+      FCITX_ASSERT(list && list->size() > 0);
+      bool found = false;
+      for (int i = 0; i < std::min(5, list->size()); ++i) {
+        const auto &item = list->candidate(i);
+        if (item.text().toString() == word) {
+          FCITX_ASSERT(!item.isDeferredFallback());
+          found = true;
+          break;
+        }
+      }
+      FCITX_ASSERT(found) << keys << word;
+      frontend.resetInputContext();
+    };
+    chooseRare("zuan", "赚");
+    checkDefault("zuan", "赚", true);
+    typeKeys("zuan");
+    FCITX_ASSERT(rankOf("赚") == 0);
+    frontend.triggerCandidateAction(0, 0, 1);
+    frontend.resetInputContext();
+    checkDefault("zuan", "钻", true);
+    chooseRare("cen", "参");
+    checkDefault("cen", "参");
+    checkFirstPage("cen", "参");
+    // Learning 参 can promote segmented alternatives such as 参次.
+    checkFirstPage("cen'ci", "参差");
+    checkCommonReading("cen'ci'bu'qi", "参差不齐");
+    typeKeys("cen");
+    FCITX_ASSERT(rankOf("参") == 0);
+    frontend.triggerCandidateAction(0, 0, 1);
+    frontend.resetInputContext();
+    checkDefault("cen", "岑");
+    // A low dictionary score alone can bury an explicitly selected reading.
+    chooseRare("ba", "伯");
+    // Two deliberate commits in one retained context must stay independent.
+    chooseRare("ze", "侧");
+    chooseRare("zhai", "侧");
+    typeKeys("zhai");
+    const auto zhaiIndex = rankOf("侧");
+    FCITX_ASSERT(zhaiIndex >= 0);
+    frontend.triggerCandidateAction(zhaiIndex, 0, 1);
+    frontend.resetInputContext();
+    checkDefault("zhai", "宅");
+    checkFirstPage("ze", "侧");
+    checkFirstPage("ba", "伯");
+    checkCommonReading("baba", "爸爸");
+    chooseRare("bi", "佛");
+    checkFirstPage("bi", "佛");
+    chooseRare("bi", "拂");
+    checkFirstPage("bi", "拂");
+    instance.setCurrentInputMethod(ic, "shuangpin", true);
+    preview.setValueByPath("ShuangpinProfile", "Xiaohe");
+    instance.inputMethodEngine(ic)->setConfigForInputMethod(
+        *instance.inputMethodEntry(ic), preview);
+    typeKeys("cf");
+    const auto active = ic->inputPanel().candidateList();
+    FCITX_ASSERT(active && active->size() && !active->candidate(0).isDeferredFallback());
+    const auto expected = active->candidate(0).text().toString();
+    FCITX_ASSERT(expected != "参");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == expected);
+    const auto beforeSwitch = commits.size();
+    sendCompact(static_cast<KeySym>(0x0200e101));
+    FCITX_ASSERT(commits.size() == beforeSwitch + 1 && commits.back() == expected)
+        << commits.back() << expected;
     instance.setCurrentInputMethod(ic, "keyboard-us", true);
 
     // Ordinary application input still reaches the frontend callback.

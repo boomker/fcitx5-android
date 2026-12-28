@@ -132,6 +132,29 @@ class ShuangpinCorrectionLearningTest {
     }
 
     @Test
+    fun forgettingRareCorrectionDefersItsExactReadingAgain() = withIsolatedLearning { scene ->
+        // Xiaohe us is an invalid pair adjacent to is (chong).
+        val code = "us"
+        val initial = scene.candidates(code).single { it.text == "种" }
+        assertTrue(initial.isDeferredFallback)
+        assertTrue(initial.isDeferredCorrection)
+        val correction = initial.identity()
+        scene.choose(code, correction)
+        scene.assertAdaptive(code, correction)
+        assertFalse(scene.candidates("is").single { it.identity() == correction }.isDeferredFallback)
+
+        // Resetting a visible learned correction normally restores default placement.
+        // This reading must also lose its exemption from first-page deferral.
+        scene.resetCorrection(code, correction, isOnFirstPage = true)
+        val forgotten = scene.candidates(code).single { it.identity() == correction }
+        assertTrue(forgotten.isDeferredFallback)
+        assertTrue(forgotten.isDeferredCorrection)
+        val ordinary = scene.candidates("is").single { it.identity() == correction }
+        assertTrue(ordinary.isDeferredFallback)
+        assertFalse(ordinary.isDeferredCorrection)
+    }
+
+    @Test
     fun forgettingALearnedCorrectionResetsOnlyItsCurrentScope() = withIsolatedLearning { scene ->
         val correction = scene.initialCorrection()
         val otherCorrection = scene.initialCorrection(OTHER_CODE)
@@ -735,7 +758,7 @@ class ShuangpinCorrectionLearningTest {
             val legal = candidates.legalCandidatesExcluding(correction)
             assertTrue("The reset correction was not after every legal candidate", index >= legal.size)
             assertTrue("Another correction alternative bypassed the tail override",
-                candidates.drop(legal.size).all { it.isDeferredFallback })
+                candidates.drop(legal.size).all { it.isDeferredCorrection })
             if (legalOrder != null) {
                 assertEquals("Resetting the correction reordered legal candidates", legalOrder,
                     legal.map { it.identity() })
@@ -751,7 +774,8 @@ class ShuangpinCorrectionLearningTest {
             assertFalse("An off-page correction retained the default-placement hint", candidates[index].isFallback)
             assertTrue("The off-page correction lost its viewport-exclusion flag", candidates[index].isDeferredFallback)
             assertTrue("A reset correction group exposed a default-placement hint", candidates.none { it.isFallback })
-            val group = candidates.filter { it.isDeferredFallback }
+            assertTrue(candidates[index].isDeferredCorrection)
+            val group = candidates.filter { it.isDeferredCorrection }
             assertTrue("The correction group exceeded its bounded size", group.size in 1..3)
             assertEquals("Correction alternatives contain duplicate characters", group.size,
                 group.map { it.text }.distinct().size)
@@ -833,21 +857,21 @@ class ShuangpinCorrectionLearningTest {
         fun CandidateWord.identity() = CandidateIdentity(text, comment)
 
         fun List<CandidateWord>.legalCandidatesExcluding(primary: CandidateIdentity) = filterNot {
-            it.isFallback || it.isDeferredFallback || it.identity() == primary
+            it.isFallback || it.isDeferredCorrection || it.identity() == primary
         }
 
         fun assertDefaultCorrectionGroup(candidates: List<CandidateWord>): List<CandidateWord> {
             val main = candidates.withIndex().filter { it.value.isFallback }
             assertEquals("Expected exactly one default homepage correction: $candidates", 1, main.size)
             assertFalse("The default main correction was marked deferred", main.single().value.isDeferredFallback)
-            val group = candidates.filter { it.isFallback || it.isDeferredFallback }
+            val group = candidates.filter { it.isFallback || it.isDeferredCorrection }
             assertBoundedUniqueCorrectionGroup(group)
-            candidates.withIndex().filter { it.value.isDeferredFallback }.forEach {
+            candidates.withIndex().filter { it.value.isDeferredCorrection }.forEach {
                 assertTrue("A hidden alternative preceded the score-ranked primary correction",
                     main.single().index < it.index)
             }
-            val lastLegal = candidates.indexOfLast { !it.isFallback && !it.isDeferredFallback }
-            candidates.withIndex().filter { it.value.isDeferredFallback }.forEach {
+            val lastLegal = candidates.indexOfLast { !it.isFallback && !it.isDeferredCorrection }
+            candidates.withIndex().filter { it.value.isDeferredCorrection }.forEach {
                 assertTrue("An alternate correction appeared ahead of a legal candidate", it.index > lastLegal)
             }
             return group
@@ -855,9 +879,9 @@ class ShuangpinCorrectionLearningTest {
 
         fun assertDeferredCorrectionGroup(candidates: List<CandidateWord>): List<CandidateWord> {
             assertTrue("A manually deferred group exposed a default main correction", candidates.none { it.isFallback })
-            val group = candidates.filter { it.isDeferredFallback }
+            val group = candidates.filter { it.isDeferredCorrection }
             assertBoundedUniqueCorrectionGroup(group)
-            candidates.withIndex().filter { it.value.isDeferredFallback }.forEach {
+            candidates.withIndex().filter { it.value.isDeferredCorrection }.forEach {
                 assertTrue("A manually deferred correction remained on the native first page", it.index >= 5)
             }
             return group
@@ -868,9 +892,9 @@ class ShuangpinCorrectionLearningTest {
             legalOrder: List<CandidateIdentity>? = null,
         ): List<CandidateWord> {
             val group = assertDeferredCorrectionGroup(candidates)
-            val legal = candidates.filterNot { it.isDeferredFallback }
+            val legal = candidates.filterNot { it.isDeferredCorrection }
             assertTrue("A context/frequency alternative escaped the group's tail placement",
-                candidates.drop(legal.size).all { it.isDeferredFallback })
+                candidates.drop(legal.size).all { it.isDeferredCorrection })
             if (legalOrder != null) {
                 assertEquals("Resetting the correction group reordered legal candidates", legalOrder,
                     legal.map { it.identity() })
