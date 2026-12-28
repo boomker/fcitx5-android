@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
+<resources>
+    <color name="blocked_words_accent">#34558B</color>
+    <color name="blocked_words_on_accent">#FFFFFF</color>
+    <color name="blocked_words_unblock_background">#EFF4FF</color>
+</resources>

@@ -91,6 +91,15 @@ object FcitxDaemon {
                 revision, firstPageSize, firstPageIndices, firstSymbolIndex,
             )
 
+            override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean) =
+                realFcitx.getBlockedCandidates(scheme, prediction)
+
+            override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String) =
+                realFcitx.addBlockedCandidate(scheme, prediction, text)
+
+            override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String) =
+                realFcitx.unblockCandidate(scheme, prediction, text)
+
             override suspend fun getCandidateActionsIfCurrent(idx: Int, candidateText: String) =
                 realFcitx.getCandidateActionsIfCurrent(idx, candidateText)
 

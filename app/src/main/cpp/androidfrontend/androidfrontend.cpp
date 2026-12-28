@@ -12,9 +12,11 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx-utils/event.h>
+#include <fcitx-config/iniparser.h>
 
 #include "androidfrontend.h"
 #include "expandedcandidateorder.h"
+#include <algorithm>
 #include <atomic>
 #include <stdexcept>
 #include <string_view>
@@ -35,6 +37,9 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsShuangpinCorrection,
                              bool(const fcitx::CandidateWord *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateIsLua,
                              bool(const fcitx::CandidateWord *))
+FCITX_ADDON_DECLARE_FUNCTION(
+        PinyinEngine, filterAndroidCandidates,
+        bool(fcitx::InputContext *, const std::function<bool(const fcitx::CandidateWord &)> &))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, refreshCandidatePreedit,
                              void(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, setCandidateViewport,
@@ -46,6 +51,11 @@ namespace fcitx {
 
 namespace {
 std::atomic<std::int64_t> candidateRevisionSequence{0};
+constexpr char BlockedCandidatesPath[] = "conf/blocked-candidates.conf";
+
+std::string blockScope(const std::string &scheme, bool prediction) {
+    return (prediction ? "Prediction:" : "Candidate:") + scheme;
+}
 
 class CandidateSelectionGuard {
 public:
@@ -92,6 +102,7 @@ bool isReturnKey(const Key &key) {
 
 class AndroidInputContext : public InputContextV2 {
     std::int64_t candidateRevision_ = 0;
+    bool refreshBlockedPreedit_ = false;
     bool pinyinAnnotationPlacementApiMissing_ = false;
     bool pinyinPreferredFallbackApiMissing_ = false;
     bool pinyinLuaCandidateApiMissing_ = false;
@@ -152,6 +163,10 @@ public:
 
     void updateInputPanel() {
         const InputPanel &ip = inputPanel();
+        if (std::exchange(refreshBlockedPreedit_, false) &&
+            (!ip.preedit().empty() || !ip.clientPreedit().empty())) {
+            refreshCandidatePreedit();
+        }
         if (ip.empty()) {
           frontend_->updateInputPanel(/*preedit=*/{},
                                       /*auxUp=*/ip.overlayMessage(),
@@ -194,6 +209,66 @@ public:
                 tabs,
                 syllables
         );
+    }
+
+    // Keep the original words alive so Undo can restore the current composition.
+    void filterBlockedCandidates(const std::unordered_set<std::string> &blocked, bool restore = false) {
+        const auto list = inputPanel().candidateList();
+        auto *bulk = list ? list->toBulk() : nullptr;
+        if (!bulk || bulk->totalSize() < 0) return;
+        const auto hidden = [&](const CandidateWord &word) {
+            return !word.isPlaceHolder() && !word.sourceCandidate() &&
+                   blocked.contains(filterString(word.text()));
+        };
+        if (!restore) {
+            int i = 0;
+            while (i < bulk->totalSize() && !hidden(bulk->candidateFromAll(i))) ++i;
+            if (i == bulk->totalSize()) return;
+        }
+
+        std::function<bool(const CandidateWord &)> visible;
+        if (!blocked.empty()) visible = [&](const CandidateWord &word) { return !hidden(word); };
+        auto *common = dynamic_cast<CommonCandidateList *>(list.get());
+        bool filtered = false;
+        if (!common || list->toTabbed()) {
+            if (auto *addon = candidateViewportAddon()) {
+                try {
+                    filtered = addon->call<IPinyinEngine::filterAndroidCandidates>(this, visible);
+                } catch (const std::runtime_error &error) {
+                    if (std::string_view(error.what()) != IPinyinEngine::filterAndroidCandidates::Name::data()) {
+                        throw;
+                    }
+                }
+            }
+        }
+        if (!filtered && common) {
+            if (visible) common->setFilter(visible);
+            else common->clearFilter();
+        } else if (!filtered) {
+            // Compatibility with older optional engines without reversible filtering.
+            auto *items = list->toModifiable();
+            if (!items || restore) return;
+            for (int i = items->totalSize() - 1; i >= 0; --i) {
+                if (hidden(items->candidateFromAll(i))) items->remove(i);
+            }
+        }
+        if (common && common->empty()) common->setGlobalCursorIndex(-1);
+        candidateRevision_ = 0;
+        refreshBlockedPreedit_ = true;
+    }
+
+    bool refreshCandidatePreedit() {
+        auto *addon = candidateViewportAddon();
+        if (!addon) return false;
+        try {
+            addon->call<IPinyinEngine::refreshCandidatePreedit>(this);
+            return true;
+        } catch (const std::runtime_error &error) {
+            if (std::string_view(error.what()) != IPinyinEngine::refreshCandidatePreedit::Name::data()) {
+                throw;
+            }
+            return false;
+        }
     }
 
     void updateCandidatesBulk() {
@@ -779,6 +854,17 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
           pagingMode_(0),
           selectingCandidate_(false),
           committingViaReturn_(false) {
+    reloadConfig();
+    eventHandlers_.emplace_back(instance_->watchEvent(
+            EventType::InputContextUpdateUI, EventWatcherPhase::Default,
+            [this](Event &event) {
+                auto &e = static_cast<InputContextUpdateUIEvent &>(event);
+                if (blockedCandidates_.empty() || !activeIC_ || e.inputContext() != activeIC_ ||
+                    e.component() != UserInterfaceComponent::InputPanel) return;
+                const auto it = blockedCandidates_.find(candidateBlockScope());
+                if (it != blockedCandidates_.end()) activeIC_->filterBlockedCandidates(it->second);
+            }
+    ));
     eventHandlers_.emplace_back(instance_->watchEvent(
             EventType::InputContextInputMethodActivated,
             EventWatcherPhase::Default,
@@ -822,6 +908,95 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
                 }
             }
     ));
+}
+
+void AndroidFrontend::reloadConfig() {
+    RawConfig config;
+    readAsIni(config, BlockedCandidatesPath);
+    blockedCandidates_.clear();
+    for (const auto &scope : config.subItems()) {
+        const auto &section = config[scope];
+        for (const auto &key : section.subItems()) {
+            const auto &text = section.get(key)->value();
+            if (!text.empty()) blockedCandidates_[scope].insert(text);
+        }
+    }
+}
+
+bool AndroidFrontend::usesCandidateViewportPolicy() const {
+    return activeIC_ && activeIC_->usesCandidateViewportPolicy();
+}
+
+std::string AndroidFrontend::candidateBlockScope() const {
+    if (!activeIC_) return {};
+    const auto *entry = instance_->inputMethodEntry(activeIC_);
+    if (!entry || entry->uniqueName().find_first_of("/[]\r\n") != std::string::npos) return {};
+    // Match Fcitx.selectPrediction: composing text may live in either preedit.
+    const auto &panel = activeIC_->inputPanel();
+    const bool prediction = panel.preedit().empty() && panel.clientPreedit().empty();
+    return blockScope(entry->uniqueName(), prediction);
+}
+
+std::vector<std::string> AndroidFrontend::getBlockedCandidates(
+        const std::string &scheme, bool prediction) const {
+    const auto it = blockedCandidates_.find(blockScope(scheme, prediction));
+    if (it == blockedCandidates_.end()) return {};
+    std::vector<std::string> words(it->second.begin(), it->second.end());
+    std::sort(words.begin(), words.end());
+    return words;
+}
+
+bool AndroidFrontend::unblockCandidate(
+        const std::string &scheme, bool prediction, const std::string &text) {
+    auto it = blockedCandidates_.find(blockScope(scheme, prediction));
+    if (it == blockedCandidates_.end()) return true;
+    auto &words = it->second;
+    auto removed = words.extract(text);
+    if (removed.empty()) return true;
+    if (!saveBlockedCandidates()) {
+        words.insert(std::move(removed));
+        return false;
+    }
+    if (it->first == candidateBlockScope() && activeIC_) {
+        activeIC_->filterBlockedCandidates(words, true);
+        activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
+    }
+    if (words.empty()) blockedCandidates_.erase(it);
+    return true;
+}
+
+bool AndroidFrontend::saveBlockedCandidates() const {
+    RawConfig config;
+    for (const auto &[name, entries] : blockedCandidates_) {
+        int index = 0;
+        for (const auto &word : entries) config[name][std::to_string(index++)] = word;
+    }
+    return safeSaveAsIni(config, BlockedCandidatesPath);
+}
+
+bool AndroidFrontend::blockCandidate(const std::string &scope, const std::string &text) {
+    if (scope.empty() || scope != candidateBlockScope()) return false;
+    return saveCandidateBlock(scope, text);
+}
+
+bool AndroidFrontend::addBlockedCandidate(
+        const std::string &scheme, bool prediction, const std::string &text) {
+    if (scheme.empty() || scheme.find_first_of("/[]\r\n") != std::string::npos) return false;
+    return saveCandidateBlock(blockScope(scheme, prediction), text);
+}
+
+bool AndroidFrontend::saveCandidateBlock(const std::string &scope, const std::string &text) {
+    if (text.empty() || text.find('\0') != std::string::npos) return false;
+    auto &words = blockedCandidates_[scope];
+    if (words.insert(text).second && !saveBlockedCandidates()) {
+        words.erase(text);
+        if (words.empty()) blockedCandidates_.erase(scope);
+        return false;
+    }
+    if (activeIC_ && scope == candidateBlockScope()) {
+        activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
+    }
+    return true;
 }
 
 void AndroidFrontend::keyEvent(const Key &key, bool isRelease, const int timestamp) {
@@ -938,19 +1113,9 @@ bool AndroidFrontend::setCandidateCursor(int idx) {
     } catch (const std::invalid_argument &) {
         return false;
     }
-    if (auto *addon = activeIC_->candidateViewportAddon()) {
-        try {
-            addon->call<IPinyinEngine::refreshCandidatePreedit>(activeIC_);
-            // Publish only composing text. Candidate UI would reset Android's
-            // local highlight and change the revision before the next key.
-            activeIC_->updateInputPanel();
-        } catch (const std::runtime_error &error) {
-            if (std::string_view(error.what()) !=
-                IPinyinEngine::refreshCandidatePreedit::Name::data()) {
-                throw;
-            }
-        }
-    }
+    // Publish only composing text. Candidate UI would reset Android's
+    // local highlight and change the revision before the next key.
+    if (activeIC_->refreshCandidatePreedit()) activeIC_->updateInputPanel();
     return true;
 }
 

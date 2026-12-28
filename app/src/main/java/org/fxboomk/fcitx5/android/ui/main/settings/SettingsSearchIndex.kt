@@ -382,7 +382,16 @@ object SettingsSearchIndex {
                 )
             )
             fcitx.enabledIme().forEach { ime ->
-                if (CustomShuangpinSchemeStore.isCustomScheme(ime.uniqueName)) {
+                val custom = CustomShuangpinSchemeStore.isCustomScheme(ime.uniqueName)
+                if (ime.uniqueName != "rime") {
+                    add(SettingsSearchResult(
+                        title = context.getString(R.string.manage_blocked_words),
+                        path = listOf(if (custom) CustomShuangpinSchemeStore.displayName(context) else ime.displayName),
+                        route = SettingsRoute.BlockedWords(ime.uniqueName),
+                        keywords = listOf(context.getString(R.string.unblock_candidate))
+                    ))
+                }
+                if (custom) {
                     add(
                         SettingsSearchResult(
                             title = CustomShuangpinSchemeStore.displayName(context),

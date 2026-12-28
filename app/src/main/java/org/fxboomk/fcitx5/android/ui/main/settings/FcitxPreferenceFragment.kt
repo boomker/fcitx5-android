@@ -164,6 +164,12 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                     preference.order = -1
                     preferenceScreen.addPreference(preference)
                 }
+                if (uniqueName != "rime") {
+                    preferenceScreen.addPreference(R.string.manage_blocked_words, onClick = {
+                        preferenceFragmentManager.primaryNavigationFragment
+                            ?.navigateWithAnim(SettingsRoute.BlockedWords(uniqueName))
+                    })
+                }
             }
             onPreferenceScreenReady()
             PreferenceScrollHelper.scrollToPendingPreference(

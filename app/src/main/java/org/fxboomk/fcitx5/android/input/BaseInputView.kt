@@ -9,17 +9,22 @@ package org.fxboomk.fcitx5.android.input
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.PopupMenu
+import android.widget.PopupWindow
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -43,6 +48,7 @@ import org.fxboomk.fcitx5.android.utils.item
 import org.fxboomk.fcitx5.android.utils.navbarFrameHeight
 import org.fxboomk.fcitx5.android.utils.styledColorOrDefault
 import org.fxboomk.fcitx5.android.utils.toast
+import splitties.dimensions.dp
 import splitties.views.dsl.core.withTheme
 import kotlin.math.max
 import kotlin.math.abs
@@ -436,6 +442,41 @@ abstract class BaseInputView(
         }
     }
 
+    private var blockSnackbar: Snackbar? = null
+
+    private fun showBlockUndo(text: String, scheme: String, prediction: Boolean) {
+        if (!isAttachedToWindow || windowVisibility != VISIBLE) return
+        blockSnackbar?.dismiss()
+        // A floating IME only accepts touches inside its keyboard bounds. Give
+        // the bar a non-focusable window so Undo also works above those bounds.
+        val ctx = context.withTheme(R.style.InputViewSnackbarTheme)
+        val host = CoordinatorLayout(ctx)
+        val window = PopupWindow(
+            host, minOf(rootView.width, ctx.dp(480)), ViewGroup.LayoutParams.WRAP_CONTENT, false
+        ).apply { animationStyle = 0 }
+        val message = context.getString(R.string.candidate_blocked, text)
+        val bar = Snackbar.make(ctx, host, message, Snackbar.LENGTH_LONG)
+            .setBackgroundTint(theme.popupBackgroundColor)
+            .setTextColor(theme.popupTextColor)
+            .setActionTextColor(theme.genericActiveBackgroundColor)
+            .setAction(R.string.undo) {
+                fcitx.runIfReady {
+                    if (!unblockCandidate(scheme, prediction, text)) {
+                        withContext(Dispatchers.Main.immediate) { context.toast(R.string.save_failed) }
+                    }
+                }
+            }
+            .addCallback(object : Snackbar.Callback() {
+                override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
+                    window.dismiss()
+                    if (blockSnackbar === transientBottomBar) blockSnackbar = null
+                }
+            })
+        blockSnackbar = bar
+        window.showAtLocation(this, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, ctx.dp(32))
+        bar.show()
+    }
+
     private var candidateActionMenu: PopupMenu? = null
 
     val themedContext = context.withTheme(R.style.Theme_InputViewTheme)
@@ -490,6 +531,25 @@ abstract class BaseInputView(
                 }
             }
             actions.forEach { action ->
+                if (action.icon == "block-candidate") {
+                    val prediction = action.text.startsWith("Prediction:")
+                    val label = if (prediction) R.string.block_prediction else R.string.block_candidate
+                    menu.add(0, label, 0, label)
+                        .setOnMenuItemClickListener {
+                            fcitx.runIfReady {
+                                val blocked = triggerCandidateActionIfCurrent(
+                                    idx, text, action.id, action.text, action.icon
+                                )
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (blocked) {
+                                        showBlockUndo(text, action.text.substringAfter(':'), prediction)
+                                    } else context.toast(R.string.save_failed)
+                                }
+                            }
+                            true
+                        }
+                    return@forEach
+                }
                 val label = when (action.text) {
                     "Pin to top as custom phrase", "以自定义词组的方式置顶", "作為自訂字詞置頂",
                     "Закрепить вверху как пользовательскую фразу" -> context.getString(R.string.pin_candidate)
@@ -594,7 +654,13 @@ abstract class BaseInputView(
         }
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) blockSnackbar?.dismiss()
+    }
+
     override fun onDetachedFromWindow() {
+        blockSnackbar?.dismiss()
         cancelCandidateActionRequest()
         candidateActionMenu?.dismiss()
         dismissCandidateInfoPopup()

@@ -707,6 +707,20 @@ public:
         return actions;
     }
 
+    std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) {
+        return p_frontend->call<fcitx::IAndroidFrontend::getBlockedCandidates>(scheme, prediction);
+    }
+
+    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text) {
+        return p_frontend->call<fcitx::IAndroidFrontend::addBlockedCandidate>(scheme, prediction, text);
+    }
+
+    bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text) {
+        return p_frontend->call<fcitx::IAndroidFrontend::unblockCandidate>(scheme, prediction, text);
+    }
+
+    static constexpr char BlockCandidateIcon[] = "block-candidate";
+
     std::optional<std::vector<CandidateActionEntity>> getCandidateActionsIfCurrent(
             int idx, const std::string &candidateText) {
         if (idx < 0) return std::nullopt;
@@ -715,10 +729,13 @@ public:
         const auto list = ic->inputPanel().candidateList();
         if (!list) return std::nullopt;
         try {
-            // Match the existing action dispatch: small indices address the
-            // current page, and larger indices address the bulk candidate list.
+            // A measured first row can reorder even small native indices.
+            // On later pages keep checking the page head to reject stale holds.
+            const auto *page = list->toPageable();
+            const bool measuredFirstPage = (!page || !page->hasPrev()) &&
+                p_frontend->call<fcitx::IAndroidFrontend::usesCandidateViewportPolicy>();
             const fcitx::CandidateWord *candidate;
-            if (idx >= list->size()) {
+            if (measuredFirstPage || idx >= list->size()) {
                 const auto *bulk = list->toBulk();
                 if (!bulk) return std::nullopt;
                 candidate = &bulk->candidateFromAll(idx);
@@ -733,6 +750,20 @@ public:
                 for (const auto &action : actionable->candidateActions(*candidate)) {
                     actions.emplace_back(action);
                 }
+            }
+            if (!candidateText.empty() && !candidate->isPlaceHolder() &&
+                !candidate->sourceCandidate() &&
+                (list->toModifiable() || dynamic_cast<fcitx::CommonCandidateList *>(list.get()))) {
+                fcitx::CandidateAction block;
+                block.setId(-1);
+                block.setIcon(BlockCandidateIcon);
+                // The localized menu label is supplied by Android. Use the checked
+                // payload to reject stale actions even if the same word occupies
+                // the same slot after a scheme or prediction change.
+                const auto scope = p_frontend->call<fcitx::IAndroidFrontend::candidateBlockScope>();
+                if (scope.empty()) return actions;
+                block.setText(scope);
+                actions.emplace_back(block);
             }
             return actions;
         } catch (const std::exception &) {
@@ -750,6 +781,9 @@ public:
         for (const auto &action : *actions) {
             if (!action.isSeparator && action.id == actionId &&
                 action.text == actionText && action.icon == actionIcon) {
+                if (actionIcon == BlockCandidateIcon) {
+                    return p_frontend->call<fcitx::IAndroidFrontend::blockCandidate>(actionText, candidateText);
+                }
                 triggerCandidateAction(idx, actionId);
                 return true;
             }
@@ -1639,6 +1673,37 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxWubiCodes(
         env->SetObjectArrayElement(array, i, *JString(env, codes[i]));
     }
     return array;
+}
+
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedCandidates(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction) {
+    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
+    const auto words = Fcitx::Instance().getBlockedCandidates(utf8FromByteArray(env, scheme), prediction);
+    auto array = env->NewObjectArray(static_cast<jsize>(words.size()), GlobalRef->String, nullptr);
+    for (jsize i = 0; i < static_cast<jsize>(words.size()); ++i) {
+        env->SetObjectArrayElement(array, i, *JString(env, words[i]));
+    }
+    return array;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_addFcitxBlockedCandidate(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction, jbyteArray text) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().addBlockedCandidate(
+            utf8FromByteArray(env, scheme), prediction, utf8FromByteArray(env, text));
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_unblockFcitxCandidate(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction, jbyteArray text) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().unblockCandidate(
+            utf8FromByteArray(env, scheme), prediction, utf8FromByteArray(env, text));
 }
 
 extern "C"

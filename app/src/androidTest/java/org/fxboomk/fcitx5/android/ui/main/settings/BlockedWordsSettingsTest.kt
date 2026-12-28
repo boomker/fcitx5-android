@@ -1,0 +1,267 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fxboomk.fcitx5.android.ui.main.settings
+
+import android.content.Intent
+import android.os.SystemClock
+import android.widget.EditText
+import android.widget.RadioButton
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SearchView
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.allViews
+import androidx.navigation.fragment.NavHostFragment
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.tabs.TabLayout
+import java.io.File
+import java.util.concurrent.FutureTask
+import kotlinx.coroutines.runBlocking
+import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
+import org.fxboomk.fcitx5.android.ui.main.MainActivity
+import org.fxboomk.fcitx5.android.ui.main.settings.im.BlockedWordsFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinPreferencesFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
+import org.fxboomk.fcitx5.android.utils.navigateWithAnim
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BlockedWordsSettingsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test
+    fun unblockOneRowFromSchemeSettingsKeepsOtherListsIntact() = runBlocking {
+        val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
+        val root = context.getExternalFilesDir(null) ?: context.filesDir
+        val file = File(root, "config/conf/blocked-candidates.conf")
+        val original = file.takeIf { it.exists() }?.readBytes()
+        val custom = CustomShuangpinSchemeStore.currentUniqueName()
+        val connection = FcitxDaemon.connect(javaClass.name)
+        var activity: MainActivity? = null
+        try {
+            connection.runOnReady {
+                file.parentFile!!.mkdirs()
+                file.writeText("""
+                    [Candidate:pinyin]
+                    0=好
+                    1=你好
+                    [Prediction:pinyin]
+                    0=好
+                    [Candidate:shuangpin-xiaohe]
+                    0=好
+                    [Prediction:$custom]
+                    0=自定义
+                """.trimIndent())
+                reloadConfig()
+                assertEquals(listOf("你好", "好"), getBlockedCandidates("pinyin", false))
+                val results = SettingsSearchIndex.fcitxItems(context, this)
+                    .filter { it.route is SettingsRoute.BlockedWords }
+                val schemes = enabledIme().map { it.uniqueName }.filterNot { it == "rime" }
+                assertTrue(schemes.isNotEmpty())
+                assertEquals(schemes.map { SettingsRoute.BlockedWords(it) }, results.map { it.route })
+                assertTrue(results.all { it.matches(context.getString(R.string.unblock_candidate)) })
+            }
+            val host = instrumentation.startActivitySync(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ) as MainActivity
+            activity = host
+            val nav = onMain {
+                host.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            }
+            fun current() = nav.childFragmentManager.primaryNavigationFragment
+            fun listPage(index: Int) = (current() as? BlockedWordsFragment)
+                ?.childFragmentManager?.fragments
+                ?.filterIsInstance<BlockedWordsFragment.WordListFragment>()
+                ?.singleOrNull { it.prediction == (index == 1) && it.view != null }
+
+            fun titles(index: Int) = listPage(index)?.preferenceScreen?.let { screen ->
+                (0 until screen.preferenceCount).map { screen.getPreference(it).title.toString() }
+            }.orEmpty()
+
+            fun tabs() = requireNotNull(current()).requireView().findViewById<TabLayout>(R.id.blocked_words_tabs)
+            fun selected(index: Int): Boolean {
+                val pager = requireNotNull(current()).requireView().findViewById<ViewPager2>(R.id.blocked_words_pager)
+                return tabs().selectedTabPosition == index && pager.currentItem == index &&
+                    pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && listPage(index)?.isResumed == true
+            }
+
+            fun select(index: Int) {
+                onMain { requireNotNull(tabs().getTabAt(index)).select() }
+                await { selected(index) }
+            }
+
+            fun checkButton(button: MaterialButton, label: Int) {
+                assertTrue(button.isShown && button.isEnabled && button.isClickable)
+                assertEquals(host.getString(label), button.text.toString())
+                assertTrue(button.icon != null)
+                val background = requireNotNull(button.backgroundTintList).defaultColor
+                val contrast = ColorUtils.calculateContrast(button.currentTextColor, background)
+                assertTrue("Low contrast for ${button.text}: $contrast", contrast >= 4.5)
+            }
+
+            fun open(scheme: String) {
+                if (scheme == custom) {
+                    onMain { nav.navController.navigateWithAnim(SettingsRoute.CustomShuangpin) }
+                    await {
+                        val pager = current()?.view?.findViewById<ViewPager2>(R.id.custom_shuangpin_pager)
+                            ?: return@await false
+                        pager.setCurrentItem(CustomShuangpinFragment.TAB_PREFERENCES, false)
+                        true
+                    }
+                } else {
+                    onMain { nav.navController.navigateWithAnim(SettingsRoute.InputMethodConfig(scheme, scheme)) }
+                }
+                val label = host.getString(R.string.manage_blocked_words)
+                await {
+                    val page = if (scheme == custom) {
+                        current()?.childFragmentManager?.fragments
+                            ?.filterIsInstance<CustomShuangpinPreferencesFragment>()?.firstOrNull()
+                    } else current() as? InputMethodConfigFragment
+                    val screen = page?.preferenceScreen ?: return@await false
+                    val row = (0 until screen.preferenceCount).map(screen::getPreference)
+                        .singleOrNull { it.title == label } ?: return@await false
+                    row.performClick()
+                    true
+                }
+                await {
+                    current() is BlockedWordsFragment && current()?.isResumed == true &&
+                        titles(0).isNotEmpty() && titles(1).isNotEmpty() && selected(0)
+                }
+            }
+            open("pinyin")
+            await { titles(0).size == 2 }
+            onMain {
+                assertEquals(2, tabs().tabCount)
+                assertEquals(listOf("你好", "好"), titles(0))
+                assertEquals(listOf("好"), titles(1))
+                assertEquals(host.getString(R.string.blocked_regular_candidates), tabs().getTabAt(0)?.text)
+                assertEquals(host.getString(R.string.blocked_predictions), tabs().getTabAt(1)?.text)
+            }
+            val search = onMain {
+                requireNotNull(current()).requireView().findViewById<SearchView>(R.id.blocked_words_search)
+            }
+            onMain { search.setQuery("你", false) }
+            await { titles(0) == listOf("你好") &&
+                titles(1) == listOf(host.getString(R.string.blocked_words_no_matches)) }
+            select(1)
+            onMain {
+                assertEquals("你", search.query.toString())
+                search.setQuery("", false)
+            }
+            select(0)
+            await { titles(0).size == 2 && titles(1) == listOf("好") }
+            instrumentation.waitForIdleSync()
+            fun clickWord(groupIndex: Int) {
+                await {
+                    if (!selected(groupIndex)) return@await false
+                    val page = listPage(groupIndex) ?: return@await false
+                    val list = page.listView
+                    if (list.isAnimating || list.hasPendingAdapterUpdates()) return@await false
+                    val section = page.preferenceScreen
+                    val index = (0 until section.preferenceCount).single {
+                        section.getPreference(it).title == "好"
+                    }
+                    val target = list.findViewHolderForAdapterPosition(index)?.itemView
+                        ?: return@await false
+                    assertTrue(target.allViews.filterIsInstance<TextView>()
+                        .any { it.text == "好" && it.isShown })
+                    val button = target.findViewById<MaterialButton>(R.id.unblock_candidate)
+                    checkButton(button, R.string.unblock_candidate)
+                    button.performClick()
+                }
+            }
+            clickWord(0)
+            await { titles(0) == listOf("你好") && titles(1) == listOf("好") }
+            instrumentation.waitForIdleSync()
+            select(1)
+            clickWord(1)
+            await { titles(1) == listOf(host.getString(R.string.no_blocked_words)) }
+            fun addDialog(query: String): AlertDialog = onMain {
+                search.setQuery(query, false)
+                val page = current() as BlockedWordsFragment
+                val button = page.requireView().findViewById<MaterialButton>(R.id.add_blocked_word)
+                checkButton(button, R.string.add)
+                assertTrue(button.performClick())
+                page.childFragmentManager.executePendingTransactions()
+                (page.childFragmentManager.findFragmentByTag("addWord") as BlockedWordsFragment.AddWordDialog)
+                    .requireDialog() as AlertDialog
+            }
+            val predictionDialog = addDialog("")
+            onMain {
+                assertTrue(requireNotNull(predictionDialog.findViewById<RadioButton>(R.id.block_prediction)).isChecked)
+                assertTrue(!requireNotNull(predictionDialog.findViewById<RadioButton>(R.id.block_regular)).isChecked)
+                predictionDialog.cancel()
+            }
+            select(0)
+            val dialog = addDialog("你好")
+            onMain {
+                val input = requireNotNull(dialog.findViewById<EditText>(R.id.blocked_word_text))
+                val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                assertEquals("你好", input.text.toString())
+                assertTrue(requireNotNull(dialog.findViewById<RadioButton>(R.id.block_regular)).isChecked)
+                add.performClick()
+                assertEquals(host.getString(R.string.blocked_word_duplicate), input.error.toString())
+                input.setText("   ")
+                assertTrue(!add.isEnabled)
+                input.setText(" 你好 ")
+                requireNotNull(dialog.findViewById<RadioButton>(R.id.block_prediction)).performClick()
+                assertTrue(add.performClick())
+            }
+            await { !dialog.isShowing && titles(1) == listOf("你好") && search.query.isEmpty() }
+            await { selected(1) }
+            select(0)
+            val regularDialog = addDialog("测试AbC")
+            onMain { regularDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+            await { !regularDialog.isShowing && titles(0) == listOf("你好", "测试AbC") }
+            onMain { search.setQuery("abc", false) }
+            await { titles(0) == listOf("测试AbC") }
+            onMain { assertTrue(nav.navController.popBackStack()) }
+            await { current() is InputMethodConfigFragment && current()?.isResumed == true }
+            open("shuangpin-xiaohe")
+            await { titles(0) == listOf("好") }
+            open(custom)
+            await { titles(1) == listOf("自定义") }
+            select(1)
+            onMain {
+                assertEquals(listOf(host.getString(R.string.no_blocked_words)), titles(0))
+                assertEquals(listOf("自定义"), titles(1))
+            }
+            connection.runOnReady {
+                reloadConfig()
+                assertEquals(listOf("你好", "测试AbC"), getBlockedCandidates("pinyin", false))
+                assertEquals(listOf("你好"), getBlockedCandidates("pinyin", true))
+                assertEquals(listOf("好"), getBlockedCandidates("shuangpin-xiaohe", false))
+            }
+        } finally {
+            onMain { activity?.finish() }
+            instrumentation.waitForIdleSync()
+            try {
+                if (original != null) file.writeBytes(original)
+                else if (file.exists()) assertTrue(file.delete())
+                connection.runOnReady { reloadConfig() }
+            } finally {
+                FcitxDaemon.disconnect(javaClass.name)
+            }
+        }
+    }
+
+    private fun <T> onMain(block: () -> T): T {
+        val task = FutureTask { block() }
+        instrumentation.runOnMainSync(task)
+        return task.get()
+    }
+
+    private fun await(check: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (onMain(check)) return
+            SystemClock.sleep(50)
+        }
+        error("Timed out waiting for the blocked words screen")
+    }
+}

@@ -402,6 +402,49 @@ class CandidateSymbolPopupTest {
     }
 
     @Test
+    fun blockMenuUsesThePressedTextForOrdinaryAndPredictionCandidates() {
+        for (ordinary in listOf(true, false)) {
+            withSession { session ->
+                val scope = if (ordinary) "Candidate:pinyin" else "Prediction:pinyin"
+                val block = CandidateAction(-1, scope, false, "block-candidate", false, false)
+                session.connection.actions = if (ordinary) {
+                    arrayOf(CandidateAction(0, "Forget candidate", false, "", false, false), block)
+                } else arrayOf(block)
+                session.connection.candidateText = "开始"
+                session.onMain { session.input.bindCandidateGesture(session.anchor, 1, "开始") }
+                session.open()
+                session.releaseAtAnchor()
+                session.onMain {
+                    val menu = requireNotNull(session.menu()).menu
+                    val context = session.anchor.context
+                    val candidate = context.getString(R.string.block_candidate)
+                    val prediction = context.getString(R.string.block_prediction)
+                    val item = (0 until menu.size()).map(menu::getItem).single {
+                        it.title == candidate || it.title == prediction
+                    }
+                    assertEquals(if (ordinary) candidate else prediction, item.title)
+                    assertTrue(menu.performIdentifierAction(item.itemId, 0))
+                }
+                instrumentation.waitForIdleSync()
+                assertEquals(listOf(1 to block.id), session.connection.triggered)
+                session.onMain {
+                    session.connection.candidateText = "另一个词"
+                    session.connection.ime = InputMethodEntry("shuangpin-xiaohe")
+                    val snackbar = BaseInputView::class.java.getDeclaredField("blockSnackbar")
+                        .apply { isAccessible = true }.get(session.input) as com.google.android.material.snackbar.Snackbar
+                    val undo = snackbar.view.allViews.filterIsInstance<TextView>()
+                        .single { it.text == session.input.context.getString(R.string.undo) }
+                    assertTrue(undo.isShown)
+                    assertTrue(undo.performClick())
+                }
+                instrumentation.waitForIdleSync()
+                assertEquals(listOf(Triple("pinyin", !ordinary, "开始")), session.connection.unblocked)
+                assertEquals(0, session.clicks)
+            }
+        }
+    }
+
+    @Test
     fun delayedOrdinaryLongPressStillShowsItsMenuAfterRelease() {
         listOf(true, false).forEach { allowDirectionalActions ->
             withSession { session ->
@@ -778,6 +821,7 @@ class CandidateSymbolPopupTest {
     private class FakeConnection : FcitxConnection {
         override val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var gate: CompletableDeferred<Unit>? = null
+        val unblocked = mutableListOf<Triple<String, Boolean, String>>()
         val triggered = mutableListOf<Pair<Int, Int>>()
         val committed = mutableListOf<String>()
         var candidateText = "▶️"
@@ -802,6 +846,10 @@ class CandidateSymbolPopupTest {
                 "getWubiCodes" -> {
                     wubiRequests += args[0] as String
                     wubiCodes
+                }
+                "unblockCandidate" -> {
+                    unblocked += Triple(args[0] as String, args[1] as Boolean, args[2] as String)
+                    true
                 }
                 "getCandidateActions" -> {
                     requests++

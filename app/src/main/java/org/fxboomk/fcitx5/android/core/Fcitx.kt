@@ -308,6 +308,19 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         setFcitxCandidateViewportIfCurrent(revision, firstPageSize, firstPageIndices, firstSymbolIndex)
     }
 
+    override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String> =
+        withFcitxContext { getFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction).orEmpty().toList() }
+
+    override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
+        withFcitxContext {
+            addFcitxBlockedCandidate(scheme.encodeToByteArray(), prediction, text.encodeToByteArray())
+        }
+
+    override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
+        withFcitxContext {
+            unblockFcitxCandidate(scheme.encodeToByteArray(), prediction, text.encodeToByteArray())
+        }
+
     override suspend fun getCandidateActions(idx: Int): Array<CandidateAction> =
         withFcitxContext { getFcitxCandidateActions(idx) ?: emptyArray() }
 
@@ -574,6 +587,15 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             firstPageIndices: IntArray,
             firstSymbolIndex: Int,
         ): Boolean
+
+        @JvmStatic
+        external fun getFcitxBlockedCandidates(scheme: ByteArray, prediction: Boolean): Array<String>?
+
+        @JvmStatic
+        external fun addFcitxBlockedCandidate(scheme: ByteArray, prediction: Boolean, text: ByteArray): Boolean
+
+        @JvmStatic
+        external fun unblockFcitxCandidate(scheme: ByteArray, prediction: Boolean, text: ByteArray): Boolean
 
         @JvmStatic
         external fun getFcitxCandidateActions(idx: Int): Array<CandidateAction>?

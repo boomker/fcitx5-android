@@ -34,6 +34,221 @@ import org.junit.Test
 /** Exercises the shipped pinyin engine and checked JNI calls in a sensitive test context. */
 class CandidateActionGuardTest {
     @Test
+    fun blockRemovesOnlyThePressedWordAndSurvivesReload() = withPinyin {
+        typePinyin("nihao")
+        val before = nativeCandidates()
+        val word = before.first().text
+        val snapshot = getCandidateViewportSnapshot(before.size)
+        val symbols = snapshot.candidates.filter { it.symbolSourceId == 0 }.map { it.text }
+        assertTrue("Expected an attached emoji", symbols.isNotEmpty())
+        val expected = before.map { it.text }.filterNot { it == word || it in symbols } + symbols
+        val action = requireNotNull(getCandidateActionsIfCurrent(0, word))
+            .single { it.icon == "block-candidate" }
+
+        typePinyin("zhongguo")
+        val other = getCandidates(0, 1).single().text
+        assertFalse(triggerCandidateActionIfCurrent(0, word, action.id, action.text, action.icon))
+        assertEquals(other, getCandidates(0, 1).single().text)
+
+        typePinyin("nihao")
+        assertNoCommit {
+            assertTrue(triggerCandidateActionIfCurrent(0, word, action.id, action.text, action.icon))
+        }
+        assertFalse(isEmpty())
+        assertEquals(expected, nativeCandidates().map { it.text })
+        assertTrue(expandedCandidates(0).none { it.text == word })
+        assertEquals(expected.first(), getCandidateViewportSnapshot(16).candidates.first().text)
+        expectCommit(expected.first()) { sendKey("space") }
+
+        reset()
+        reloadConfig()
+        typePinyin("nihao")
+        assertTrue(nativeCandidates().none { it.text == word })
+        assertEquals(expected.first(), getCandidates(0, 1).single().text)
+        typePinyin("zhongguo")
+        assertEquals(other, getCandidates(0, 1).single().text)
+    }
+
+    @Test
+    fun blockPredictionWithoutCommittingOrLosingItsNeighbors() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("Prediction").value = "True"
+            getOrCreate("KeepCurrentContext").value = "False"
+        })
+        suspend fun predict(): List<CandidateWord> {
+            typePinyin("zhongguo")
+            val head = getCandidates(0, 1).single()
+            expectCommit(head.text) { assertTrue(select(0)) }
+            return nativeCandidates()
+        }
+        val predictions = predict()
+        assertTrue("Expected multiple predictions", predictions.size > 2)
+        val word = predictions[1].text
+        val action = requireNotNull(getCandidateActionsIfCurrent(1, word))
+            .single { it.icon == "block-candidate" }
+        assertNoCommit {
+            assertTrue(triggerCandidateActionIfCurrent(1, word, action.id, action.text, action.icon))
+        }
+        val remaining = predictions.map { it.text }.filterNot { it == word }
+        assertEquals(remaining, nativeCandidates().map { it.text })
+        assertTrue(predict().none { it.text == word })
+        val next = getCandidates(0, 1).single()
+        expectCommit(next.text) { assertTrue(select(0)) }
+    }
+
+    @Test
+    fun blockIsIsolatedBySchemeAndByPrediction() = withPinyin(listOf(XIAOHE, ZIRANMA)) {
+        suspend fun switchTo(name: String) {
+            reset()
+            activateIme(name)
+            assertEquals(name, currentIme().uniqueName)
+            setImConfig(name, RawConfig().apply {
+                getOrCreate("Prediction").value = "True"
+                getOrCreate("KeepCurrentContext").value = "False"
+                getOrCreate("PreeditMode").value = "Composing pinyin"
+            })
+        }
+        suspend fun predictions(): List<String> {
+            typePinyin("ni")
+            val index = nativeCandidates().indexOfFirst { it.text == "你" }
+            assertTrue(index >= 0)
+            expectCommit("你") { assertTrue(select(index)) }
+            return nativeCandidates().map { it.text }
+        }
+        suspend fun block(index: Int, word: String) {
+            val action = requireNotNull(getCandidateActionsIfCurrent(index, word))
+                .single { it.icon == "block-candidate" }
+            assertTrue(triggerCandidateActionIfCurrent(index, word, action.id, action.text, action.icon))
+            assertTrue(nativeCandidates().none { it.text == word })
+        }
+        switchTo(PINYIN)
+        val predicted = predictions()
+        assertTrue("Missing 好 after 你: $predicted", "好" in predicted)
+        typePinyin("hao")
+        val index = nativeCandidates().indexOfFirst { it.text == "好" }
+        assertTrue(index >= 0)
+        block(index, "好")
+        assertTrue("好" in predictions())
+
+        switchTo(XIAOHE)
+        val xiaohe = predictions()
+        assertTrue("好" in xiaohe)
+        val predictionIndex = xiaohe.indexOf("好")
+        val stalePrediction = requireNotNull(getCandidateActionsIfCurrent(predictionIndex, "好"))
+            .single { it.icon == "block-candidate" }
+        block(predictionIndex, "好")
+        typePinyin("hc")
+        assertTrue(nativeCandidates().any { it.text == "好" })
+        assertTrue("好" !in predictions())
+
+        switchTo(ZIRANMA)
+        typePinyin("hk")
+        assertTrue(nativeCandidates().any { it.text == "好" })
+        val ziranma = predictions()
+        assertEquals(predictionIndex, ziranma.indexOf("好"))
+        assertFalse(triggerCandidateActionIfCurrent(
+            predictionIndex, "好", stalePrediction.id, stalePrediction.text, stalePrediction.icon
+        ))
+        assertTrue("好" in predictions())
+        reset()
+        reloadConfig()
+        switchTo(PINYIN)
+        typePinyin("hao")
+        assertTrue(nativeCandidates().none { it.text == "好" })
+        assertTrue("好" in predictions())
+        switchTo(XIAOHE)
+        assertTrue("好" !in predictions())
+
+        // Manage an inactive scheme without changing the active one.
+        assertEquals(listOf("好"), getBlockedCandidates(PINYIN, prediction = false))
+        assertTrue(getBlockedCandidates(PINYIN, prediction = true).isEmpty())
+        assertTrue(unblockCandidate(PINYIN, prediction = false, text = "好"))
+        assertEquals(XIAOHE, currentIme().uniqueName)
+        assertTrue("好" !in predictions())
+        assertEquals(listOf("好"), getBlockedCandidates(XIAOHE, prediction = true))
+        assertTrue(unblockCandidate(XIAOHE, prediction = true, text = "好"))
+        reset()
+        reloadConfig()
+        switchTo(XIAOHE)
+        assertTrue("好" in predictions())
+        switchTo(PINYIN)
+        typePinyin("hao")
+        assertTrue(nativeCandidates().any { it.text == "好" })
+    }
+
+    @Test
+    fun manualBlockAndUndoRestoreLiveCandidatesAndPredictions() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("Prediction").value = "True"
+            getOrCreate("KeepCurrentContext").value = "False"
+        })
+        typePinyin("nihao")
+        val original = nativeCandidates().map { it.text }
+        val word = original.first()
+        assertTrue(addBlockedCandidate(PINYIN, false, word))
+        assertTrue(addBlockedCandidate(PINYIN, false, word))
+        assertEquals(listOf(word), getBlockedCandidates(PINYIN, false))
+        assertTrue(nativeCandidates().none { it.text == word })
+        assertTrue(unblockCandidate(PINYIN, false, word))
+        assertEquals(original, nativeCandidates().map { it.text })
+        expectCommit(word) { assertTrue(select(0)) }
+
+        typePinyin("ni")
+        val index = nativeCandidates().indexOfFirst { it.text == "你" }
+        expectCommit("你") { assertTrue(select(index)) }
+        val predictions = nativeCandidates().map { it.text }
+        val head = predictions.first()
+        val action = requireNotNull(getCandidateActionsIfCurrent(0, head))
+            .single { it.icon == "block-candidate" }
+        assertTrue(triggerCandidateActionIfCurrent(0, head, action.id, action.text, action.icon))
+        assertTrue(nativeCandidates().none { it.text == head })
+        assertTrue(unblockCandidate(PINYIN, true, head))
+        assertEquals(predictions, nativeCandidates().map { it.text })
+        expectCommit(head) { assertTrue(select(0)) }
+    }
+
+    @Test
+    fun blockUsesNativeIdentityWhenTheFirstRowWasReordered() = withPinyin {
+        typePinyin("shi")
+        val snapshot = getCandidateViewportSnapshot(16)
+        val words = snapshot.candidates.filter { it.symbolSourceId < 0 }
+        val first = words.first()
+        val other = words.first { it.text != first.text }
+        assertTrue(setCandidateViewportIfCurrent(
+            snapshot.revision, 2, intArrayOf(other.nativeIndex, first.nativeIndex), -1
+        ))
+        val action = requireNotNull(getCandidateActionsIfCurrent(first.nativeIndex, first.text))
+            .single { it.icon == "block-candidate" }
+        assertTrue(triggerCandidateActionIfCurrent(
+            first.nativeIndex, first.text, action.id, action.text, action.icon
+        ))
+        val after = nativeCandidates().map { it.text }
+        assertFalse(first.text in after)
+        assertTrue(other.text in after)
+    }
+
+    @Test
+    fun blockExpandedWordKeepsOtherPagesAndNumberSelection() = withPinyin {
+        typePinyin("shi")
+        val before = nativeCandidates()
+        val target = expandedCandidates(10).first {
+            it.nativeIndex > 15 && it.selectionActionId < 0 && it.text.length == 1 &&
+                getCandidateActionsIfCurrent(it.nativeIndex, it.text)?.any { a ->
+                    a.icon == "block-candidate"
+                } == true
+        }
+        val index = target.nativeIndex
+        val action = requireNotNull(getCandidateActionsIfCurrent(index, target.text))
+            .single { it.icon == "block-candidate" }
+        assertTrue(triggerCandidateActionIfCurrent(index, target.text, action.id, action.text, action.icon))
+        assertEquals(before.take(10), nativeCandidates().take(10))
+        assertTrue(expandedCandidates(10).none { it.text == target.text })
+        typePinyin("shi")
+        assertTrue(nativeCandidates().none { it.text == target.text })
+        expectCommit(before.first().text) { sendKey("1") }
+    }
+
+    @Test
     fun symbolFoldingCanBeSwitchedOffAndPersistsAcrossReloads() = withPinyin {
         val option = getImConfig(PINYIN)["desc"].findRecursively("FoldSymbolCandidates")
         assertNotNull("The symbol-folding switch must be visible", option)
@@ -553,7 +768,10 @@ class CandidateActionGuardTest {
         }
     }
 
-    private fun withPinyin(body: suspend FcitxAPI.() -> Unit) = runBlocking {
+    private fun withPinyin(
+        extraSchemes: List<String> = emptyList(),
+        body: suspend FcitxAPI.() -> Unit
+    ) = runBlocking {
         val connection = FcitxDaemon.connect(CLIENT_NAME)
         try {
             withTimeout(READY_TIMEOUT_MS) {
@@ -565,14 +783,22 @@ class CandidateActionGuardTest {
                     val storage = InstrumentationRegistry.getInstrumentation().targetContext
                         .createDeviceProtectedStorageContext()
                     val root = storage.getExternalFilesDir(null) ?: storage.filesDir
-                    val originalFiles = listOf(
-                        File(root, "config/profile"),
-                        File(root, "config/conf/pinyin.conf"),
-                        File(root, "config/conf/pinyin/$PINYIN.conf")
-                    ).associateWith { it.takeIf(File::exists)?.readBytes() }
-                    val enabled = (listOf("keyboard-us") + originalEnabled + PINYIN).distinct()
+                    val blockFile = File(root, "config/conf/blocked-candidates.conf")
+                    val originalFiles = buildList {
+                        add(File(root, "config/profile"))
+                        add(blockFile)
+                        add(File(root, "config/conf/pinyin.conf"))
+                        for (scheme in extraSchemes + PINYIN) {
+                            add(File(root, "config/conf/pinyin/$scheme.conf"))
+                        }
+                    }.associateWith { it.takeIf(File::exists)?.readBytes() }
+                    val enabled = (listOf("keyboard-us") + originalEnabled + PINYIN + extraSchemes).distinct()
                     var activated = false
                     try {
+                        if (blockFile.exists()) {
+                            assertTrue(blockFile.delete())
+                            reloadConfig()
+                        }
                         if (enabled != originalEnabled) setEnabledIme(enabled.toTypedArray())
                         activate(TEST_CONTEXT_UID, "candidate-action-guard-test")
                         activated = true
@@ -637,6 +863,8 @@ class CandidateActionGuardTest {
         const val CLIENT_NAME = "CandidateActionGuardTest"
         const val TEST_CONTEXT_UID = -180117
         const val PINYIN = "pinyin"
+        const val XIAOHE = "shuangpin-xiaohe"
+        const val ZIRANMA = "shuangpin-ziranma"
         const val FOLDED_SYMBOL_ICON = "folded-symbol"
         const val READY_TIMEOUT_MS = 30_000L
         const val EVENT_TIMEOUT_MS = 10_000L

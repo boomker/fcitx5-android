@@ -6,6 +6,8 @@
 #ifndef FCITX5_ANDROID_ANDROIDFRONTEND_H
 #define FCITX5_ANDROID_ANDROIDFRONTEND_H
 
+#include <unordered_map>
+#include <unordered_set>
 #include <fcitx/instance.h>
 #include <fcitx/addoninstance.h>
 #include <fcitx-utils/i18n.h>
@@ -20,6 +22,14 @@ class AndroidInputContext;
 class AndroidFrontend : public AddonInstance {
 public:
     explicit AndroidFrontend(Instance *instance);
+
+    void reloadConfig() override;
+    std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) const;
+    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text);
+    bool unblockCandidate(const std::string &scheme, bool prediction, const std::string &text);
+    bool usesCandidateViewportPolicy() const;
+    std::string candidateBlockScope() const;
+    bool blockCandidate(const std::string &scope, const std::string &text);
 
     Instance *instance() { return instance_; }
 
@@ -89,6 +99,12 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getCandidateViewportSnapshot);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getCandidateActions);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedCandidates);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, addBlockedCandidate);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, unblockCandidate);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, blockCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerCandidateAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerTabAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, showToast);
@@ -107,6 +123,9 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
 
+    bool saveCandidateBlock(const std::string &scope, const std::string &text);
+    bool saveBlockedCandidates() const;
+    std::unordered_map<std::string, std::unordered_set<std::string>> blockedCandidates_;
     Instance *instance_;
     FocusGroup focusGroup_;
     AndroidInputContext *activeIC_;

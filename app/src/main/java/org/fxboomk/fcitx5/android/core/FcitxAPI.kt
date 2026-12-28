@@ -169,6 +169,11 @@ interface FcitxAPI {
         firstSymbolIndex: Int,
     ): Boolean = false
 
+    /** The settings page may manage a scheme other than the active input method. */
+    suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String>
+    suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean
+    suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String): Boolean
+
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>
     suspend fun triggerCandidateAction(idx: Int, actionIdx: Int, isOnFirstPage: Boolean? = null)
     /** Null means the displayed candidate is no longer current; an empty array is a valid candidate. */

@@ -39,6 +39,7 @@ import org.fxboomk.fcitx5.android.ui.main.settings.behavior.LlmAdvancedSettingsF
 import org.fxboomk.fcitx5.android.ui.main.settings.behavior.LlmSettingsFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.behavior.SymbolSettingsFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.global.GlobalConfigFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.im.BlockedWordsFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodListFragment
@@ -74,6 +75,9 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data class InputMethodConfig(val name: String, val uniqueName: String) : SettingsRoute()
+
+    @Serializable
+    data class BlockedWords(val uniqueName: String) : SettingsRoute()
 
     @Serializable
     data object CustomShuangpin : SettingsRoute()
@@ -290,6 +294,9 @@ sealed class SettingsRoute : Parcelable {
                 label = ctx.getString(R.string.input_methods)
             }
             fragment<InputMethodConfigFragment, InputMethodConfig>()
+            fragment<BlockedWordsFragment, BlockedWords> {
+                label = ctx.getString(R.string.manage_blocked_words)
+            }
             fragment<CustomShuangpinFragment, CustomShuangpin> {
                 label = ctx.getString(R.string.custom_shuangpin)
             }

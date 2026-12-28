@@ -73,6 +73,22 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
                              std::vector<CandidateActionEntity>(const int))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy, bool())
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, candidateBlockScope, std::string())
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedCandidates,
+                             std::vector<std::string>(const std::string &, bool))
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, addBlockedCandidate,
+                             bool(const std::string &, bool, const std::string &))
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, unblockCandidate,
+                             bool(const std::string &, bool, const std::string &))
+
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, blockCandidate,
+                             bool(const std::string &, const std::string &))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerCandidateAction,
                              void(const int, const int, const int))
 
