@@ -32,6 +32,14 @@
             android:textAppearance="@style/TextAppearance.AppCompat.Subhead"
             android:visibility="gone" />
 
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/blocked_csv_pairs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/blocked_csv_pairs"
+            app:buttonTint="@color/blocked_words_accent" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/import_blocked_words"
             style="@style/Widget.MaterialComponents.Button.TextButton"

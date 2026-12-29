@@ -646,7 +646,11 @@
     <string name="search_blocked_words">搜索屏蔽词</string>
     <string name="add_blocked_word">添加屏蔽词</string>
     <string name="blocked_word_hint">多个字词用英文逗号或换行分隔</string>
-    <string name="blocked_file_hint">UTF-8 文本，最多 1 MiB、5 万个词</string>
+    <string name="blocked_file_hint">UTF-8 文本，最多 1 MiB、5 万个词。屏蔽词和替换词用 Tab 分隔，也可使用带「屏蔽词,替换词」表头的 CSV。</string>
+    <string name="blocked_csv_pairs">无表头 CSV 按「屏蔽词,替换词」读取</string>
+    <string name="blocked_file_rules_summary">共 %1$d 个词，含 %2$d 条替换规则。文件中的替换词会更新同名规则。</string>
+    <string name="export_blocked_words">导出当前页签的全部屏蔽词</string>
+    <string name="blocked_words_exported">已导出 %1$d 个屏蔽词</string>
     <string name="blocked_file_summary">文件中有 %1$d 个不重复的词</string>
     <string name="blocked_import_error">无法导入，请检查文本格式、文件大小和词数</string>
     <string name="blocked_words_duplicate">这些字词均已被屏蔽</string>
@@ -655,6 +659,13 @@
     <string name="manage_blocked_words">屏蔽词管理</string>
     <string name="blocked_regular_candidates">普通候选词</string>
     <string name="blocked_predictions">预测词</string>
+    <string name="replace_selected_blocked_words">替换（%1$d）</string>
+    <string name="clear_replacement">清除替换</string>
+    <string name="replace_selected_blocked_words_title">替换所选屏蔽词</string>
+    <string name="blocked_word_replacement_message">为 %1$d 个所选屏蔽词设置替换</string>
+    <string name="blocked_word_replacement_hint">替换内容</string>
+    <string name="blocked_word_replacement_in_phrases">词组中也替换</string>
+    <string name="blocked_word_replacement_display">%1$s（%2$s）</string>
     <string name="remove_selected_blocked_words">移除所选（%1$d）</string>
     <string name="unblock_candidate">移除</string>
     <string name="no_blocked_words">暂无屏蔽词</string>

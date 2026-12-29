@@ -38,7 +38,11 @@ data class CandidateWord @JvmOverloads constructor(
     val isLuaCandidate: Boolean = false,
     /** This off-page candidate belongs to the Shuangpin correction group. */
     val isDeferredCorrection: Boolean = false,
+    /** Replacement without the inline original-word annotations in [text]. */
+    val replacementText: String? = null,
 ) {
+    val commitText: String get() = replacementText ?: text
+
     val topPinyinAnnotation: String?
         get() = if (isPinyinAnnotationOnTop && displayComment == null) {
             comment.removeSurrounding("(", ")").takeIf { it.isNotBlank() }

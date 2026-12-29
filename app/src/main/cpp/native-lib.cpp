@@ -712,18 +712,32 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::getBlockedCandidates>(scheme, prediction);
     }
 
+    std::vector<std::string> getBlockedWordReplacements(
+            const std::string &scheme, bool prediction) {
+        return p_frontend->call<fcitx::IAndroidFrontend::getBlockedWordReplacements>(
+                scheme, prediction);
+    }
+
+    bool prepareBlockedWordReplacement(
+            const std::string &scheme, bool prediction, const std::string &replacement,
+            bool inPhrases) {
+        return p_frontend->call<fcitx::IAndroidFrontend::prepareBlockedWordReplacement>(
+                scheme, prediction, replacement, inPhrases, blockedUpdate_);
+    }
+
     bool prepareBlockedCandidates(const std::string &scheme, bool regular, bool prediction, bool add) {
         return p_frontend->call<fcitx::IAndroidFrontend::prepareBlockedCandidates>(
                 scheme, regular, prediction, add, blockedUpdate_);
     }
 
     // Serialized by Fcitx.blockedCandidateMutex through publication and cleanup.
-    bool persistBlockedCandidates(BlockedCandidateUpdate::Selection selection) {
+    bool persistBlockedCandidates(BlockedCandidateUpdate::Selection selection,
+                                  BlockedCandidateUpdate::Replacements replacements) {
         auto save = std::exchange(blockedUpdate_.save, {});
         if (!save) return true;
         // A long press already supplied the validated word on the engine thread.
         if (!selection.empty()) blockedUpdate_.selection = std::move(selection);
-        return save(blockedUpdate_.selection);
+        return save(blockedUpdate_.selection, replacements);
     }
 
     void publishBlockedCandidates() {
@@ -757,16 +771,18 @@ public:
             } else {
                 candidate = &list->candidate(idx);
             }
-            if (p_instance->outputFilter(ic, candidate->text()).toString() != candidateText) {
-                return std::nullopt;
-            }
+            const auto original = p_instance->outputFilter(ic, candidate->text()).toString();
+            const auto display = candidate->isPlaceHolder() || candidate->sourceCandidate()
+                    ? original : p_frontend->call<fcitx::IAndroidFrontend::displayCandidateText>(original);
+            if (display != candidateText) return std::nullopt;
             std::vector<CandidateActionEntity> actions;
             if (const auto *actionable = list->toActionable()) {
                 for (const auto &action : actionable->candidateActions(*candidate)) {
                     actions.emplace_back(action);
                 }
             }
-            if (!candidateText.empty() && !candidate->isPlaceHolder() &&
+            // A decorated replacement is already managed. Never save its display label as a word.
+            if (original == candidateText && !candidateText.empty() && !candidate->isPlaceHolder() &&
                 !candidate->sourceCandidate() &&
                 (list->toModifiable() || dynamic_cast<fcitx::CommonCandidateList *>(list.get()))) {
                 fcitx::CandidateAction block;
@@ -1706,6 +1722,30 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedCandidates(
 }
 
 extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedWordReplacements(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction) {
+    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
+    const auto values = Fcitx::Instance().getBlockedWordReplacements(
+            utf8FromByteArray(env, scheme), prediction);
+    auto array = env->NewObjectArray(static_cast<jsize>(values.size()), GlobalRef->String, nullptr);
+    for (jsize i = 0; i < static_cast<jsize>(values.size()); ++i) {
+        env->SetObjectArrayElement(array, i, *JString(env, values[i]));
+    }
+    return array;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxBlockedWordReplacement(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction,
+        jbyteArray replacement, jboolean inPhrases) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().prepareBlockedWordReplacement(
+            utf8FromByteArray(env, scheme), prediction, utf8FromByteArray(env, replacement), inPhrases);
+}
+
+extern "C"
 JNIEXPORT jboolean JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxBlockedCandidates(
         JNIEnv *env, jclass, jbyteArray scheme, jboolean regular, jboolean prediction, jboolean add) {
@@ -1717,20 +1757,38 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxBlockedCandidates(
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(
-        JNIEnv *env, jclass, jobjectArray words) {
+        JNIEnv *env, jclass, jobjectArray words, jobjectArray replacements, jbooleanArray inPhrases) {
     // Decode and deduplicate the batch on IO, not on the key event dispatcher.
     try {
         BlockedCandidateUpdate::Selection selection;
+        BlockedCandidateUpdate::Replacements rules;
         const auto size = env->GetArrayLength(words);
+        std::vector<jboolean> flags;
+        if (replacements) {
+            if (!inPhrases || env->GetArrayLength(replacements) != size ||
+                env->GetArrayLength(inPhrases) != size) return false;
+            flags.resize(size);
+            env->GetBooleanArrayRegion(inPhrases, 0, size, flags.data());
+            if (env->ExceptionCheck()) return false;
+        }
         selection.reserve(size);
         for (jsize i = 0; i < size; ++i) {
             auto bytes = JRef<jbyteArray>(env, env->GetObjectArrayElement(words, i));
             if (!*bytes) return false;
             auto word = utf8FromByteArray(env, bytes);
             if (word.empty() || word.find('\0') != std::string::npos) return false;
+            if (replacements) {
+                auto value = JRef<jbyteArray>(env, env->GetObjectArrayElement(replacements, i));
+                if (*value) {
+                    auto text = utf8FromByteArray(env, value);
+                    if (text.empty() || text.find('\0') != std::string::npos) return false;
+                    rules.try_emplace(std::move(word), std::move(text), flags[i] == JNI_TRUE);
+                    continue;
+                }
+            }
             selection.insert(std::move(word));
         }
-        return Fcitx::Instance().persistBlockedCandidates(std::move(selection));
+        return Fcitx::Instance().persistBlockedCandidates(std::move(selection), std::move(rules));
     } catch (const std::exception &error) {
         FCITX_ERROR() << "Failed to persist blocked candidates: " << error.what();
         return false;

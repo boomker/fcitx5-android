@@ -34,6 +34,103 @@ import org.junit.Test
 /** Exercises the shipped pinyin engine and checked JNI calls in a sensitive test context. */
 class CandidateActionGuardTest {
     @Test
+    fun replacementsShowOriginalButOnlyCommitCustomText() = withPinyin {
+        // Supply deterministic candidates even on installations without these dictionary entries.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+            .createDeviceProtectedStorageContext()
+        val phrases = File(context.getExternalFilesDir(null) ?: context.filesDir, "data/pinyin/customphrase")
+        val original = phrases.takeIf { it.isFile }?.readBytes()
+        try {
+            phrases.parentFile!!.mkdirs()
+            phrases.writeText("cao,1=肏\nwocao,1=我肏\ncaocao,1=肏肏\nwocaocao,1=我肏肏\n")
+            reloadPinyinCustomPhrase()
+            typePinyin("cao")
+            assertEquals("肏", getCandidates(0, 1).single().text)
+            assertTrue(addBlockedCandidate(PINYIN, false, "肏"))
+            assertTrue(nativeCandidates().none { it.text == "肏" })
+            suspend fun replace(phrases: Boolean) {
+                assertTrue(setBlockedWordReplacement(PINYIN, false, listOf("肏"),
+                    BlockedWordReplacement("X", phrases)))
+            }
+            replace(false)
+            assertEquals("X(肏)", getCandidates(0, 1).single().text)
+            assertEquals("X(肏)", getCandidateViewportSnapshot(8).candidates.first().text)
+            assertNull(getCandidateActionsIfCurrent(0, "肏"))
+            assertTrue(requireNotNull(getCandidateActionsIfCurrent(0, "X(肏)"))
+                .none { it.icon == "block-candidate" })
+            expectCommit("X") { assertTrue(select(0)) }
+            typePinyin("wocao")
+            assertEquals("我肏", getCandidates(0, 1).single().text)
+            expectCommit("我肏") { assertTrue(select(0)) }
+            replace(true)
+            reloadConfig()
+            typePinyin("wocao")
+            val phrase = getCandidates(0, 1).single()
+            assertEquals("我X(肏)", phrase.text)
+            assertEquals("我X", phrase.commitText)
+            assertEquals("我X", getCandidateViewportSnapshot(8).candidates.first().commitText)
+            expectCommit("我X") { assertTrue(select(0)) }
+            typePinyin("caocao")
+            assertEquals("X(肏)X(肏)", getCandidates(0, 1).single().text)
+            expectCommit("XX") { sendKey("space") }
+            // Overlapping rules match longest first, without reprocessing the replacement.
+            assertTrue(addBlockedCandidate(PINYIN, false, "肏肏"))
+            assertTrue(setBlockedWordReplacement(PINYIN, false, listOf("肏肏"),
+                BlockedWordReplacement("肏!", true)))
+            typePinyin("wocaocao")
+            assertEquals("我肏!(肏肏)", getCandidates(0, 1).single().text)
+            expectCommit("我肏!") { assertTrue(select(0)) }
+            typePinyin("cao")
+            assertTrue(setBlockedWordReplacement(PINYIN, false, listOf("肏"), null))
+            assertTrue(nativeCandidates().none { it.text == "肏" || it.text == "X(肏)" })
+            assertTrue(addBlockedCandidates(PINYIN, true, false, listOf("肏", "其他"),
+                mapOf("肏" to BlockedWordReplacement("导入", true))))
+            assertEquals("导入(肏)", getCandidates(0, 1).single().text)
+            expectCommit("导入") { assertTrue(select(0)) }
+            typePinyin("wocao")
+            assertEquals("我导入(肏)", getCandidates(0, 1).single().text)
+            expectCommit("我导入") { assertTrue(select(0)) }
+            typePinyin("cao")
+            assertTrue(unblockCandidate(PINYIN, false, "肏"))
+            assertEquals("肏", getCandidates(0, 1).single().text)
+        } finally {
+            reset()
+            if (original != null) phrases.writeBytes(original)
+            else if (phrases.exists()) assertTrue(phrases.delete())
+            reloadPinyinCustomPhrase()
+        }
+    }
+
+    @Test
+    fun replacementScopesRemainIndependent() = withPinyin(listOf(XIAOHE)) {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("Prediction").value = "True"
+            getOrCreate("KeepCurrentContext").value = "False"
+        })
+        assertTrue(addBlockedCandidates(PINYIN, regular = true, prediction = true, words = listOf("好")))
+        assertTrue(setBlockedWordReplacement(PINYIN, false, listOf("好"), BlockedWordReplacement("X", true)))
+        assertTrue(setBlockedWordReplacement(PINYIN, true, listOf("好"), BlockedWordReplacement("Y", false)))
+        typePinyin("nihao")
+        assertEquals("你X(好)", getCandidates(0, 1).single().text)
+        expectCommit("你X") { assertTrue(select(0)) }
+        typePinyin("hao")
+        val regular = nativeCandidates().indexOfFirst { it.text == "X(好)" }
+        assertTrue(regular >= 0)
+        expectCommit("X") { assertTrue(select(regular)) }
+        typePinyin("ni")
+        val first = nativeCandidates().indexOfFirst { it.text == "你" }
+        expectCommit("你") { assertTrue(select(first)) }
+        val prediction = nativeCandidates().indexOfFirst { it.text == "Y(好)" }
+        assertTrue(prediction >= 0)
+        expectCommit("Y") { assertTrue(select(prediction)) }
+        reset()
+        activateIme(XIAOHE)
+        typePinyin("hc")
+        assertTrue(nativeCandidates().any { it.text == "好" })
+        assertTrue(nativeCandidates().none { it.text == "X(好)" })
+    }
+
+    @Test
     fun blockedDefaultIsExcludedFromPreviewAndSwitchCommit() = withPinyin {
         setImConfig(PINYIN, RawConfig().apply {
             getOrCreate("PreeditMode").value = "Commit preview"

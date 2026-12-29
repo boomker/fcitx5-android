@@ -599,7 +599,7 @@ class HorizontalCandidateComponent :
 
     internal fun highlightedCandidateText(): String? =
         effectiveActiveCandidateIndex().takeIf { it in 0 until displayedNativeCount }
-            ?.let { adapter.candidates.getOrNull(it)?.text }
+            ?.let { adapter.candidates.getOrNull(it)?.commitText }
 
     /**
      * Commit the displayed item carrying the index label [digit] (1-9) when it is the
@@ -1060,7 +1060,9 @@ class HorizontalCandidateComponent :
                 if (viewportApplying || isCalculatorCandidate || isAiCandidate) {
                     inputView.unbindCandidateGesture(holder.ui.root)
                 } else {
-                    inputView.bindCandidateGesture(holder.ui.root, holder.idx, holder.text)
+                    inputView.bindCandidateGesture(
+                        holder.ui.root, holder.idx, holder.text, commitText = holder.candidate.commitText
+                    )
                 }
             }
 
@@ -1275,7 +1277,7 @@ class HorizontalCandidateComponent :
     }
 
     fun showCandidateActionMenu(holder: CandidateViewHolder) {
-        inputView.showCandidateActionMenu(holder.idx, holder.text, holder.ui.root)
+        inputView.showCandidateActionMenu(holder.idx, holder.text, holder.ui.root, holder.candidate.commitText)
     }
 
     fun updateAiSuggestions(

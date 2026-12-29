@@ -59,35 +59,16 @@ std::string blockScope(const std::string &scheme, bool prediction) {
     return (prediction ? "Prediction:" : "Candidate:") + scheme;
 }
 
-class CandidateSelectionGuard {
+// The engine can clear the panel before committing the selected candidate.
+// Keep the original type and scheme for the synchronous dispatch only.
+template<typename T>
+class ScopedValue {
 public:
-    explicit CandidateSelectionGuard(bool &selectingCandidate)
-            : selectingCandidate_(selectingCandidate) {
-        selectingCandidate_ = true;
-    }
-
-    ~CandidateSelectionGuard() {
-        selectingCandidate_ = false;
-    }
-
+    ScopedValue(T &value, T temporary) : value_(value), previous_(std::exchange(value, temporary)) {}
+    ~ScopedValue() { value_ = previous_; }
 private:
-    bool &selectingCandidate_;
-};
-
-// Sets a bool flag for the lifetime of the guard, restoring the previous value.
-class ScopedFlag {
-public:
-    ScopedFlag(bool &flag, bool value) : flag_(flag), previous_(flag) {
-        flag_ = value;
-    }
-
-    ~ScopedFlag() {
-        flag_ = previous_;
-    }
-
-private:
-    bool &flag_;
-    bool previous_;
+    T &value_;
+    T previous_;
 };
 
 bool isReturnKey(const Key &key) {
@@ -327,6 +308,7 @@ public:
         std::vector<CandidateEntity> candidates;
         int total = 0;
         const auto &list = inputPanel().candidateList();
+        const auto *rules = frontend_->activeReplacements();
         if (list) {
             const auto &bulk = list->toBulk();
             if (bulk) {
@@ -337,7 +319,7 @@ public:
                     try {
                         // maybe unnecessary; I don't see anywhere using `CandidateWord::setPlaceHolder`
                         // if (candidate.isPlaceHolder()) continue;
-                        candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i)));
+                        candidates.emplace_back(candidateEntity(bulk->candidateFromAll(i), rules));
                     } catch (const std::invalid_argument &e) {
                         FCITX_WARN() << "updateCandidatesBulk(): " << e.what();
                         total = static_cast<int>(candidates.size());
@@ -347,7 +329,7 @@ public:
             } else {
                 total = list->size();
                 for (int i = 0; i < total; i++) {
-                    candidates.emplace_back(candidateEntity(list->candidate(i)));
+                    candidates.emplace_back(candidateEntity(list->candidate(i), rules));
                 }
             }
         }
@@ -383,15 +365,23 @@ public:
         }
         std::vector<CandidateEntity> candidates;
         candidates.reserve(size);
+        const auto *rules = frontend_->activeReplacements();
         for (int i = 0; i < size; i++) {
             const auto &word = list->candidate(i);
-            auto candidate = candidateEntityWithLabel(list->label(i), word);
+            auto candidate = candidateEntityWithLabel(list->label(i), word, rules);
             const auto index = nativeIndices.find(&word);
             if (index != nativeIndices.end()) candidate.nativeIndex = index->second;
             candidates.push_back(std::move(candidate));
         }
         PagedCandidateEntity paged(candidates, cursorIndex, layoutHint, hasPrev, hasNext);
         frontend_->updatePagedCandidate(paged);
+    }
+
+    void selectWord(const CandidateWord &word) {
+        const auto *rules = frontend_->activeReplacements();
+        if (rules && (word.isPlaceHolder() || word.sourceCandidate())) rules = nullptr;
+        ScopedValue selectedRules(frontend_->commitReplacements_, rules);
+        word.select(this);
     }
 
     bool selectCandidateBulk(int idx) {
@@ -402,9 +392,9 @@ public:
         const auto &bulk = list->toBulk();
         try {
             if (bulk) {
-                bulk->candidateFromAll(idx).select(this);
+                selectWord(bulk->candidateFromAll(idx));
             } else {
-                list->candidate(idx).select(this);
+                selectWord(list->candidate(idx));
             }
         } catch (const std::invalid_argument &e) {
             FCITX_WARN() << "selectCandidate index out of range";
@@ -425,9 +415,9 @@ public:
                     FCITX_WARN() << "selectCandidate index out of range";
                     return false;
                 }
-                bulk->candidateFromAll(idx).select(this);
+                selectWord(bulk->candidateFromAll(idx));
             } else {
-                list->candidate(idx).select(this);
+                selectWord(list->candidate(idx));
             }
         } catch (const std::invalid_argument &e) {
             FCITX_WARN() << "selectCandidate index out of range";
@@ -440,6 +430,7 @@ public:
         std::vector<CandidateEntity> candidates;
         const auto &list = inputPanel().candidateList();
         if (list) {
+            const auto *rules = frontend_->activeReplacements();
             const int last = offset + limit;
             const auto &bulk = list->toBulk();
             if (bulk) {
@@ -447,7 +438,7 @@ public:
                 const int end = totalSize < 0 ? last : std::min(totalSize, last);
                 for (int i = offset; i < end; i++) {
                     try {
-                        auto candidate = candidateEntity(bulk->candidateFromAll(i));
+                        auto candidate = candidateEntity(bulk->candidateFromAll(i), rules);
                         candidate.nativeIndex = i;
                         candidates.push_back(std::move(candidate));
                     } catch (const std::invalid_argument &e) {
@@ -457,7 +448,7 @@ public:
             } else {
                 const int end = std::min(list->size(), last);
                 for (int i = offset; i < end; i++) {
-                    auto candidate = candidateEntityWithLabel(list->label(i), list->candidate(i));
+                    auto candidate = candidateEntityWithLabel(list->label(i), list->candidate(i), rules);
                     candidate.nativeIndex = i;
                     candidates.push_back(std::move(candidate));
                 }
@@ -559,8 +550,9 @@ public:
         }
         const int end = std::min(limit, snapshot.total);
         snapshot.candidates.reserve(end);
+        const auto *rules = frontend_->activeReplacements();
         for (int i = 0; i < end; ++i) {
-            auto candidate = candidateEntity(*words[i]);
+            auto candidate = candidateEntity(*words[i], rules);
             candidate.nativeIndex = i;
             if (const auto *source = words[i]->sourceCandidate()) {
                 candidate.symbolSourceId = sources.at(source);
@@ -572,7 +564,7 @@ public:
         // from beyond the prefix. Keep their score-ranked native identities.
         for (int i = end; i < snapshot.total; ++i) {
             if (!words[i]->isBestAbbreviation() && !words[i]->isFallback()) continue;
-            auto candidate = candidateEntity(*words[i]);
+            auto candidate = candidateEntity(*words[i], rules);
             candidate.nativeIndex = i;
             snapshot.candidates.push_back(std::move(candidate));
         }
@@ -658,10 +650,11 @@ public:
         const int lastVisibleIndex = visibleIndices.empty() ? firstHiddenIndex - 1 : visibleIndices.back();
         std::vector<CandidateEntity> projected;
         projected.reserve(order.size());
+        const auto *rules = frontend_->activeReplacements();
         const auto *actionable = list->toActionable();
         for (size_t i = 0; i < order.size(); ++i) {
             const int index = order[i];
-            auto candidate = candidateEntity(*words[index]);
+            auto candidate = candidateEntity(*words[index], rules);
             candidate.nativeIndex = index;
             const int source = sources[index];
             std::vector<CandidateAction> foldedActions;
@@ -811,9 +804,16 @@ private:
         return filterText(orig).toString();
     }
 
-    CandidateEntity candidateEntity(const CandidateWord &candidate) {
-        auto entity = CandidateEntity("", filterString(candidate.text()),
-                                      filterString(candidate.comment()), candidate.spaceBetweenComment(), candidate.isFallback(), candidate.isDeferredFallback());
+    CandidateEntity candidateEntity(const CandidateWord &candidate, const AndroidFrontend::BlockedList *rules) {
+        auto entity = CandidateEntity("", filterString(candidate.text()), filterString(candidate.comment()),
+                                      candidate.spaceBetweenComment(), candidate.isFallback(), candidate.isDeferredFallback());
+        if (rules && !candidate.isPlaceHolder() && !candidate.sourceCandidate()) {
+            auto display = rules->replace(entity.text, true);
+            if (display != entity.text) {
+                entity.replacementText = rules->replace(entity.text, false);
+                entity.text = std::move(display);
+            }
+        }
         entity.isAbbreviation = candidate.isAbbreviation();
         entity.isBestAbbreviation = candidate.isBestAbbreviation();
         if (auto *addon = pinyinAnnotationPlacementApiMissing_
@@ -887,8 +887,9 @@ private:
         return false;
     }
 
-    CandidateEntity candidateEntityWithLabel(const Text &label, const CandidateWord &candidate) {
-        auto entity = candidateEntity(candidate);
+    CandidateEntity candidateEntityWithLabel(const Text &label, const CandidateWord &candidate,
+                                              const AndroidFrontend::BlockedList *rules) {
+        auto entity = candidateEntity(candidate, rules);
         entity.label = filterString(label);
         return entity;
     }
@@ -911,7 +912,9 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
                 if (blockedCandidates_->empty() || !activeIC_ || e.inputContext() != activeIC_ ||
                     e.component() != UserInterfaceComponent::InputPanel) return;
                 const auto it = blockedCandidates_->find(candidateBlockScope());
-                if (it != blockedCandidates_->end()) activeIC_->filterBlockedCandidates(it->second);
+                if (it != blockedCandidates_->end() && !it->second.hidden.empty()) {
+                    activeIC_->filterBlockedCandidates(it->second.hidden);
+                }
             }
     ));
     eventHandlers_.emplace_back(instance_->watchEvent(
@@ -964,19 +967,35 @@ void AndroidFrontend::reloadConfig() {
     readAsIni(config, BlockedCandidatesPath);
     ++blockedVersion_;
     const auto previous = std::exchange(blockedCandidates_, std::make_shared<BlockedWords>());
+    replacementCount_ = 0;
     for (const auto &scope : config.subItems()) {
         const auto &section = config[scope];
+        auto &list = (*blockedCandidates_)[scope];
         for (const auto &key : section.subItems()) {
-            const auto &text = section.get(key)->value();
-            if (!text.empty()) (*blockedCandidates_)[scope].insert(text);
+            const auto item = section.get(key);
+            const auto &word = item->value();
+            if (word.empty()) continue;
+            // Old files only have numbered values. Store optional metadata under
+            // the same key so words and replacement text both use INI escaping.
+            const auto replacement = item->get("Replacement");
+            if (!replacement || replacement->value().empty()) {
+                list.hidden.insert(word);
+            } else {
+                const auto phrases = item->get("InPhrases");
+                list.replacements[word] = {replacement->value(), phrases && phrases->value() == "True"};
+            }
         }
+        list.indexPhrases();
+        replacementCount_ += list.replacements.size();
     }
     if (!activeIC_ || !previous) return;
     const auto scope = candidateBlockScope();
-    if (previous->contains(scope) && !blockedCandidates_->contains(scope)) {
+    const auto current = blockedCandidates_->find(scope);
+    if (previous->contains(scope) &&
+        (current == blockedCandidates_->end() || current->second.hidden.empty())) {
         activeIC_->filterBlockedCandidates({}, true);
     }
-    if (previous->contains(scope) || blockedCandidates_->contains(scope)) {
+    if (previous->contains(scope) || current != blockedCandidates_->end()) {
         activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
 }
@@ -994,7 +1013,7 @@ const std::unordered_set<std::string> *AndroidFrontend::pinyinBlockedWords(
     const auto *entry = instance_->inputMethodEntry(ic);
     if (!entry) return nullptr;
     const auto it = blockedCandidates_->find(blockScope(entry->uniqueName(), false));
-    return it == blockedCandidates_->end() ? nullptr : &it->second;
+    return it == blockedCandidates_->end() || it->second.hidden.empty() ? nullptr : &it->second.hidden;
 }
 
 std::string AndroidFrontend::candidateBlockScope() const {
@@ -1011,7 +1030,82 @@ std::vector<std::string> AndroidFrontend::getBlockedCandidates(
         const std::string &scheme, bool prediction) const {
     const auto it = blockedCandidates_->find(blockScope(scheme, prediction));
     if (it == blockedCandidates_->end()) return {};
-    return {it->second.begin(), it->second.end()};
+    const auto &list = it->second;
+    std::vector<std::string> words;
+    words.reserve(list.hidden.size() + list.replacements.size());
+    words.insert(words.end(), list.hidden.begin(), list.hidden.end());
+    for (const auto &[word, _] : list.replacements) words.push_back(word);
+    return words;
+}
+
+std::vector<std::string> AndroidFrontend::getBlockedWordReplacements(
+        const std::string &scheme, bool prediction) const {
+    const auto it = blockedCandidates_->find(blockScope(scheme, prediction));
+    if (it == blockedCandidates_->end()) return {};
+    std::vector<std::string> result;
+    result.reserve(it->second.replacements.size() * 3);
+    for (const auto &[word, replacement] : it->second.replacements) {
+        result.push_back(word);
+        result.push_back(replacement.text);
+        result.push_back(replacement.inPhrases ? "1" : "0");
+    }
+    return result;
+}
+
+void AndroidFrontend::BlockedList::indexPhrases() {
+    phraseLengths.clear();
+    for (const auto &[word, rule] : replacements) {
+        if (rule.inPhrases) phraseLengths.insert(word.size());
+    }
+}
+
+std::string AndroidFrontend::BlockedList::replace(const std::string &text, bool display) const {
+    const auto exact = replacements.find(text);
+    if (exact != replacements.end()) {
+        const auto &value = exact->second.text;
+        return display ? value + "(" + text + ")" : value;
+    }
+    if (phraseLengths.empty()) return text;
+    // Match the longest original at each UTF-8 boundary. Never scan inserted
+    // text again, even if it is itself another configured source word.
+    std::string result;
+    const std::string_view input(text);
+    size_t copied = 0;
+    for (size_t offset = 0; offset < text.size();) {
+        const auto tail = input.substr(offset);
+        auto length = phraseLengths.upper_bound(tail.size());
+        auto match = replacements.end();
+        while (length != phraseLengths.begin()) {
+            const auto it = replacements.find(tail.substr(0, *--length));
+            if (it != replacements.end() && it->second.inPhrases) {
+                match = it;
+                break;
+            }
+        }
+        if (match == replacements.end()) {
+            do { ++offset; } while (offset < text.size() && (text[offset] & 0xc0) == 0x80);
+            continue;
+        }
+        result.append(text, copied, offset - copied);
+        result.append(match->second.text);
+        if (display) result.append("(").append(match->first).append(")");
+        offset += match->first.size();
+        copied = offset;
+    }
+    if (!copied) return text;
+    result.append(text, copied);
+    return result;
+}
+
+const AndroidFrontend::BlockedList *AndroidFrontend::activeReplacements() const {
+    if (!replacementCount_) return nullptr;
+    const auto it = blockedCandidates_->find(candidateBlockScope());
+    return it == blockedCandidates_->end() || it->second.replacements.empty() ? nullptr : &it->second;
+}
+
+std::string AndroidFrontend::displayCandidateText(const std::string &text) const {
+    const auto *rules = activeReplacements();
+    return rules ? rules->replace(text, true) : text;
 }
 
 bool AndroidFrontend::prepareBlockedCandidates(
@@ -1033,35 +1127,79 @@ bool AndroidFrontend::blockCandidate(const std::string &scope, const std::string
     return prepareBlockedCandidate({scope}, true, update);
 }
 
+bool AndroidFrontend::prepareBlockedWordReplacement(
+        const std::string &scheme, bool prediction, const std::string &replacement,
+        bool inPhrases, BlockedCandidateUpdate &update) {
+    if (scheme.empty() || scheme.find_first_of("/[]\r\n") != std::string::npos ||
+        replacement.find('\0') != std::string::npos) return false;
+    return prepareBlockedCandidate({blockScope(scheme, prediction)}, false, update,
+                                   BlockedReplacement{replacement, inPhrases});
+}
+
 bool AndroidFrontend::prepareBlockedCandidate(
-        std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update) {
-    // Edits and reloads are serialized. Build each changed set on IO, save all
-    // sections together, then swap the sets on the engine before refreshing it.
+        std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update,
+        std::optional<BlockedReplacement> replacement) {
+    // Build changed lists and phrase indexes on IO. The dispatcher only swaps
+    // complete lists after the atomic save succeeds.
     auto changes = std::make_shared<BlockedWords>();
     update.save = [snapshot = std::shared_ptr<const BlockedWords>(blockedCandidates_),
-                   scopes = std::move(scopes), add, changes](BlockedCandidateUpdate::Selection &selection) {
+                   scopes = std::move(scopes), add, replacement = std::move(replacement), changes]
+                  (BlockedCandidateUpdate::Selection &selection,
+                   BlockedCandidateUpdate::Replacements &imported) {
         for (const auto &scope : scopes) {
             const auto existing = snapshot->find(scope);
-            if (!add && existing == snapshot->end()) continue;
             auto &next = (*changes)[scope];
-            if (add) {
-                if (scope == scopes.back()) next.swap(selection);
-                else next = selection;
-                if (existing == snapshot->end()) continue;
-                next.insert(existing->second.begin(), existing->second.end());
-            } else {
-                next = existing->second;
-                for (const auto &word : selection) next.erase(word);
+            if (existing != snapshot->end()) next = existing->second;
+            bool changed = false;
+            if (add && existing == snapshot->end() && scope == scopes.back()) {
+                next.hidden.swap(selection);
+                next.replacements.swap(imported);
+                next.indexPhrases();
+                continue;
             }
-            if (next.size() == existing->second.size()) changes->erase(scope);
+            for (const auto &[word, rule] : imported) {
+                const auto it = next.replacements.find(word);
+                if (it != next.replacements.end() && it->second == rule) continue;
+                next.hidden.erase(word);
+                next.replacements.insert_or_assign(word, rule);
+                changed = true;
+            }
+            for (const auto &word : selection) {
+                if (replacement) {
+                    auto rule = next.replacements.find(word);
+                    if (rule == next.replacements.end() && !next.hidden.contains(word)) return false;
+                    if (replacement->text.empty()) {
+                        if (rule == next.replacements.end()) continue;
+                        next.replacements.erase(rule);
+                        next.hidden.insert(word);
+                    } else {
+                        if (rule != next.replacements.end() && rule->second == *replacement) continue;
+                        next.hidden.erase(word);
+                        next.replacements[word] = *replacement;
+                    }
+                    changed = true;
+                } else if (add) {
+                    if (!next.replacements.contains(word) && next.hidden.insert(word).second) changed = true;
+                } else if (next.hidden.erase(word) || next.replacements.erase(word)) {
+                    changed = true;
+                }
+            }
+            if (!changed) changes->erase(scope);
+            else if (!add || !imported.empty()) next.indexPhrases();
         }
         if (changes->empty()) return true;
 
         RawConfig config;
-        const auto writeSection = [&](const auto &name, const auto &entries) {
+        const auto writeSection = [&](const auto &name, const BlockedList &list) {
             int index = 0;
-            for (const auto &word : entries) {
+            for (const auto &word : list.hidden) {
                 config[name][std::to_string(index++)] = word;
+            }
+            for (const auto &[word, rule] : list.replacements) {
+                auto &item = config[name][std::to_string(index++)];
+                item = word;
+                item["Replacement"] = rule.text;
+                if (rule.inPhrases) item["InPhrases"] = "True";
             }
         };
         for (const auto &[name, entries] : *snapshot) {
@@ -1075,11 +1213,17 @@ bool AndroidFrontend::prepareBlockedCandidate(
         const auto activeScope = candidateBlockScope();
         // Restoring a live list can synchronously query the pinyin block cache.
         ++blockedVersion_;
-        for (auto &[scope, replacement] : *changes) {
-            auto &words = (*blockedCandidates_)[scope];
-            words.swap(replacement);
-            if (!add && activeIC_ && scope == activeScope) activeIC_->filterBlockedCandidates(words, true);
-            if (words.empty()) blockedCandidates_->erase(scope);
+        for (auto &[scope, next] : *changes) {
+            auto &current = (*blockedCandidates_)[scope];
+            replacementCount_ -= current.replacements.size();
+            std::swap(current, next);
+            replacementCount_ += current.replacements.size();
+            // An import may turn a hidden word back into a visible candidate.
+            if (activeIC_ && scope == activeScope &&
+                (!add || current.replacements.size() > next.replacements.size())) {
+                activeIC_->filterBlockedCandidates(current.hidden, true);
+            }
+            if (current.hidden.empty() && current.replacements.empty()) blockedCandidates_->erase(scope);
         }
         if (activeIC_ && changes->contains(activeScope)) {
             activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
@@ -1120,7 +1264,9 @@ void AndroidFrontend::keyEvent(const Key &key, bool isRelease, const int timesta
     // A Return key (optionally with Ctrl/Shift) can make the active engine commit
     // the preedit as-is; flag commits emitted during that key so the Kotlin layer
     // pads Chinese/English just like it does for a candidate selection.
-    ScopedFlag returnGuard(committingViaReturn_, !isRelease && isReturnKey(key));
+    ScopedValue returnGuard(committingViaReturn_, !isRelease && isReturnKey(key));
+    ScopedValue rules(commitReplacements_, replacementCount_ && !isRelease && activeIC_->inputPanel().candidateList()
+            ? activeReplacements() : nullptr);
     activeIC_->keyEvent(keyEvent);
     if (!keyEvent.accepted() && !compactKey) {
         auto sym = key.sym();
@@ -1142,9 +1288,14 @@ void AndroidFrontend::commitString(const std::string &str, const int cursor,
     // Picking a candidate with a number key on a hardware keyboard is handled inside
     // the engine and sets neither flag below, but the commit still replaces the
     // client preedit in the editor, which the input context reports explicitly.
-    commitStringCallback(str, cursor,
-                         selectingCandidate_ || committingViaReturn_ ||
-                             replacesPendingPreedit);
+    const bool composition = selectingCandidate_ || committingViaReturn_ || replacesPendingPreedit;
+    // A punctuation key can commit both the default candidate and punctuation.
+    // Only the candidate commit inherits the selection's replacement rules.
+    if (const auto *rules = std::exchange(commitReplacements_, nullptr); rules && cursor < 0) {
+        commitStringCallback(rules->replace(str, false), cursor, composition);
+    } else {
+        commitStringCallback(str, cursor, composition);
+    }
 }
 
 void AndroidFrontend::updateCandidateList(const std::vector<CandidateEntity> &candidates, const int size) {
@@ -1174,7 +1325,7 @@ void AndroidFrontend::notifyDeletingInputContext(AndroidInputContext *ic) {
 
 bool AndroidFrontend::selectCandidate(int idx) {
     if (!activeIC_) return false;
-    CandidateSelectionGuard guard(selectingCandidate_);
+    ScopedValue guard(selectingCandidate_, true);
     if (pagingMode_ && !activeIC_->usesCandidateViewportPolicy()) {
         return activeIC_->selectCandidatePaged(idx);
     } else {

@@ -813,7 +813,11 @@
     <string name="search_blocked_words">Blockierte Wörter suchen</string>
     <string name="add_blocked_word">Wort blockieren</string>
     <string name="blocked_word_hint">Wörter durch Kommas oder Zeilenumbrüche trennen</string>
-    <string name="blocked_file_hint">UTF-8-Text, maximal 1 MiB und 50.000 Wörter</string>
+    <string name="blocked_file_hint">UTF-8, bis 1 MiB und 50.000 Wörter. Wort und Ersetzung mit Tab trennen oder CSV mit der Kopfzeile word,replacement verwenden.</string>
+    <string name="blocked_csv_pairs">CSV ohne Kopfzeile als Wort,Ersetzung lesen</string>
+    <string name="blocked_file_rules_summary">%1$d Wörter, %2$d Ersetzungen. Vorhandene Ersetzungen werden aktualisiert.</string>
+    <string name="export_blocked_words">Alle gesperrten Wörter dieses Tabs exportieren</string>
+    <string name="blocked_words_exported">Gesperrte Wörter exportiert: %1$d</string>
     <string name="blocked_file_summary">Eindeutige Wörter in der Datei: %1$d</string>
     <string name="blocked_import_error">Import fehlgeschlagen. Bitte Textformat, Dateigröße und Wortanzahl prüfen.</string>
     <string name="blocked_words_duplicate">Alle diese Wörter sind bereits blockiert</string>
@@ -822,6 +826,13 @@
     <string name="manage_blocked_words">Blockierte Wörter verwalten</string>
     <string name="blocked_regular_candidates">Normale Kandidaten</string>
     <string name="blocked_predictions">Vorhersagen</string>
+    <string name="replace_selected_blocked_words">Ersetzen (%1$d)</string>
+    <string name="clear_replacement">Ersatz löschen</string>
+    <string name="replace_selected_blocked_words_title">Ausgewählte blockierte Wörter ersetzen</string>
+    <string name="blocked_word_replacement_message">Ersatz für %1$d ausgewählte Wörter</string>
+    <string name="blocked_word_replacement_hint">Ersatztext</string>
+    <string name="blocked_word_replacement_in_phrases">Auch innerhalb von Wortgruppen ersetzen</string>
+    <string name="blocked_word_replacement_display">%1$s (%2$s)</string>
     <string name="remove_selected_blocked_words">Auswahl entfernen (%1$d)</string>
     <string name="unblock_candidate">Entfernen</string>
     <string name="no_blocked_words">Keine blockierten Wörter</string>

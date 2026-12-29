@@ -806,7 +806,11 @@
     <string name="search_blocked_words">차단 단어 검색</string>
     <string name="add_blocked_word">차단 단어 추가</string>
     <string name="blocked_word_hint">쉼표(,) 또는 줄바꿈으로 단어 구분</string>
-    <string name="blocked_file_hint">UTF-8 텍스트, 최대 1 MiB 및 50,000개 단어</string>
+    <string name="blocked_file_hint">UTF-8, 최대 1 MiB 및 50,000개 단어. 단어와 대체어를 탭으로 구분하거나 word,replacement 헤더가 있는 CSV를 사용하세요.</string>
+    <string name="blocked_csv_pairs">헤더 없는 CSV를 단어,대체어 쌍으로 읽기</string>
+    <string name="blocked_file_rules_summary">단어 %1$d개, 대체 규칙 %2$d개. 동일한 단어의 기존 규칙을 업데이트합니다.</string>
+    <string name="export_blocked_words">이 탭의 차단 단어 모두 내보내기</string>
+    <string name="blocked_words_exported">차단 단어 %1$d개를 내보냈습니다</string>
     <string name="blocked_file_summary">파일 내 중복을 제외한 단어 수: %1$d</string>
     <string name="blocked_import_error">가져올 수 없습니다. 텍스트 형식, 파일 크기 및 단어 수를 확인하세요.</string>
     <string name="blocked_words_duplicate">모든 단어가 이미 차단되었습니다</string>
@@ -815,6 +819,13 @@
     <string name="manage_blocked_words">차단 단어 관리</string>
     <string name="blocked_regular_candidates">일반 후보</string>
     <string name="blocked_predictions">예측 단어</string>
+    <string name="replace_selected_blocked_words">바꾸기 (%1$d)</string>
+    <string name="clear_replacement">대체 지우기</string>
+    <string name="replace_selected_blocked_words_title">선택한 차단 단어 바꾸기</string>
+    <string name="blocked_word_replacement_message">선택한 %1$d개 단어의 대체</string>
+    <string name="blocked_word_replacement_hint">대체 텍스트</string>
+    <string name="blocked_word_replacement_in_phrases">단어 조합 안에서도 바꾸기</string>
+    <string name="blocked_word_replacement_display">%1$s (%2$s)</string>
     <string name="remove_selected_blocked_words">선택 항목 삭제 (%1$d)</string>
     <string name="unblock_candidate">삭제</string>
     <string name="no_blocked_words">차단한 단어가 없습니다</string>

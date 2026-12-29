@@ -374,7 +374,11 @@
     <string name="search_blocked_words">Поиск заблокированных слов</string>
     <string name="add_blocked_word">Заблокировать слово</string>
     <string name="blocked_word_hint">Разделяйте слова запятыми или переносами строк</string>
-    <string name="blocked_file_hint">Текст UTF-8, не более 1 МиБ и 50 000 слов</string>
+    <string name="blocked_file_hint">UTF-8, до 1 МиБ и 50 000 слов. Отделите замену от слова табуляцией или используйте CSV с заголовком word,replacement.</string>
+    <string name="blocked_csv_pairs">Читать CSV без заголовка как пары «слово,замена»</string>
+    <string name="blocked_file_rules_summary">Слов: %1$d, замен: %2$d. Замены из файла обновят существующие правила.</string>
+    <string name="export_blocked_words">Экспортировать все заблокированные слова на этой вкладке</string>
+    <string name="blocked_words_exported">Экспортировано заблокированных слов: %1$d</string>
     <string name="blocked_file_summary">Уникальных слов в файле: %1$d</string>
     <string name="blocked_import_error">Не удалось импортировать. Проверьте формат текста, размер файла и количество слов.</string>
     <string name="blocked_words_duplicate">Все эти слова уже заблокированы</string>
@@ -383,6 +387,13 @@
     <string name="manage_blocked_words">Управление заблокированными словами</string>
     <string name="blocked_regular_candidates">Обычные кандидаты</string>
     <string name="blocked_predictions">Подсказки</string>
+    <string name="replace_selected_blocked_words">Заменить (%1$d)</string>
+    <string name="clear_replacement">Очистить замену</string>
+    <string name="replace_selected_blocked_words_title">Заменить выбранные заблокированные слова</string>
+    <string name="blocked_word_replacement_message">Замена для выбранных слов: %1$d</string>
+    <string name="blocked_word_replacement_hint">Текст замены</string>
+    <string name="blocked_word_replacement_in_phrases">Заменять также внутри фраз</string>
+    <string name="blocked_word_replacement_display">%1$s (%2$s)</string>
     <string name="remove_selected_blocked_words">Удалить выбранные (%1$d)</string>
     <string name="unblock_candidate">Удалить</string>
     <string name="no_blocked_words">Нет заблокированных слов</string>

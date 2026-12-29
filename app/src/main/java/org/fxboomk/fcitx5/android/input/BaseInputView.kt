@@ -228,7 +228,8 @@ abstract class BaseInputView(
         view: CustomGestureView,
         idx: Int,
         text: String,
-        allowDirectionalActions: Boolean = true
+        allowDirectionalActions: Boolean = true,
+        commitText: String = text
     ) {
         releaseMenuAnchor(view)
         view.cancelGestures()
@@ -237,7 +238,7 @@ abstract class BaseInputView(
             cancelCandidateActionRequest(view)
             dismissCandidateCharacterPopup()
         }
-        val characters = text.candidateCharacters()
+        val characters = commitText.candidateCharacters()
         val directionThreshold = resources.displayMetrics.density * 16f
         val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
         var touching = false
@@ -302,7 +303,7 @@ abstract class BaseInputView(
         view.setOnLongClickListener {
             if (!touching) {
                 // Accessibility long clicks have no held pointer; the bubble supports clicks too.
-                showCandidateActionMenu(idx, text, view)
+                showCandidateActionMenu(idx, text, view, commitText)
                 return@setOnLongClickListener true
             }
             longPressArmed = true
@@ -319,7 +320,7 @@ abstract class BaseInputView(
                     // useful only while its pointer is still held.
                     if (menuAfterRelease && folded.isEmpty()) {
                         menuAfterRelease = false
-                        showCandidateActions(idx, text, view, actions)
+                        showCandidateActions(idx, text, view, actions, commitText)
                     } else {
                         clearMenuHighlight(view)
                     }
@@ -334,7 +335,7 @@ abstract class BaseInputView(
                 } else if (!allowDirectionalActions) {
                     // Expanded candidates keep their ordinary long-press menu and scrolling.
                     actionTriggered = true
-                    showCandidateActions(idx, text, view, actions)
+                    showCandidateActions(idx, text, view, actions, commitText)
                 } else {
                     updateLongPress(lastX, lastY)
                 }
@@ -414,7 +415,7 @@ abstract class BaseInputView(
                         resetFrequency -> resetCandidateFrequency(idx)
 
                         armed && !pending && !actionTriggered && !pendingDirectionalDrag -> loadedActions?.let { actions ->
-                            showCandidateActions(idx, text, view, actions)
+                            showCandidateActions(idx, text, view, actions, commitText)
                         }
                     }
                     actionsPending = false
@@ -536,13 +537,13 @@ abstract class BaseInputView(
 
     val themedContext = context.withTheme(R.style.Theme_InputViewTheme)
 
-    fun showCandidateActionMenu(idx: Int, text: String, view: View) {
+    fun showCandidateActionMenu(idx: Int, text: String, view: View, commitText: String = text) {
         candidateActionMenu?.dismiss()
         candidateActionMenu = null
         dismissCandidateInfoPopup()
         dismissCandidateCharacterPopup()
         loadCandidateActions(idx, text, view) { actions ->
-            showCandidateActions(idx, text, view, actions)
+            showCandidateActions(idx, text, view, actions, commitText)
         }
     }
 
@@ -562,7 +563,8 @@ abstract class BaseInputView(
         idx: Int,
         text: String,
         view: View,
-        actions: Array<CandidateAction>
+        actions: Array<CandidateAction>,
+        commitText: String
     ) {
         val folded = actions.foldedSymbolActions()
         if (folded.isNotEmpty()) {
@@ -570,7 +572,7 @@ abstract class BaseInputView(
             showFoldedSymbolPopup(idx, text, view, folded)
             return
         }
-        val edgeCharacters = text.candidateEdgeCharacters()
+        val edgeCharacters = commitText.candidateEdgeCharacters()
         InputFeedbacks.hapticFeedback(view, longPress = true)
         val menuContext = context.withTheme(
             if (theme.isDark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
@@ -587,7 +589,7 @@ abstract class BaseInputView(
                 bold { color(accent) { append(text) } }
             }, R.drawable.ic_baseline_format_quote_24, accent).isEnabled = false
             menu.item(R.string.candidate_card_details, R.drawable.ic_baseline_info_24, iconTint) {
-                showCandidateInfo(text, view)
+                showCandidateInfo(commitText, view)
             }
             edgeCharacters?.let { characters ->
                 menu.item(R.string.commit_first_candidate_character, R.drawable.ic_baseline_first_page_24, iconTint) {

@@ -531,7 +531,11 @@
     <string name="search_blocked_words">搜尋封鎖詞</string>
     <string name="add_blocked_word">新增封鎖詞</string>
     <string name="blocked_word_hint">多個詞語請用半形逗號或換行分隔</string>
-    <string name="blocked_file_hint">UTF-8 文字檔，最多 1 MiB、5 萬個詞</string>
+    <string name="blocked_file_hint">UTF-8 文字檔，最多 1 MiB、5 萬個詞。屏蔽詞和替換詞用 Tab 分隔，也可使用含「屏蔽詞,替換詞」標題列的 CSV。</string>
+    <string name="blocked_csv_pairs">無標題列的 CSV 按「屏蔽詞,替換詞」讀取</string>
+    <string name="blocked_file_rules_summary">共 %1$d 個詞，含 %2$d 條替換規則。檔案中的替換詞會更新同名規則。</string>
+    <string name="export_blocked_words">匯出目前分頁的全部屏蔽詞</string>
+    <string name="blocked_words_exported">已匯出 %1$d 個屏蔽詞</string>
     <string name="blocked_file_summary">檔案中有 %1$d 個不重複的詞</string>
     <string name="blocked_import_error">無法匯入，請檢查文字格式、檔案大小和詞數</string>
     <string name="blocked_words_duplicate">這些字詞均已被封鎖</string>
@@ -540,6 +544,13 @@
     <string name="manage_blocked_words">封鎖詞管理</string>
     <string name="blocked_regular_candidates">一般候選詞</string>
     <string name="blocked_predictions">預測詞</string>
+    <string name="replace_selected_blocked_words">替換（%1$d）</string>
+    <string name="clear_replacement">清除替換</string>
+    <string name="replace_selected_blocked_words_title">替換所選封鎖詞</string>
+    <string name="blocked_word_replacement_message">為 %1$d 個所選封鎖詞設定替換</string>
+    <string name="blocked_word_replacement_hint">替換內容</string>
+    <string name="blocked_word_replacement_in_phrases">詞組中也替換</string>
+    <string name="blocked_word_replacement_display">%1$s（%2$s）</string>
     <string name="remove_selected_blocked_words">移除所選（%1$d）</string>
     <string name="unblock_candidate">移除</string>
     <string name="no_blocked_words">尚無封鎖詞</string>

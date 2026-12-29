@@ -77,25 +77,49 @@
             app:tint="@color/blocked_words_on_accent" />
     </FrameLayout>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/remove_selected_blocked_words"
-        style="@style/Widget.MaterialComponents.Button"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="48dp"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="8dp"
+        android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:textAllCaps="false"
-        android:textColor="@color/blocked_words_on_accent"
-        android:visibility="gone"
-        app:backgroundTint="@color/blocked_words_accent"
-        app:cornerRadius="20dp"
-        app:icon="@drawable/ic_baseline_delete_24"
-        app:iconGravity="textStart"
-        app:iconPadding="4dp"
-        app:iconSize="18dp"
-        app:iconTint="@color/blocked_words_on_accent" />
+        android:paddingEnd="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/replace_selected_blocked_words"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:layout_marginEnd="4dp"
+            android:textAllCaps="false"
+            android:textColor="@color/blocked_words_on_accent"
+            android:visibility="gone"
+            app:backgroundTint="@color/blocked_words_accent"
+            app:cornerRadius="20dp"
+            app:icon="@drawable/ic_baseline_edit_24"
+            app:iconGravity="textStart"
+            app:iconPadding="4dp"
+            app:iconSize="18dp"
+            app:iconTint="@color/blocked_words_on_accent" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/remove_selected_blocked_words"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:layout_marginStart="4dp"
+            android:textAllCaps="false"
+            android:textColor="@color/blocked_words_on_accent"
+            android:visibility="gone"
+            app:backgroundTint="@color/blocked_words_accent"
+            app:cornerRadius="20dp"
+            app:icon="@drawable/ic_baseline_delete_24"
+            app:iconGravity="textStart"
+            app:iconPadding="4dp"
+            app:iconSize="18dp"
+            app:iconTint="@color/blocked_words_on_accent" />
+    </LinearLayout>
 </LinearLayout>

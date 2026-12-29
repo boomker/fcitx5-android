@@ -6,8 +6,10 @@
 #ifndef FCITX5_ANDROID_ANDROIDFRONTEND_H
 #define FCITX5_ANDROID_ANDROIDFRONTEND_H
 
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <fcitx/instance.h>
@@ -27,11 +29,16 @@ public:
 
     void reloadConfig() override;
     std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) const;
+    std::vector<std::string> getBlockedWordReplacements(const std::string &scheme, bool prediction) const;
     bool prepareBlockedCandidates(const std::string &scheme, bool regular, bool prediction, bool add,
                                   BlockedCandidateUpdate &update);
+    bool prepareBlockedWordReplacement(const std::string &scheme, bool prediction,
+                                       const std::string &replacement, bool inPhrases,
+                                       BlockedCandidateUpdate &update);
     bool usesCandidateViewportPolicy() const;
     const std::unordered_set<std::string> *pinyinBlockedWords(InputContext *ic, uint64_t &version) const;
     std::string candidateBlockScope() const;
+    std::string displayCandidateText(const std::string &text) const;
     bool blockCandidate(const std::string &scope, const std::string &text,
                         BlockedCandidateUpdate &update);
 
@@ -87,6 +94,7 @@ public:
     void setSwitchInputMethodCallback(const SwitchInputMethodCallback &callback);
 
 private:
+    friend class AndroidInputContext;
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, keyEvent);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, selectCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateCursor);
@@ -106,8 +114,11 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, pinyinBlockedWords);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, displayCandidateText);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedCandidates);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedWordReplacements);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, prepareBlockedCandidates);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, prepareBlockedWordReplacement);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, blockCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerCandidateAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerTabAction);
@@ -127,10 +138,23 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
 
-    bool prepareBlockedCandidate(std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update);
+    using BlockedReplacement = BlockedCandidateUpdate::Replacement;
+    struct BlockedList {
+        // Only hidden words participate in the engine's existing exact filter.
+        std::unordered_set<std::string> hidden;
+        BlockedCandidateUpdate::Replacements replacements;
+        std::set<size_t> phraseLengths;
+        void indexPhrases();
+        std::string replace(const std::string &text, bool display) const;
+    };
+    bool prepareBlockedCandidate(std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update,
+                                 std::optional<BlockedReplacement> replacement = std::nullopt);
     uint64_t blockedVersion_ = 0;
-    using BlockedWords = std::unordered_map<std::string, std::unordered_set<std::string>>;
+    using BlockedWords = std::unordered_map<std::string, BlockedList>;
     std::shared_ptr<BlockedWords> blockedCandidates_;
+    size_t replacementCount_ = 0;
+    const BlockedList *activeReplacements() const;
+    const BlockedList *commitReplacements_ = nullptr;
     Instance *instance_;
     FocusGroup focusGroup_;
     AndroidInputContext *activeIC_;

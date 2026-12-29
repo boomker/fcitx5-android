@@ -17,17 +17,35 @@
         app:tabSelectedTextColor="@color/blocked_words_accent"
         app:tabTextColor="?android:attr/textColorSecondary" />
 
-    <androidx.appcompat.widget.SearchView
-        android:id="@+id/blocked_words_search"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_marginTop="8dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginEnd="12dp"
         android:layout_marginBottom="8dp"
-        android:minHeight="48dp"
-        app:iconifiedByDefault="false"
-        app:queryHint="@string/search_blocked_words" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <androidx.appcompat.widget.SearchView
+            android:id="@+id/blocked_words_search"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            app:iconifiedByDefault="false"
+            app:queryHint="@string/search_blocked_words" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/export_blocked_words"
+            style="@style/BlockedWordsAction"
+            android:layout_width="wrap_content"
+            android:layout_weight="0"
+            android:contentDescription="@string/export_blocked_words"
+            android:enabled="false"
+            android:text="@string/export"
+            app:icon="@drawable/ic_baseline_save_24" />
+    </LinearLayout>
 
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/blocked_words_pager"

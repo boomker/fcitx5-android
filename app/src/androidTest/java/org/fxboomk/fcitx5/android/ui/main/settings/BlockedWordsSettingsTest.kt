@@ -25,6 +25,7 @@ import java.io.File
 import java.util.concurrent.FutureTask
 import kotlinx.coroutines.runBlocking
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.BlockedWordReplacement
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
@@ -182,8 +183,12 @@ class BlockedWordsSettingsTest {
                 .findViewById<MaterialButton>(R.id.cancel_blocked_words)
             fun remove(index: Int) = requireNotNull(listPage(index)).requireView()
                 .findViewById<MaterialButton>(R.id.remove_selected_blocked_words)
+            fun replace(index: Int) = requireNotNull(listPage(index)).requireView()
+                .findViewById<MaterialButton>(R.id.replace_selected_blocked_words)
             fun editButton(index: Int) = requireNotNull(listPage(index)).requireView()
                 .findViewById<MaterialButton>(R.id.edit_blocked_words)
+            fun exportButton() = requireNotNull(current()).requireView()
+                .findViewById<MaterialButton>(R.id.export_blocked_words)
             fun addButton(index: Int) = requireNotNull(listPage(index)).requireView()
                 .findViewById<FloatingActionButton>(R.id.add_blocked_word)
             fun checkBrowsing(index: Int) {
@@ -203,6 +208,7 @@ class BlockedWordsSettingsTest {
                         requireNotNull(fab.backgroundTintList).defaultColor
                     )
                     assertTrue("Low contrast for add icon: $contrast", contrast >= 4.5)
+                    assertTrue(exportButton().isShown && exportButton().isEnabled && exportButton().icon != null)
                     val edit = editButton(index)
                     assertTrue(edit.isShown && edit.isEnabled)
                     assertEquals(host.getString(R.string.edit), edit.text.toString())
@@ -216,6 +222,7 @@ class BlockedWordsSettingsTest {
                         left.right <= right.left && left.top < right.bottom && right.top < left.bottom
                     })
                     assertTrue(!remove(index).isShown)
+                    assertTrue(!replace(index).isShown)
                     val searchBar = requireNotNull(current()).requireView()
                         .findViewById<SearchView>(R.id.blocked_words_search)
                     val searchPosition = IntArray(2).also(searchBar::getLocationOnScreen)
@@ -239,15 +246,19 @@ class BlockedWordsSettingsTest {
                     assertTrue(!addButton(index).isShown)
                     assertTrue(selectAll(index).isEnabled && invert(index).isEnabled && cancel(index).isEnabled)
                     assertTrue(!remove(index).isShown)
+                    assertTrue(!replace(index).isShown)
                 }
             }
             fun checkSelection(index: Int, count: Int) {
                 val button = remove(index)
+                val replaceButton = replace(index)
                 if (count == 0) {
                     assertTrue(!button.isShown)
+                    assertTrue(!replaceButton.isShown)
                     assertEquals(cancel(index).isEnabled, selectAll(index).isEnabled)
                 } else {
                     checkButton(button, host.getString(R.string.remove_selected_blocked_words, count))
+                    checkButton(replaceButton, host.getString(R.string.replace_selected_blocked_words, count))
                     assertEquals(count < titles(index).size, selectAll(index).isEnabled)
                     assertTrue(invert(index).isEnabled && cancel(index).isEnabled)
                 }
@@ -267,6 +278,53 @@ class BlockedWordsSettingsTest {
                     true
                 }
             }
+            fun replacementDialog(): AlertDialog = onMain {
+                val page = current() as BlockedWordsFragment
+                assertTrue(replace(0).isEnabled && replace(0).performClick())
+                page.childFragmentManager.executePendingTransactions()
+                (page.childFragmentManager.findFragmentByTag("replacement") as BlockedWordsFragment.ReplacementDialog)
+                    .requireDialog() as AlertDialog
+            }
+            fun rowText(position: Int) =
+                (list(0)?.findViewHolderForAdapterPosition(position)?.itemView as? TextView)?.text?.toString()
+            startEditing(0)
+            toggle(0, "好", true)
+            val createRule = replacementDialog()
+            onMain {
+                val input = requireNotNull(createRule.findViewById<EditText>(R.id.blocked_word_replacement_input))
+                val phrases = requireNotNull(createRule.findViewById<MaterialCheckBox>(
+                    R.id.blocked_word_replacement_in_phrases
+                ))
+                val save = createRule.getButton(AlertDialog.BUTTON_POSITIVE)
+                assertTrue(input.text.isEmpty() && !phrases.isChecked && !phrases.isEnabled && !save.isEnabled)
+                input.setText("X")
+                assertTrue(phrases.isEnabled && save.isEnabled)
+                phrases.performClick()
+                assertTrue(phrases.isChecked)
+                assertTrue(save.performClick())
+            }
+            val display = host.getString(R.string.blocked_word_replacement_display, "X", "好")
+            await { !createRule.isShowing && rowText(1) == display && rowText(0) == "你好" }
+            onMain { assertTrue(selectAll(0).performClick()) }
+            val mixed = replacementDialog()
+            onMain {
+                assertTrue(!mixed.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                assertTrue(requireNotNull(mixed.findViewById<EditText>(R.id.blocked_word_replacement_input))
+                    .text.isEmpty())
+                mixed.cancel()
+            }
+            toggle(0, "你好", false)
+            val reopenRule = replacementDialog()
+            onMain {
+                assertEquals("X", reopenRule.findViewById<EditText>(R.id.blocked_word_replacement_input)
+                    ?.text.toString())
+                assertTrue(requireNotNull(reopenRule.findViewById<MaterialCheckBox>(
+                    R.id.blocked_word_replacement_in_phrases
+                )).isChecked)
+                assertTrue(reopenRule.getButton(AlertDialog.BUTTON_NEUTRAL).performClick())
+            }
+            await { !reopenRule.isShowing && rowText(1) == "好" }
+            onMain { assertTrue(cancel(0).performClick()) }
             startEditing(0)
             toggle(0, "好", true)
             onMain {
@@ -315,6 +373,7 @@ class BlockedWordsSettingsTest {
             await { titles(1) == listOf(host.getString(R.string.no_blocked_words)) }
             onMain {
                 assertTrue(!editButton(1).isShown && !selectAll(1).isShown && !remove(1).isShown)
+                assertTrue(!exportButton().isEnabled)
             }
             fun addDialog(query: String): AlertDialog = onMain {
                 search.setQuery(query, false)
@@ -397,7 +456,7 @@ class BlockedWordsSettingsTest {
             val source = File.createTempFile("blocked-words-", ".txt", cache)
             try {
                 val uri = FileProvider.getUriForFile(host, host.packageName + ".fileprovider", source)
-                fun pick() {
+                fun pick(dialog: AlertDialog = fromFile) {
                     val monitor = object : Instrumentation.ActivityMonitor() {
                         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
                             assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.action)
@@ -407,7 +466,7 @@ class BlockedWordsSettingsTest {
                     instrumentation.addMonitor(monitor)
                     try {
                         onMain {
-                            val button = requireNotNull(fromFile.findViewById<View>(R.id.import_blocked_words))
+                            val button = requireNotNull(dialog.findViewById<View>(R.id.import_blocked_words))
                             assertTrue(button.isShown && button.isEnabled && button.performClick())
                         }
                     } finally {
@@ -441,6 +500,72 @@ class BlockedWordsSettingsTest {
                 await { !fromFile.isShowing && selected(0) && titles(0) == regularWords }
                 select(1)
                 await { titles(1) == predictedWords }
+
+                // Apply rules to existing predictions without changing the regular list.
+                val pairs = addDialog("")
+                source.writeText("导入一,\"X,🙂\",1\n导入二,Y\n")
+                onMain {
+                    val csv = requireNotNull(pairs.findViewById<MaterialCheckBox>(R.id.blocked_csv_pairs))
+                    assertTrue(csv.isShown && csv.isEnabled && !csv.isChecked)
+                    csv.performClick()
+                    assertTrue(csv.isChecked)
+                }
+                pick(pairs)
+                await {
+                    pairs.findViewById<TextView>(R.id.blocked_file_summary)?.text ==
+                        host.getString(R.string.blocked_file_rules_summary, 2, 2)
+                }
+                onMain { assertTrue(pairs.getButton(AlertDialog.BUTTON_POSITIVE).performClick()) }
+                await { !pairs.isShowing && selected(1) }
+                val rules = mapOf("导入一" to BlockedWordReplacement("X,🙂", true),
+                    "导入二" to BlockedWordReplacement("Y", false))
+                connection.runOnReady {
+                    assertEquals(rules, getBlockedWordReplacements("pinyin", true))
+                    assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+                }
+
+                // Search narrows the view but the export must contain the complete current tab.
+                onMain { search.setQuery("同时", false) }
+                await { titles(1) == listOf("同时添加") }
+                val export = object : Instrumentation.ActivityMonitor() {
+                    override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                        assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
+                        assertEquals("text/csv", intent.type)
+                        assertEquals("blocked-pinyin-predictions.csv", intent.getStringExtra(Intent.EXTRA_TITLE))
+                        return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+                    }
+                }
+                instrumentation.addMonitor(export)
+                try {
+                    onMain { assertTrue(exportButton().performClick()) }
+                } finally {
+                    instrumentation.removeMonitor(export)
+                }
+                val expected = "word,replacement,in_phrases\n" + predictedWords.joinToString("") {
+                    when (it) {
+                        "导入一" -> "导入一,\"X,🙂\",1\n"
+                        "导入二" -> "导入二,Y,0\n"
+                        else -> "$it,,0\n"
+                    }
+                }
+                await { source.readText() == expected }
+
+                // Exported CSV needs no manual mode selection on re-import.
+                select(0)
+                val restore = addDialog("")
+                pick(restore)
+                await {
+                    restore.findViewById<TextView>(R.id.blocked_file_summary)?.text ==
+                        host.getString(R.string.blocked_file_rules_summary, predictedWords.size, rules.size)
+                }
+                onMain { assertTrue(restore.getButton(AlertDialog.BUTTON_POSITIVE).performClick()) }
+                await { !restore.isShowing && titles(0) == regularWords }
+                connection.runOnReady {
+                    reloadConfig()
+                    assertEquals(rules, getBlockedWordReplacements("pinyin", false))
+                    assertEquals(rules, getBlockedWordReplacements("pinyin", true))
+                    assertTrue(getBlockedWordReplacements("shuangpin-xiaohe", false).isEmpty())
+                }
             } finally {
                 source.delete()
             }

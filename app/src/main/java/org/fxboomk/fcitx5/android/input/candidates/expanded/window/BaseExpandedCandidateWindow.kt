@@ -243,7 +243,8 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
             inputView.unbindCandidateGesture(holder.ui.root)
         } else {
             inputView.bindCandidateGesture(
-                holder.ui.root, holder.idx, holder.text, allowDirectionalActions = false
+                holder.ui.root, holder.idx, holder.text, allowDirectionalActions = false,
+                commitText = holder.candidate.commitText
             )
         }
     }

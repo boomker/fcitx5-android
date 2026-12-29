@@ -324,15 +324,26 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     // be finalized even if the settings screen or IME gets dismissed.
     private suspend fun changeBlockedCandidates(
         words: List<String> = emptyList(),
+        replacements: Map<String, BlockedWordReplacement> = emptyMap(),
         prepare: () -> Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         val encoded = Array(words.size) { words[it].encodeToByteArray() }
+        // Only file imports with explicit rules need these two parallel arrays.
+        val inPhrases = if (replacements.isEmpty()) null else BooleanArray(words.size)
+        val texts = inPhrases?.let { flags ->
+            Array(words.size) { index ->
+                replacements[words[index]]?.let { rule ->
+                    flags[index] = rule.inPhrases
+                    rule.text.encodeToByteArray()
+                }
+            }
+        }
         blockedCandidateMutex.withLock {
             if (!isReady) return@withLock false
             withContext(NonCancellable) write@{
                 if (!withFcitxContext { prepare() }) return@write false
                 try {
-                    if (!persistBlockedCandidates(encoded)) return@write false
+                    if (!persistBlockedCandidates(encoded, texts, inPhrases)) return@write false
                     withFcitxContext { publishBlockedCandidates() }
                     true
                 } finally {
@@ -351,14 +362,53 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             words.orEmpty().sorted()
         }
 
+    override suspend fun getBlockedWordReplacements(
+        scheme: String, prediction: Boolean
+    ): Map<String, BlockedWordReplacement> = withContext(Dispatchers.Default) {
+        val values = withFcitxContext {
+            getFcitxBlockedWordReplacements(scheme.encodeToByteArray(), prediction)
+        }.orEmpty()
+        buildMap {
+            var i = 0
+            while (i + 2 < values.size) {
+                val word = values[i++]
+                val replacement = values[i++]
+                val inPhrases = values[i++] == "1"
+                if (word.isNotEmpty() && replacement.isNotEmpty()) {
+                    put(word, BlockedWordReplacement(replacement, inPhrases))
+                }
+            }
+        }
+    }
+
+    override suspend fun setBlockedWordReplacement(
+        scheme: String,
+        prediction: Boolean,
+        words: List<String>,
+        replacement: BlockedWordReplacement?,
+    ): Boolean {
+        if (words.isEmpty()) return true
+        if (words.any { it.isEmpty() || it.indexOf('\u0000') >= 0 }) return false
+        if (replacement != null &&
+            (replacement.text.isEmpty() || replacement.text.indexOf('\u0000') >= 0)) return false
+        return changeBlockedCandidates(words) {
+            prepareFcitxBlockedWordReplacement(
+                scheme.encodeToByteArray(), prediction,
+                replacement?.text?.encodeToByteArray() ?: byteArrayOf(),
+                replacement?.inPhrases ?: false,
+            )
+        }
+    }
+
     override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean =
         addBlockedCandidates(scheme, !prediction, prediction, listOf(text))
 
     override suspend fun addBlockedCandidates(
-        scheme: String, regular: Boolean, prediction: Boolean, words: List<String>
+        scheme: String, regular: Boolean, prediction: Boolean, words: List<String>,
+        replacements: Map<String, BlockedWordReplacement>,
     ): Boolean {
         if (!regular && !prediction) return false
-        return words.isEmpty() || changeBlockedCandidates(words) {
+        return words.isEmpty() || changeBlockedCandidates(words, replacements) {
             prepareFcitxBlockedCandidates(scheme.encodeToByteArray(), regular, prediction, add = true)
         }
     }
@@ -644,12 +694,24 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         external fun getFcitxBlockedCandidates(scheme: ByteArray, prediction: Boolean): Array<String>?
 
         @JvmStatic
+        external fun getFcitxBlockedWordReplacements(
+            scheme: ByteArray, prediction: Boolean
+        ): Array<String>?
+
+        @JvmStatic
+        external fun prepareFcitxBlockedWordReplacement(
+            scheme: ByteArray, prediction: Boolean, replacement: ByteArray, inPhrases: Boolean
+        ): Boolean
+
+        @JvmStatic
         external fun prepareFcitxBlockedCandidates(
             scheme: ByteArray, regular: Boolean, prediction: Boolean, add: Boolean
         ): Boolean
 
         @JvmStatic
-        external fun persistBlockedCandidates(words: Array<ByteArray>): Boolean
+        external fun persistBlockedCandidates(
+            words: Array<ByteArray>, replacements: Array<ByteArray?>?, inPhrases: BooleanArray?
+        ): Boolean
 
         @JvmStatic
         external fun publishBlockedCandidates()

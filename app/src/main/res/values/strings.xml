@@ -838,7 +838,11 @@
     <string name="search_blocked_words">Search blocked words</string>
     <string name="add_blocked_word">Add blocked word</string>
     <string name="blocked_word_hint">Separate words with commas or new lines</string>
-    <string name="blocked_file_hint">UTF-8 text · Up to 1 MiB and 50,000 words</string>
+    <string name="blocked_file_hint">UTF-8 · Up to 1 MiB and 50,000 words. Separate a word and its replacement with a tab, or use CSV with a word,replacement header.</string>
+    <string name="blocked_csv_pairs">Read headerless CSV as word,replacement pairs</string>
+    <string name="blocked_file_rules_summary">%1$d words, %2$d replacements. Imported replacements update existing rules.</string>
+    <string name="export_blocked_words">Export all blocked words in this tab</string>
+    <string name="blocked_words_exported">Blocked words exported: %1$d</string>
     <string name="blocked_file_summary">Words in file: %1$d</string>
     <string name="blocked_import_error">Could not import. Check the text format, size and word count.</string>
     <string name="blocked_words_duplicate">All these words are already blocked</string>
@@ -847,6 +851,13 @@
     <string name="manage_blocked_words">Manage blocked words</string>
     <string name="blocked_regular_candidates">Regular candidates</string>
     <string name="blocked_predictions">Predictions</string>
+    <string name="replace_selected_blocked_words">Replace (%1$d)</string>
+    <string name="clear_replacement">Clear replacement</string>
+    <string name="replace_selected_blocked_words_title">Replace selected blocked words</string>
+    <string name="blocked_word_replacement_message">Replacement for %1$d selected words</string>
+    <string name="blocked_word_replacement_hint">Replacement text</string>
+    <string name="blocked_word_replacement_in_phrases">Also replace inside phrases</string>
+    <string name="blocked_word_replacement_display">%1$s (%2$s)</string>
     <string name="remove_selected_blocked_words">Remove selected (%1$d)</string>
     <string name="unblock_candidate">Remove</string>
     <string name="no_blocked_words">No blocked words</string>

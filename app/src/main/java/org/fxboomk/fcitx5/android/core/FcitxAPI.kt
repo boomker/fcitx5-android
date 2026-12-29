@@ -171,10 +171,21 @@ interface FcitxAPI {
 
     /** The settings page may manage a scheme other than the active input method. */
     suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String>
+    suspend fun getBlockedWordReplacements(
+        scheme: String, prediction: Boolean
+    ): Map<String, BlockedWordReplacement>
+    /** Set or clear the replacement for all selected blocked words. Null restores plain blocking. */
+    suspend fun setBlockedWordReplacement(
+        scheme: String,
+        prediction: Boolean,
+        words: List<String>,
+        replacement: BlockedWordReplacement?,
+    ): Boolean
     suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean
-    /** Atomically add words to the selected lists of a single scheme. */
+    /** Atomically add to both selected lists. Only explicit replacements update existing rules. */
     suspend fun addBlockedCandidates(
-        scheme: String, regular: Boolean, prediction: Boolean, words: List<String>
+        scheme: String, regular: Boolean, prediction: Boolean, words: List<String>,
+        replacements: Map<String, BlockedWordReplacement> = emptyMap(),
     ): Boolean
     /** Remove the selection in a single atomic update of one scheme and candidate type. */
     suspend fun unblockCandidates(scheme: String, prediction: Boolean, words: List<String>): Boolean

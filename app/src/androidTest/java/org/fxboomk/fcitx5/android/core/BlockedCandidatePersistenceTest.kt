@@ -80,6 +80,118 @@ class BlockedCandidatePersistenceTest {
     }
 
     @Test
+    fun replacementsAreScopedBatchUpdatedAndCleared() = withBlockFile { file ->
+        val words = listOf("肏", "我肏")
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words))
+        assertTrue(setBlockedWordReplacement("pinyin", false, words,
+            BlockedWordReplacement("X", inPhrases = true)))
+        assertEquals(mapOf(
+            "肏" to BlockedWordReplacement("X", true),
+            "我肏" to BlockedWordReplacement("X", true),
+        ), getBlockedWordReplacements("pinyin", false))
+        val saved = file.readBytes()
+        assertTrue(setBlockedWordReplacement("pinyin", false, words,
+            BlockedWordReplacement("X", inPhrases = true)))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        reloadConfig()
+        assertEquals(mapOf(
+            "肏" to BlockedWordReplacement("X", true),
+            "我肏" to BlockedWordReplacement("X", true),
+        ), getBlockedWordReplacements("pinyin", false))
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("肏"), null))
+        assertEquals(mapOf("我肏" to BlockedWordReplacement("X", true)),
+            getBlockedWordReplacements("pinyin", false))
+        reloadConfig()
+        assertEquals(mapOf("我肏" to BlockedWordReplacement("X", true)),
+            getBlockedWordReplacements("pinyin", false))
+        assertTrue(getBlockedWordReplacements("pinyin", true).isEmpty())
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("我肏"), null))
+        assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+    }
+
+    @Test
+    fun removingAReplacedWordClearsItsRuleWithoutAffectingOtherScopes() = withBlockFile {
+        val word = "𠀀/=字"
+        val rule = BlockedWordReplacement("🙂=X(Y)", true)
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = true, words = listOf(word)))
+        for (prediction in listOf(false, true)) {
+            assertTrue(setBlockedWordReplacement("pinyin", prediction, listOf(word), rule))
+        }
+        assertTrue(addBlockedCandidate("pinyin", false, word))
+        reloadConfig()
+        assertEquals(mapOf(word to rule), getBlockedWordReplacements("pinyin", false))
+        assertTrue(unblockCandidate("pinyin", false, word))
+        reloadConfig()
+        assertTrue(getBlockedCandidates("pinyin", false).isEmpty())
+        assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+        assertEquals(mapOf(word to rule), getBlockedWordReplacements("pinyin", true))
+        assertTrue(addBlockedCandidate("pinyin", false, word))
+        assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+    }
+
+    @Test
+    fun replacementValidationAndFailedSaveKeepRules() = withBlockFile { file ->
+        assertTrue(addBlockedCandidate("pinyin", false, "肏"))
+        val original = BlockedWordReplacement("X", false)
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("肏"), original))
+        val saved = file.readBytes()
+        assertFalse(setBlockedWordReplacement("pinyin", false, listOf("肏", ""), original))
+        assertFalse(setBlockedWordReplacement("pinyin", false, listOf("肏", "未屏蔽"), null))
+        assertFalse(setBlockedWordReplacement("pinyin", false, listOf("肏"), BlockedWordReplacement("", false)))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(setBlockedWordReplacement("pinyin", false, listOf("肏"), BlockedWordReplacement("Y", true)))
+            assertEquals(mapOf("肏" to original), getBlockedWordReplacements("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("肏"), null))
+        assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+    }
+
+    @Test
+    fun mixedImportUpdatesOnlyExplicitRulesAndPublishesBothListsTogether() = withBlockFile { file ->
+        val previous = BlockedWordReplacement("原值", true)
+        assertTrue(addBlockedCandidates("pinyin", true, false, listOf("保留", "改为替换", "更新")))
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("保留", "更新"), previous))
+        val saved = file.readBytes()
+        val words = listOf("保留", "改为替换", "更新", "普通", "新词")
+        val rules = mapOf(
+            "改为替换" to BlockedWordReplacement("X", true),
+            "更新" to BlockedWordReplacement("Y", false),
+            "新词" to BlockedWordReplacement("𠀀,🙂", false),
+        )
+        for (bad in listOf("", "坏\u0000词")) {
+            assertFalse(addBlockedCandidates("pinyin", true, true, words,
+                rules + ("新词" to BlockedWordReplacement(bad, false))))
+        }
+        assertTrue(saved.contentEquals(file.readBytes()))
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(addBlockedCandidates("pinyin", true, true, words, rules))
+            assertTrue(getBlockedCandidates("pinyin", true).isEmpty())
+            assertEquals(mapOf("保留" to previous, "更新" to previous), getBlockedWordReplacements("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(addBlockedCandidates("pinyin", true, true, words, rules))
+        val imported = file.readBytes()
+        assertTrue(addBlockedCandidates("pinyin", true, true, words, rules))
+        assertTrue(imported.contentEquals(file.readBytes()))
+        reloadConfig()
+        assertEquals(words.sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(words.sorted(), getBlockedCandidates("pinyin", true))
+        assertEquals(rules + ("保留" to previous), getBlockedWordReplacements("pinyin", false))
+        assertEquals(rules, getBlockedWordReplacements("pinyin", true))
+        assertTrue(getBlockedCandidates("shuangpin-xiaohe", false).isEmpty())
+    }
+
+    @Test
     fun failedBatchAdditionDoesNotPublishAnyWordAndCanBeRetried() = withBlockFile { file ->
         val words = listOf("一", "二", "三")
         assertTrue(addBlockedCandidate("pinyin", false, "保留"))

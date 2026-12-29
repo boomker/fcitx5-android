@@ -130,6 +130,7 @@ public:
     bool isPreferredFallback = false;
     bool isLuaCandidate = false;
     bool isDeferredCorrection = false;
+    std::optional<std::string> replacementText;
 
     explicit CandidateEntity(std::string label, std::string text, std::string comment) :
             label(std::move(label)),

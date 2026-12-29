@@ -117,7 +117,8 @@ class CandidatesView(
         for (position in paged.candidates.indices) {
             val child = candidatesUi.root.getChildAt(position) as? CustomGestureView ?: continue
             if (!isCalculatorPosition(position)) {
-                bindCandidateGesture(child, nativeCandidateIndex(position), paged.candidates[position].text)
+                val candidate = paged.candidates[position]
+                bindCandidateGesture(child, nativeCandidateIndex(position), candidate.text, commitText = candidate.commitText)
             }
         }
     }
@@ -283,10 +284,16 @@ class CandidatesView(
         onCandidateAction = { index, text, view ->
             // The calculator result is an Android-side pseudo-candidate with no engine
             // actions (decompose / reset frequency), so skip the action menu for it.
-            if (!viewportApplying && !isCalculatorPosition(index)) showCandidateActionMenu(nativeCandidateIndex(index), text, view)
+            val candidate = paged.candidates.getOrNull(index)
+            if (!viewportApplying && candidate?.text == text) {
+                showCandidateActionMenu(nativeCandidateIndex(index), text, view, candidate.commitText)
+            }
         },
         onBindCandidateGesture = { view, index, text ->
-            if (!viewportApplying && !isCalculatorPosition(index)) bindCandidateGesture(view, nativeCandidateIndex(index), text)
+            val candidate = paged.candidates.getOrNull(index)
+            if (!viewportApplying && candidate?.text == text) {
+                bindCandidateGesture(view, nativeCandidateIndex(index), text, commitText = candidate.commitText)
+            }
         },
         onUnbindCandidateGesture = ::unbindCandidateGesture,
         onPrevPage = { fcitx.launchOnReady { it.offsetCandidatePage(-1) } },
@@ -450,7 +457,7 @@ class CandidatesView(
 
     internal fun highlightedCandidateText(): String? =
         (activeCandidateOverride ?: effectiveCandidateCursorIndex(paged))
-            .takeIf { it in paged.candidates.indices }?.let { paged.candidates[it].text }
+            .takeIf { it in paged.candidates.indices }?.let { paged.candidates[it].commitText }
 
     private var bottomInsets = 0
 

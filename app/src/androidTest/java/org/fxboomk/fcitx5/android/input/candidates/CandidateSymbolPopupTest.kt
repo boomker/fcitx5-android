@@ -158,6 +158,23 @@ class CandidateSymbolPopupTest {
     }
 
     @Test
+    fun replacementAnnotationDoesNotOfferParenthesesAsCandidateCharacters() = withSession { session ->
+        session.onMain {
+            session.input.bindCandidateGesture(session.anchor, 2, "X(肏)", commitText = "X")
+        }
+        session.open()
+        session.releaseAtAnchor()
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            val menu = requireNotNull(session.menu()).menu
+            assertEquals("X(肏)", menu.getItem(0).title.toString())
+            val labels = (0 until menu.size()).map { menu.getItem(it).title.toString() }
+            assertFalse(session.anchor.context.getString(R.string.commit_first_candidate_character) in labels)
+            assertFalse(session.anchor.context.getString(R.string.commit_last_candidate_character) in labels)
+        }
+    }
+
+    @Test
     fun nonHighlightedCandidateKeepsDetailsWhenNativeLookupDoesNotMatch() = withSession { session ->
         session.onMain {
             session.input.bindCandidateGesture(session.anchor, 2, "你好")

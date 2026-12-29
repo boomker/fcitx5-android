@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.BlockedWordReplacement
 import org.fxboomk.fcitx5.android.core.Fcitx
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
@@ -94,13 +95,21 @@ object FcitxDaemon {
             override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean) =
                 realFcitx.getBlockedCandidates(scheme, prediction)
 
+            override suspend fun getBlockedWordReplacements(scheme: String, prediction: Boolean) =
+                realFcitx.getBlockedWordReplacements(scheme, prediction)
+
+            override suspend fun setBlockedWordReplacement(
+                scheme: String, prediction: Boolean, words: List<String>,
+                replacement: BlockedWordReplacement?,
+            ) = realFcitx.setBlockedWordReplacement(scheme, prediction, words, replacement)
+
             override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String) =
                 realFcitx.addBlockedCandidate(scheme, prediction, text)
 
             override suspend fun addBlockedCandidates(
-                scheme: String, regular: Boolean, prediction: Boolean, words: List<String>
-            ) =
-                realFcitx.addBlockedCandidates(scheme, regular, prediction, words)
+                scheme: String, regular: Boolean, prediction: Boolean, words: List<String>,
+                replacements: Map<String, BlockedWordReplacement>,
+            ) = realFcitx.addBlockedCandidates(scheme, regular, prediction, words, replacements)
 
             override suspend fun unblockCandidates(scheme: String, prediction: Boolean, words: List<String>) =
                 realFcitx.unblockCandidates(scheme, prediction, words)

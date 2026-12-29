@@ -812,7 +812,11 @@
     <string name="search_blocked_words">Buscar palabras bloqueadas</string>
     <string name="add_blocked_word">Añadir palabra bloqueada</string>
     <string name="blocked_word_hint">Separa las palabras con comas o saltos de línea</string>
-    <string name="blocked_file_hint">Texto UTF-8 de hasta 1 MiB y 50.000 palabras</string>
+    <string name="blocked_file_hint">UTF-8, hasta 1 MiB y 50.000 palabras. Separa la palabra y el reemplazo con un tabulador o usa CSV con la cabecera word,replacement.</string>
+    <string name="blocked_csv_pairs">Leer CSV sin cabecera como pares palabra,reemplazo</string>
+    <string name="blocked_file_rules_summary">%1$d palabras, %2$d reemplazos. Se actualizarán las reglas existentes.</string>
+    <string name="export_blocked_words">Exportar todas las palabras bloqueadas de esta pestaña</string>
+    <string name="blocked_words_exported">Palabras bloqueadas exportadas: %1$d</string>
     <string name="blocked_file_summary">Palabras únicas en el archivo: %1$d</string>
     <string name="blocked_import_error">No se pudo importar. Revisa el formato, el tamaño y el número de palabras.</string>
     <string name="blocked_words_duplicate">Todas estas palabras ya están bloqueadas</string>
@@ -821,6 +825,13 @@
     <string name="manage_blocked_words">Gestionar palabras bloqueadas</string>
     <string name="blocked_regular_candidates">Candidatos normales</string>
     <string name="blocked_predictions">Predicciones</string>
+    <string name="replace_selected_blocked_words">Reemplazar (%1$d)</string>
+    <string name="clear_replacement">Borrar reemplazo</string>
+    <string name="replace_selected_blocked_words_title">Reemplazar palabras bloqueadas seleccionadas</string>
+    <string name="blocked_word_replacement_message">Reemplazo para %1$d palabras seleccionadas</string>
+    <string name="blocked_word_replacement_hint">Texto de reemplazo</string>
+    <string name="blocked_word_replacement_in_phrases">Reemplazar también dentro de frases</string>
+    <string name="blocked_word_replacement_display">%1$s (%2$s)</string>
     <string name="remove_selected_blocked_words">Eliminar selección (%1$d)</string>
     <string name="unblock_candidate">Eliminar</string>
     <string name="no_blocked_words">No hay palabras bloqueadas</string>

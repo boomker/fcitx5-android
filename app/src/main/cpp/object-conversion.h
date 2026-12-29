@@ -184,6 +184,8 @@ jobject candidateEntityToObject(JNIEnv *env, const CandidateEntity &c) {
     if (c.actionSourceText) {
         actionSourceText.emplace(env, *c.actionSourceText);
     }
+    std::optional<JString> replacementText;
+    if (c.replacementText) replacementText.emplace(env, *c.replacementText);
     auto obj = env->NewObject(GlobalRef->Candidate, GlobalRef->CandidateInit,
                               *JString(env, c.label),
                               *JString(env, c.text),
@@ -202,7 +204,8 @@ jobject candidateEntityToObject(JNIEnv *env, const CandidateEntity &c) {
                               c.isPinyinAnnotationOnTop,
                               c.isPreferredFallback,
                               c.isLuaCandidate,
-                              c.isDeferredCorrection
+                              c.isDeferredCorrection,
+                              replacementText ? **replacementText : nullptr
     );
     return obj;
 }
