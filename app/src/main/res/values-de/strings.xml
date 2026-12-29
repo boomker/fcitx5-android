@@ -812,9 +812,13 @@
     <string name="candidate_blocked">„%1$s“ blockiert</string>
     <string name="search_blocked_words">Blockierte Wörter suchen</string>
     <string name="add_blocked_word">Wort blockieren</string>
-    <string name="blocked_word_hint">Wort oder Ausdruck</string>
+    <string name="blocked_word_hint">Wörter durch Kommas oder Zeilenumbrüche trennen</string>
+    <string name="blocked_file_hint">UTF-8-Text, maximal 1 MiB und 50.000 Wörter</string>
+    <string name="blocked_file_summary">Eindeutige Wörter in der Datei: %1$d</string>
+    <string name="blocked_import_error">Import fehlgeschlagen. Bitte Textformat, Dateigröße und Wortanzahl prüfen.</string>
+    <string name="blocked_words_duplicate">Alle diese Wörter sind bereits blockiert</string>
     <string name="blocked_words_no_matches">Keine passenden blockierten Wörter</string>
-    <string name="blocked_word_duplicate">Bereits in dieser Liste blockiert</string>
+    <string name="blocked_word_duplicate">Dieses Wort ist bereits blockiert</string>
     <string name="manage_blocked_words">Blockierte Wörter verwalten</string>
     <string name="blocked_regular_candidates">Normale Kandidaten</string>
     <string name="blocked_predictions">Vorhersagen</string>

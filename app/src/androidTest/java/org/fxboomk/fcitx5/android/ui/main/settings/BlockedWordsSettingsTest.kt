@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fxboomk.fcitx5.android.ui.main.settings
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.View
 import android.widget.EditText
-import android.widget.RadioButton
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
+import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
 import androidx.navigation.fragment.NavHostFragment
 import androidx.recyclerview.widget.ListAdapter
@@ -326,8 +328,8 @@ class BlockedWordsSettingsTest {
             }
             val predictionDialog = addDialog("")
             onMain {
-                assertTrue(requireNotNull(predictionDialog.findViewById<RadioButton>(R.id.block_prediction)).isChecked)
-                assertTrue(!requireNotNull(predictionDialog.findViewById<RadioButton>(R.id.block_regular)).isChecked)
+                assertTrue(requireNotNull(predictionDialog.findViewById<MaterialCheckBox>(R.id.block_prediction)).isChecked)
+                assertTrue(!requireNotNull(predictionDialog.findViewById<MaterialCheckBox>(R.id.block_regular)).isChecked)
                 predictionDialog.cancel()
             }
             select(0)
@@ -336,13 +338,23 @@ class BlockedWordsSettingsTest {
                 val input = requireNotNull(dialog.findViewById<EditText>(R.id.blocked_word_text))
                 val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 assertEquals("你好", input.text.toString())
-                assertTrue(requireNotNull(dialog.findViewById<RadioButton>(R.id.block_regular)).isChecked)
+                assertTrue(requireNotNull(dialog.findViewById<MaterialCheckBox>(R.id.block_regular)).isChecked)
                 add.performClick()
-                assertEquals(host.getString(R.string.blocked_word_duplicate), input.error.toString())
+            }
+            await {
+                dialog.findViewById<EditText>(R.id.blocked_word_text)?.error?.toString() ==
+                    host.getString(R.string.blocked_word_duplicate)
+            }
+            onMain {
+                val input = requireNotNull(dialog.findViewById<EditText>(R.id.blocked_word_text))
+                val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 input.setText("   ")
                 assertTrue(!add.isEnabled)
                 input.setText(" 你好 ")
-                requireNotNull(dialog.findViewById<RadioButton>(R.id.block_prediction)).performClick()
+                requireNotNull(dialog.findViewById<MaterialCheckBox>(R.id.block_regular)).performClick()
+                assertTrue(!add.isEnabled)
+                requireNotNull(dialog.findViewById<MaterialCheckBox>(R.id.block_prediction)).performClick()
+                assertTrue(add.isEnabled)
                 assertTrue(add.performClick())
             }
             await { !dialog.isShowing && titles(1) == listOf("你好") && search.query.isEmpty() }
@@ -353,6 +365,85 @@ class BlockedWordsSettingsTest {
             await { !regularDialog.isShowing && titles(0) == listOf("你好", "测试AbC") }
             onMain { search.setQuery("abc", false) }
             await { titles(0) == listOf("测试AbC") }
+            val multiple = addDialog("")
+            onMain {
+                val input = requireNotNull(multiple.findViewById<EditText>(R.id.blocked_word_text))
+                val add = multiple.getButton(AlertDialog.BUTTON_POSITIVE)
+                input.setText(", ,\n,")
+                assertTrue(!add.isEnabled)
+                input.setText(" 你好, 批量一, ,批量二, 批量一,")
+                assertTrue(add.performClick())
+            }
+            val initialWords = listOf("你好", "测试AbC", "批量一", "批量二").sorted()
+            await { !multiple.isShowing && titles(0) == initialWords }
+            select(1)
+            val both = addDialog("批量一,同时添加,你好")
+            onMain {
+                requireNotNull(both.findViewById<MaterialCheckBox>(R.id.block_regular)).performClick()
+                assertTrue(requireNotNull(both.findViewById<MaterialCheckBox>(R.id.block_prediction)).isChecked)
+                assertTrue(both.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            val predicted = listOf("你好", "批量一", "同时添加").sorted()
+            await { !both.isShowing && selected(1) && titles(1) == predicted }
+            select(0)
+            val manualWords = (initialWords + "同时添加").sorted()
+            await { titles(0) == manualWords }
+            val regularWords = (manualWords + listOf("导入一", "导入二")).sorted()
+            val predictedWords = (predicted + listOf("导入一", "导入二")).sorted()
+
+            // Deliver a real content URI through the system picker's result contract.
+            val fromFile = addDialog("保留草稿")
+            val cache = File(host.cacheDir, "clipboard_shared").apply { mkdirs() }
+            val source = File.createTempFile("blocked-words-", ".txt", cache)
+            try {
+                val uri = FileProvider.getUriForFile(host, host.packageName + ".fileprovider", source)
+                fun pick() {
+                    val monitor = object : Instrumentation.ActivityMonitor() {
+                        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                            assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.action)
+                            return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+                        }
+                    }
+                    instrumentation.addMonitor(monitor)
+                    try {
+                        onMain {
+                            val button = requireNotNull(fromFile.findViewById<View>(R.id.import_blocked_words))
+                            assertTrue(button.isShown && button.isEnabled && button.performClick())
+                        }
+                    } finally {
+                        instrumentation.removeMonitor(monitor)
+                    }
+                }
+                source.writeBytes(byteArrayOf(65, 44, -1))
+                pick()
+                await { fromFile.findViewById<TextView>(R.id.blocked_import_error)?.isShown == true }
+                source.writeText("\uFEFF你好,导入一\r\n导入二\n导入一\n")
+                pick()
+                await { fromFile.findViewById<TextView>(R.id.blocked_file_summary)?.isShown == true }
+                onMain {
+                    assertEquals(host.getString(R.string.blocked_file_summary, 3),
+                        fromFile.findViewById<TextView>(R.id.blocked_file_summary)?.text.toString())
+                    assertTrue(requireNotNull(fromFile.findViewById<View>(R.id.import_blocked_words)).performClick())
+                    val input = requireNotNull(fromFile.findViewById<EditText>(R.id.blocked_word_text))
+                    assertTrue(input.isShown)
+                    assertEquals("保留草稿", input.text.toString())
+                }
+                pick()
+                await { fromFile.findViewById<TextView>(R.id.blocked_file_summary)?.isShown == true }
+                onMain {
+                    val prediction = requireNotNull(fromFile.findViewById<MaterialCheckBox>(R.id.block_prediction))
+                    assertTrue(prediction.isShown && prediction.isEnabled && !prediction.isChecked)
+                    prediction.performClick()
+                    assertTrue(prediction.isChecked)
+                    assertTrue(requireNotNull(fromFile.findViewById<MaterialCheckBox>(R.id.block_regular)).isChecked)
+                    assertTrue(fromFile.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+                }
+                await { !fromFile.isShowing && selected(0) && titles(0) == regularWords }
+                select(1)
+                await { titles(1) == predictedWords }
+            } finally {
+                source.delete()
+            }
             onMain { assertTrue(nav.navController.popBackStack()) }
             await { current() is InputMethodConfigFragment && current()?.isResumed == true }
             open("shuangpin-xiaohe")
@@ -426,8 +517,8 @@ class BlockedWordsSettingsTest {
             }
             connection.runOnReady {
                 reloadConfig()
-                assertEquals(listOf("你好", "测试AbC"), getBlockedCandidates("pinyin", false))
-                assertEquals(listOf("你好"), getBlockedCandidates("pinyin", true))
+                assertEquals(regularWords, getBlockedCandidates("pinyin", false))
+                assertEquals(predictedWords, getBlockedCandidates("pinyin", true))
                 assertEquals(listOf("好"), getBlockedCandidates("shuangpin-xiaohe", false))
                 assertEquals((1..989).map { "测试$it" }.plus("测试1000").sorted(),
                     getBlockedCandidates("shuangpin-xiaohe", true))

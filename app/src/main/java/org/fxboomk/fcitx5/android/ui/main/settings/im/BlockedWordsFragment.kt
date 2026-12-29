@@ -6,9 +6,8 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.RadioButton
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.ViewCompat
@@ -19,7 +18,9 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.DiffUtil
@@ -31,6 +32,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.databinding.DialogAddBlockedWordBinding
 import org.fxboomk.fcitx5.android.ui.common.withLoadingDialog
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
@@ -299,56 +302,161 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
     }
 
     class AddWordDialog : DialogFragment() {
+        // Keep the parsed file across rotation without putting its contents in a Bundle.
+        class SelectedFile : ViewModel() {
+            var words: List<String>? = null
+        }
+
+        private val file by viewModels<SelectedFile>()
+        private lateinit var binding: DialogAddBlockedWordBinding
+        private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            val ctx = requireContext()
+            val dialog = requireDialog() as AlertDialog
+            setBusy(dialog, true)
+            lifecycleScope.withLoadingDialog(ctx) {
+                try {
+                    file.words = withContext(Dispatchers.IO) {
+                        requireNotNull(ctx.contentResolver.openInputStream(uri)).use(BlockedWordImport::read)
+                    }
+                    renderSource()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    showError(R.string.blocked_import_error)
+                } finally {
+                    if (isAdded) setBusy(dialog, false)
+                }
+            }
+        }
+
+        private fun canAdd() = with(binding) {
+            (blockRegular.isChecked || blockPrediction.isChecked) &&
+                (file.words != null || blockedWordText.text.any {
+                    it != ',' && !it.isWhitespace() && it != '\uFEFF'
+                })
+        }
+
+        private fun setBusy(dialog: AlertDialog, busy: Boolean) {
+            binding.importBlockedWords.isEnabled = !busy
+            binding.blockedWordText.isEnabled = !busy
+            binding.blockRegular.isEnabled = !busy
+            binding.blockPrediction.isEnabled = !busy
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = !busy && canAdd()
+        }
+
+        private fun renderSource() = with(binding) {
+            val words = file.words
+            blockedWordText.isVisible = words == null
+            blockedFileSummary.isVisible = words != null
+            if (words != null) blockedFileSummary.text = getString(R.string.blocked_file_summary, words.size)
+            importBlockedWords.setText(if (words == null) R.string.import_from_file else R.string.clear)
+            importBlockedWords.setIconResource(
+                if (words == null) R.drawable.ic_baseline_file_download_24 else R.drawable.ic_baseline_close_24
+            )
+            clearError()
+        }
+
+        private fun clearError() {
+            binding.blockedWordText.error = null
+            binding.blockedImportError.isVisible = false
+        }
+
+        private fun showError(message: Int) {
+            binding.blockedImportError.setText(message)
+            binding.blockedImportError.isVisible = true
+        }
+
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-            val page = requireParentFragment() as BlockedWordsFragment
-            val content = layoutInflater.inflate(R.layout.dialog_add_blocked_word, null)
-            val input = content.findViewById<EditText>(R.id.blocked_word_text)
-            val prediction = content.findViewById<RadioButton>(R.id.block_prediction)
-            if (requireArguments().getBoolean("prediction")) prediction.isChecked = true
+            binding = DialogAddBlockedWordBinding.inflate(layoutInflater)
+            val input = binding.blockedWordText
+            val prediction = requireArguments().getBoolean("prediction")
+            binding.blockRegular.isChecked = !prediction
+            binding.blockPrediction.isChecked = prediction
             input.setText(requireArguments().getString("word"))
             input.setSelection(input.length())
             val dialog = AlertDialog.Builder(requireContext())
                 .setTitle(R.string.add_blocked_word)
-                .setView(content)
+                .setView(binding.root)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.add, null)
                 .create()
             dialog.setOnShowListener {
+                renderSource()
                 val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                add.isEnabled = input.text.isNotBlank()
-                input.doAfterTextChanged {
-                    input.error = null
-                    add.isEnabled = !it.isNullOrBlank()
+                fun refreshAdd() {
+                    clearError()
+                    add.isEnabled = canAdd()
                 }
-                prediction.setOnCheckedChangeListener { _, _ -> input.error = null }
-                add.setOnClickListener {
-                    val word = input.text.toString().trim()
-                    val isPrediction = prediction.isChecked
-                    val words = page.state.value.forType(isPrediction)
-                    if (word in words) {
-                        input.error = getString(R.string.blocked_word_duplicate)
-                        return@setOnClickListener
-                    }
-                    add.isEnabled = false
-                    page.viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
-                        val saved = page.viewModel.fcitx.runOnReady {
-                            addBlockedCandidate(page.args.uniqueName, isPrediction, word)
-                        }
-                        if (saved) {
-                            if (isAdded) dismiss()
-                            page.reload()
-                            val view = page.requireView()
-                            view.findViewById<SearchView>(R.id.blocked_words_search).setQuery("", false)
-                            view.findViewById<ViewPager2>(R.id.blocked_words_pager).currentItem =
-                                if (isPrediction) TAB_PREDICTION else TAB_REGULAR
-                        } else if (isAdded) {
-                            input.error = getString(R.string.save_failed)
-                            add.isEnabled = true
-                        }
+                refreshAdd()
+                input.doAfterTextChanged { refreshAdd() }
+                binding.blockRegular.addOnCheckedStateChangedListener { _, _ -> refreshAdd() }
+                binding.blockPrediction.addOnCheckedStateChangedListener { _, _ -> refreshAdd() }
+                binding.importBlockedWords.setOnClickListener {
+                    if (file.words != null) {
+                        file.words = null
+                        renderSource()
+                        add.isEnabled = canAdd()
+                    } else {
+                        picker.launch(arrayOf("text/plain", "text/csv"))
                     }
                 }
+                add.setOnClickListener { save(dialog) }
             }
             return dialog
+        }
+
+        private fun save(dialog: AlertDialog) {
+            val page = requireParentFragment() as BlockedWordsFragment
+            val regular = binding.blockRegular.isChecked
+            val prediction = binding.blockPrediction.isChecked
+            val existing = page.state.value
+            val imported = file.words
+            val text = binding.blockedWordText.text.toString()
+            clearError()
+            setBusy(dialog, true)
+            page.viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
+                try {
+                    val words = try {
+                        withContext(Dispatchers.Default) {
+                            val entries = imported ?: BlockedWordImport.parse(text)
+                            // Keep a word if any selected list still needs it.
+                            entries.filter {
+                                (regular && existing.regular.binarySearch(it) < 0) ||
+                                    (prediction && existing.predictions.binarySearch(it) < 0)
+                            }
+                        }
+                    } catch (_: IllegalArgumentException) {
+                        showError(R.string.blocked_import_error)
+                        return@withLoadingDialog
+                    }
+                    if (words.isEmpty()) {
+                        if (imported == null && text.none { it == ',' || it == '\n' || it == '\r' }) {
+                            binding.blockedWordText.error = getString(R.string.blocked_word_duplicate)
+                        } else {
+                            showError(R.string.blocked_words_duplicate)
+                        }
+                        return@withLoadingDialog
+                    }
+                    val saved = page.viewModel.fcitx.runOnReady {
+                        addBlockedCandidates(page.args.uniqueName, regular, prediction, words)
+                    }
+                    if (!saved) {
+                        showError(R.string.save_failed)
+                        return@withLoadingDialog
+                    }
+                    if (isAdded) dismiss()
+                    page.reload()
+                    val view = page.requireView()
+                    view.findViewById<SearchView>(R.id.blocked_words_search).setQuery("", false)
+                    if (!regular || !prediction) {
+                        view.findViewById<ViewPager2>(R.id.blocked_words_pager).currentItem =
+                            if (prediction) TAB_PREDICTION else TAB_REGULAR
+                    }
+                } finally {
+                    if (isAdded) setBusy(dialog, false)
+                }
+            }
         }
     }
 

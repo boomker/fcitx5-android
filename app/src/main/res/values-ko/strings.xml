@@ -805,9 +805,13 @@
     <string name="candidate_blocked">“%1$s” 차단됨</string>
     <string name="search_blocked_words">차단 단어 검색</string>
     <string name="add_blocked_word">차단 단어 추가</string>
-    <string name="blocked_word_hint">단어 또는 구문</string>
+    <string name="blocked_word_hint">쉼표(,) 또는 줄바꿈으로 단어 구분</string>
+    <string name="blocked_file_hint">UTF-8 텍스트, 최대 1 MiB 및 50,000개 단어</string>
+    <string name="blocked_file_summary">파일 내 중복을 제외한 단어 수: %1$d</string>
+    <string name="blocked_import_error">가져올 수 없습니다. 텍스트 형식, 파일 크기 및 단어 수를 확인하세요.</string>
+    <string name="blocked_words_duplicate">모든 단어가 이미 차단되었습니다</string>
     <string name="blocked_words_no_matches">일치하는 차단 단어가 없습니다</string>
-    <string name="blocked_word_duplicate">이미 이 목록에 있는 단어입니다</string>
+    <string name="blocked_word_duplicate">이미 차단된 단어입니다</string>
     <string name="manage_blocked_words">차단 단어 관리</string>
     <string name="blocked_regular_candidates">일반 후보</string>
     <string name="blocked_predictions">예측 단어</string>

@@ -530,9 +530,13 @@
     <string name="candidate_blocked">已封鎖「%1$s」</string>
     <string name="search_blocked_words">搜尋封鎖詞</string>
     <string name="add_blocked_word">新增封鎖詞</string>
-    <string name="blocked_word_hint">輸入要封鎖的字詞</string>
+    <string name="blocked_word_hint">多個詞語請用半形逗號或換行分隔</string>
+    <string name="blocked_file_hint">UTF-8 文字檔，最多 1 MiB、5 萬個詞</string>
+    <string name="blocked_file_summary">檔案中有 %1$d 個不重複的詞</string>
+    <string name="blocked_import_error">無法匯入，請檢查文字格式、檔案大小和詞數</string>
+    <string name="blocked_words_duplicate">這些字詞均已被封鎖</string>
     <string name="blocked_words_no_matches">找不到相符的封鎖詞</string>
-    <string name="blocked_word_duplicate">此字詞已在清單中</string>
+    <string name="blocked_word_duplicate">此字詞已被封鎖</string>
     <string name="manage_blocked_words">封鎖詞管理</string>
     <string name="blocked_regular_candidates">一般候選詞</string>
     <string name="blocked_predictions">預測詞</string>

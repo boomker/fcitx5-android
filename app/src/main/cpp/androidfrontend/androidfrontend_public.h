@@ -18,9 +18,9 @@
 // change after the worker finishes and serializes it with edits and reloads.
 struct BlockedCandidateUpdate {
     using Selection = std::unordered_set<std::string>;
-    std::function<bool(const Selection &)> save;
-    std::function<void(const Selection &)> publish;
-    Selection removals;
+    std::function<bool(Selection &)> save;
+    std::function<void()> publish;
+    Selection selection;
 };
 
 typedef std::function<void(const std::vector<CandidateEntity> &, const int)> CandidateListCallback;
@@ -94,11 +94,8 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, candidateBlockScope, std::string()
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedCandidates,
                              std::vector<std::string>(const std::string &, bool))
 
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, addBlockedCandidate,
-                             bool(const std::string &, bool, const std::string &, BlockedCandidateUpdate &))
-
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, prepareUnblock,
-                             bool(const std::string &, bool, BlockedCandidateUpdate &))
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, prepareBlockedCandidates,
+                             bool(const std::string &, bool, bool, bool, BlockedCandidateUpdate &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, blockCandidate,
                              bool(const std::string &, const std::string &, BlockedCandidateUpdate &))

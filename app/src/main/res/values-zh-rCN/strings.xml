@@ -645,9 +645,13 @@
     <string name="candidate_blocked">已屏蔽“%1$s”</string>
     <string name="search_blocked_words">搜索屏蔽词</string>
     <string name="add_blocked_word">添加屏蔽词</string>
-    <string name="blocked_word_hint">输入要屏蔽的字词</string>
+    <string name="blocked_word_hint">多个字词用英文逗号或换行分隔</string>
+    <string name="blocked_file_hint">UTF-8 文本，最多 1 MiB、5 万个词</string>
+    <string name="blocked_file_summary">文件中有 %1$d 个不重复的词</string>
+    <string name="blocked_import_error">无法导入，请检查文本格式、文件大小和词数</string>
+    <string name="blocked_words_duplicate">这些字词均已被屏蔽</string>
     <string name="blocked_words_no_matches">未找到匹配的屏蔽词</string>
-    <string name="blocked_word_duplicate">该字词已在此列表中</string>
+    <string name="blocked_word_duplicate">该字词已被屏蔽</string>
     <string name="manage_blocked_words">屏蔽词管理</string>
     <string name="blocked_regular_candidates">普通候选词</string>
     <string name="blocked_predictions">预测词</string>

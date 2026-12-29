@@ -1014,73 +1014,76 @@ std::vector<std::string> AndroidFrontend::getBlockedCandidates(
     return {it->second.begin(), it->second.end()};
 }
 
-bool AndroidFrontend::prepareUnblock(
-        const std::string &scheme, bool prediction, BlockedCandidateUpdate &update) {
+bool AndroidFrontend::prepareBlockedCandidates(
+        const std::string &scheme, bool regular, bool prediction, bool add,
+        BlockedCandidateUpdate &update) {
     if (scheme.empty() || scheme.find_first_of("/[]\r\n") != std::string::npos) return false;
-    return prepareBlockedCandidate(blockScope(scheme, prediction), std::nullopt, update);
+    if ((!regular && !prediction) || (!add && regular && prediction)) return false;
+    std::vector<std::string> scopes;
+    if (regular) scopes.push_back(blockScope(scheme, false));
+    if (prediction) scopes.push_back(blockScope(scheme, true));
+    return prepareBlockedCandidate(std::move(scopes), add, update);
 }
 
 bool AndroidFrontend::blockCandidate(const std::string &scope, const std::string &text,
                                      BlockedCandidateUpdate &update) {
-    if (scope.empty() || scope != candidateBlockScope()) return false;
-    return prepareBlockedCandidate(scope, text, update);
-}
-
-bool AndroidFrontend::addBlockedCandidate(
-        const std::string &scheme, bool prediction, const std::string &text,
-        BlockedCandidateUpdate &update) {
-    if (scheme.empty() || scheme.find_first_of("/[]\r\n") != std::string::npos) return false;
-    return prepareBlockedCandidate(blockScope(scheme, prediction), text, update);
+    if (scope.empty() || scope != candidateBlockScope() ||
+        text.empty() || text.find('\0') != std::string::npos) return false;
+    update.selection.insert(text);
+    return prepareBlockedCandidate({scope}, true, update);
 }
 
 bool AndroidFrontend::prepareBlockedCandidate(
-        const std::string &scope, const std::optional<std::string> &addition,
-        BlockedCandidateUpdate &update) {
-    const auto existing = blockedCandidates_->find(scope);
-    if (addition) {
-        if (addition->empty() || addition->find('\0') != std::string::npos) return false;
-        if (existing != blockedCandidates_->end() && existing->second.contains(*addition)) return true;
-    } else if (existing == blockedCandidates_->end()) {
-        return true;
-    }
-
-    // Writes and reloads are serialized until publication. Key events only
-    // read the current map, so preparing the IO snapshot takes constant time.
+        std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update) {
+    // Edits and reloads are serialized. Build each changed set on IO, save all
+    // sections together, then swap the sets on the engine before refreshing it.
+    auto changes = std::make_shared<BlockedWords>();
     update.save = [snapshot = std::shared_ptr<const BlockedWords>(blockedCandidates_),
-                   scope, addition](const BlockedCandidateUpdate::Selection &removals) {
-        const auto existing = snapshot->find(scope);
-        if (!addition && std::ranges::none_of(removals, [&](const auto &word) {
-                return existing->second.contains(word);
-            })) return true;
+                   scopes = std::move(scopes), add, changes](BlockedCandidateUpdate::Selection &selection) {
+        for (const auto &scope : scopes) {
+            const auto existing = snapshot->find(scope);
+            if (!add && existing == snapshot->end()) continue;
+            auto &next = (*changes)[scope];
+            if (add) {
+                if (scope == scopes.back()) next.swap(selection);
+                else next = selection;
+                if (existing == snapshot->end()) continue;
+                next.insert(existing->second.begin(), existing->second.end());
+            } else {
+                next = existing->second;
+                for (const auto &word : selection) next.erase(word);
+            }
+            if (next.size() == existing->second.size()) changes->erase(scope);
+        }
+        if (changes->empty()) return true;
+
         RawConfig config;
-        for (const auto &[name, entries] : *snapshot) {
+        const auto writeSection = [&](const auto &name, const auto &entries) {
             int index = 0;
             for (const auto &word : entries) {
-                if (name == scope && removals.contains(word)) continue;
                 config[name][std::to_string(index++)] = word;
             }
+        };
+        for (const auto &[name, entries] : *snapshot) {
+            if (!changes->contains(name)) writeSection(name, entries);
         }
-        if (addition) {
-            const auto index = existing == snapshot->end() ? 0 : existing->second.size();
-            config[scope][std::to_string(index)] = *addition;
-        }
+        for (const auto &[name, entries] : *changes) writeSection(name, entries);
         return safeSaveAsIni(config, BlockedCandidatesPath);
     };
-    update.publish = [this, scope, addition](const BlockedCandidateUpdate::Selection &removals) {
-        auto &words = (*blockedCandidates_)[scope];
-        if (addition) {
-            words.insert(*addition);
-        } else {
-            const auto size = words.size();
-            for (const auto &word : removals) words.erase(word);
-            if (words.size() == size) return;
-        }
+    update.publish = [this, add, changes] {
+        if (changes->empty()) return;
+        const auto activeScope = candidateBlockScope();
+        // Restoring a live list can synchronously query the pinyin block cache.
         ++blockedVersion_;
-        if (activeIC_ && scope == candidateBlockScope()) {
-            if (!addition) activeIC_->filterBlockedCandidates(words, true);
+        for (auto &[scope, replacement] : *changes) {
+            auto &words = (*blockedCandidates_)[scope];
+            words.swap(replacement);
+            if (!add && activeIC_ && scope == activeScope) activeIC_->filterBlockedCandidates(words, true);
+            if (words.empty()) blockedCandidates_->erase(scope);
+        }
+        if (activeIC_ && changes->contains(activeScope)) {
             activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
         }
-        if (words.empty()) blockedCandidates_->erase(scope);
     };
     return true;
 }

@@ -38,6 +38,74 @@ class BlockedCandidatePersistenceTest {
     }
 
     @Test
+    fun batchAdditionMergesOnlyTheTargetListAndSurvivesReload() = withBlockFile { file ->
+        val words = List(1000) { "屏蔽$it" } + listOf("𠀀", "🙂", "有 空格", "a=b")
+        assertTrue(addBlockedCandidate("pinyin", false, "保留"))
+        assertTrue(addBlockedCandidates("pinyin", regular = false, prediction = true, words = listOf("预测", "屏蔽0")))
+        assertTrue(addBlockedCandidates("shuangpin-xiaohe", regular = true, prediction = false, words = listOf("小鹤", "屏蔽0")))
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = false, words = emptyList()))
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words + listOf("保留", "屏蔽0", "𠀀")))
+        val expected = (words + "保留").sorted()
+        assertEquals(expected, getBlockedCandidates("pinyin", false))
+        val saved = file.readBytes()
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        reloadConfig()
+        assertEquals(expected, getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("屏蔽0", "预测"), getBlockedCandidates("pinyin", true))
+        assertEquals(listOf("小鹤", "屏蔽0"), getBlockedCandidates("shuangpin-xiaohe", false))
+        assertTrue(getBlockedCandidates("shuangpin-xiaohe", true).isEmpty())
+    }
+
+    @Test
+    fun dualAdditionKeepsSeparateListsAndCanBeRemovedIndependently() = withBlockFile { file ->
+        assertTrue(addBlockedCandidate("pinyin", false, "普通"))
+        assertTrue(addBlockedCandidate("pinyin", true, "预测"))
+        assertTrue(addBlockedCandidate("pinyin", false, "已有"))
+        val words = listOf("已有", "同时", "同时")
+        assertFalse(addBlockedCandidates("pinyin", regular = false, prediction = false, words = words))
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = true, words = words))
+        val saved = file.readBytes()
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = true, words = words))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        reloadConfig()
+        assertEquals(listOf("同时", "已有", "普通"), getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("同时", "已有", "预测"), getBlockedCandidates("pinyin", true))
+        assertTrue(unblockCandidate("pinyin", false, "同时"))
+        reloadConfig()
+        assertEquals(listOf("已有", "普通"), getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("同时", "已有", "预测"), getBlockedCandidates("pinyin", true))
+        assertTrue(getBlockedCandidates("shuangpin-xiaohe", true).isEmpty())
+        assertTrue(getBlockedCandidates("shuangpin-xiaohe", false).isEmpty())
+    }
+
+    @Test
+    fun failedBatchAdditionDoesNotPublishAnyWordAndCanBeRetried() = withBlockFile { file ->
+        val words = listOf("一", "二", "三")
+        assertTrue(addBlockedCandidate("pinyin", false, "保留"))
+        val saved = file.readBytes()
+        assertFalse(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words + ""))
+        assertFalse(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words + "含\u0000空字符"))
+        assertFalse(addBlockedCandidates("invalid/scheme", regular = true, prediction = false, words = words))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(addBlockedCandidates("pinyin", regular = true, prediction = false, words = words))
+            assertFalse(addBlockedCandidates("pinyin", regular = true, prediction = true, words = words))
+            assertEquals(listOf("保留"), getBlockedCandidates("pinyin", false))
+            assertTrue(getBlockedCandidates("pinyin", true).isEmpty())
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(addBlockedCandidates("pinyin", regular = true, prediction = true, words = words))
+        reloadConfig()
+        assertEquals((words + "保留").sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(words.sorted(), getBlockedCandidates("pinyin", true))
+    }
+
+    @Test
     fun batchRemovalIsScopedAndSurvivesReload() = withBlockFile { file ->
         val words = List(1000) { "屏蔽$it" } + "𠀀"
         file.parentFile!!.mkdirs()

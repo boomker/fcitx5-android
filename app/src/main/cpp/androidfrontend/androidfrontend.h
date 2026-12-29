@@ -27,9 +27,8 @@ public:
 
     void reloadConfig() override;
     std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) const;
-    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text,
-                             BlockedCandidateUpdate &update);
-    bool prepareUnblock(const std::string &scheme, bool prediction, BlockedCandidateUpdate &update);
+    bool prepareBlockedCandidates(const std::string &scheme, bool regular, bool prediction, bool add,
+                                  BlockedCandidateUpdate &update);
     bool usesCandidateViewportPolicy() const;
     const std::unordered_set<std::string> *pinyinBlockedWords(InputContext *ic, uint64_t &version) const;
     std::string candidateBlockScope() const;
@@ -108,8 +107,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, pinyinBlockedWords);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getBlockedCandidates);
-    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, addBlockedCandidate);
-    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, prepareUnblock);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, prepareBlockedCandidates);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, blockCandidate);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerCandidateAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerTabAction);
@@ -129,8 +127,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
 
-    bool prepareBlockedCandidate(const std::string &scope, const std::optional<std::string> &addition,
-                                 BlockedCandidateUpdate &update);
+    bool prepareBlockedCandidate(std::vector<std::string> scopes, bool add, BlockedCandidateUpdate &update);
     uint64_t blockedVersion_ = 0;
     using BlockedWords = std::unordered_map<std::string, std::unordered_set<std::string>>;
     std::shared_ptr<BlockedWords> blockedCandidates_;

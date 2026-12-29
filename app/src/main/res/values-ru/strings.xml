@@ -373,9 +373,13 @@
     <string name="candidate_blocked">«%1$s» заблокировано</string>
     <string name="search_blocked_words">Поиск заблокированных слов</string>
     <string name="add_blocked_word">Заблокировать слово</string>
-    <string name="blocked_word_hint">Слово или фраза</string>
+    <string name="blocked_word_hint">Разделяйте слова запятыми или переносами строк</string>
+    <string name="blocked_file_hint">Текст UTF-8, не более 1 МиБ и 50 000 слов</string>
+    <string name="blocked_file_summary">Уникальных слов в файле: %1$d</string>
+    <string name="blocked_import_error">Не удалось импортировать. Проверьте формат текста, размер файла и количество слов.</string>
+    <string name="blocked_words_duplicate">Все эти слова уже заблокированы</string>
     <string name="blocked_words_no_matches">Совпадений нет</string>
-    <string name="blocked_word_duplicate">Это слово уже есть в списке</string>
+    <string name="blocked_word_duplicate">Это слово уже заблокировано</string>
     <string name="manage_blocked_words">Управление заблокированными словами</string>
     <string name="blocked_regular_candidates">Обычные кандидаты</string>
     <string name="blocked_predictions">Подсказки</string>

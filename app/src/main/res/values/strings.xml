@@ -837,9 +837,13 @@
     <string name="candidate_blocked">Blocked “%1$s”</string>
     <string name="search_blocked_words">Search blocked words</string>
     <string name="add_blocked_word">Add blocked word</string>
-    <string name="blocked_word_hint">Word or phrase</string>
+    <string name="blocked_word_hint">Separate words with commas or new lines</string>
+    <string name="blocked_file_hint">UTF-8 text · Up to 1 MiB and 50,000 words</string>
+    <string name="blocked_file_summary">Words in file: %1$d</string>
+    <string name="blocked_import_error">Could not import. Check the text format, size and word count.</string>
+    <string name="blocked_words_duplicate">All these words are already blocked</string>
     <string name="blocked_words_no_matches">No matching blocked words</string>
-    <string name="blocked_word_duplicate">Already blocked in this list</string>
+    <string name="blocked_word_duplicate">This word is already blocked</string>
     <string name="manage_blocked_words">Manage blocked words</string>
     <string name="blocked_regular_candidates">Regular candidates</string>
     <string name="blocked_predictions">Predictions</string>

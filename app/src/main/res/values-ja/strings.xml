@@ -807,9 +807,13 @@
     <string name="candidate_blocked">「%1$s」をブロックしました</string>
     <string name="search_blocked_words">ブロックした単語を検索</string>
     <string name="add_blocked_word">ブロックする単語を追加</string>
-    <string name="blocked_word_hint">単語またはフレーズ</string>
+    <string name="blocked_word_hint">半角カンマまたは改行で単語を区切ります</string>
+    <string name="blocked_file_hint">UTF-8 テキスト、最大 1 MiB、5 万語</string>
+    <string name="blocked_file_summary">ファイル内の単語数（重複を除く）: %1$d</string>
+    <string name="blocked_import_error">読み込めません。テキスト形式、ファイルサイズ、単語数を確認してください。</string>
+    <string name="blocked_words_duplicate">すべての単語がすでにブロックされています</string>
     <string name="blocked_words_no_matches">一致する単語はありません</string>
-    <string name="blocked_word_duplicate">このリストにはすでに登録されています</string>
+    <string name="blocked_word_duplicate">この単語はすでにブロックされています</string>
     <string name="manage_blocked_words">ブロックした単語の管理</string>
     <string name="blocked_regular_candidates">通常の候補</string>
     <string name="blocked_predictions">予測候補</string>

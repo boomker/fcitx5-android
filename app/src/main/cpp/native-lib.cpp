@@ -712,34 +712,26 @@ public:
         return p_frontend->call<fcitx::IAndroidFrontend::getBlockedCandidates>(scheme, prediction);
     }
 
-    bool addBlockedCandidate(const std::string &scheme, bool prediction, const std::string &text) {
-        return p_frontend->call<fcitx::IAndroidFrontend::addBlockedCandidate>(
-                scheme, prediction, text, blockedUpdate_);
+    bool prepareBlockedCandidates(const std::string &scheme, bool regular, bool prediction, bool add) {
+        return p_frontend->call<fcitx::IAndroidFrontend::prepareBlockedCandidates>(
+                scheme, regular, prediction, add, blockedUpdate_);
     }
 
-    bool prepareUnblock(const std::string &scheme, bool prediction) {
-        return p_frontend->call<fcitx::IAndroidFrontend::prepareUnblock>(
-                scheme, prediction, blockedUpdate_);
-    }
-
-    // Serialized by Fcitx.blockedCandidateMutex. The IO worker hands the
-    // validated selection to the engine only after the whole file is saved.
-    bool persistBlockedCandidates(BlockedCandidateUpdate::Selection removals) {
+    // Serialized by Fcitx.blockedCandidateMutex through publication and cleanup.
+    bool persistBlockedCandidates(BlockedCandidateUpdate::Selection selection) {
         auto save = std::exchange(blockedUpdate_.save, {});
         if (!save) return true;
-        try {
-            if (!save(removals)) return false;
-            blockedUpdate_.removals = std::move(removals);
-            return true;
-        } catch (const std::exception &error) {
-            FCITX_ERROR() << "Failed to persist blocked candidates: " << error.what();
-            return false;
-        }
+        // A long press already supplied the validated word on the engine thread.
+        if (!selection.empty()) blockedUpdate_.selection = std::move(selection);
+        return save(blockedUpdate_.selection);
     }
 
-    void finishBlockedCandidates(bool saved) {
-        auto update = std::exchange(blockedUpdate_, {});
-        if (saved && update.publish) update.publish(update.removals);
+    void publishBlockedCandidates() {
+        if (blockedUpdate_.publish) blockedUpdate_.publish();
+    }
+
+    void releaseBlockedCandidateUpdate() {
+        blockedUpdate_ = {};
     }
 
     static constexpr char BlockCandidateIcon[] = "block-candidate";
@@ -1715,43 +1707,46 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedCandidates(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxBlockedCandidates(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean regular, jboolean prediction, jboolean add) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().prepareBlockedCandidates(
+            utf8FromByteArray(env, scheme), regular, prediction, add);
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(
         JNIEnv *env, jclass, jobjectArray words) {
     // Decode and deduplicate the batch on IO, not on the key event dispatcher.
-    BlockedCandidateUpdate::Selection removals;
-    const auto size = env->GetArrayLength(words);
-    removals.reserve(size);
-    for (jsize i = 0; i < size; ++i) {
-        auto bytes = JRef<jbyteArray>(env, env->GetObjectArrayElement(words, i));
-        if (!*bytes) return false;
-        auto word = utf8FromByteArray(env, bytes);
-        if (word.empty() || word.find('\0') != std::string::npos) return false;
-        removals.insert(std::move(word));
+    try {
+        BlockedCandidateUpdate::Selection selection;
+        const auto size = env->GetArrayLength(words);
+        selection.reserve(size);
+        for (jsize i = 0; i < size; ++i) {
+            auto bytes = JRef<jbyteArray>(env, env->GetObjectArrayElement(words, i));
+            if (!*bytes) return false;
+            auto word = utf8FromByteArray(env, bytes);
+            if (word.empty() || word.find('\0') != std::string::npos) return false;
+            selection.insert(std::move(word));
+        }
+        return Fcitx::Instance().persistBlockedCandidates(std::move(selection));
+    } catch (const std::exception &error) {
+        FCITX_ERROR() << "Failed to persist blocked candidates: " << error.what();
+        return false;
     }
-    return Fcitx::Instance().persistBlockedCandidates(std::move(removals));
 }
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_org_fxboomk_fcitx5_android_core_Fcitx_finishBlockedCandidates(JNIEnv *, jclass, jboolean saved) {
-    Fcitx::Instance().finishBlockedCandidates(saved);
+Java_org_fxboomk_fcitx5_android_core_Fcitx_publishBlockedCandidates(JNIEnv *, jclass) {
+    Fcitx::Instance().publishBlockedCandidates();
 }
 
 extern "C"
-JNIEXPORT jboolean JNICALL
-Java_org_fxboomk_fcitx5_android_core_Fcitx_addFcitxBlockedCandidate(
-        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction, jbyteArray text) {
-    RETURN_VALUE_IF_NOT_RUNNING(false)
-    return Fcitx::Instance().addBlockedCandidate(
-            utf8FromByteArray(env, scheme), prediction, utf8FromByteArray(env, text));
-}
-
-extern "C"
-JNIEXPORT jboolean JNICALL
-Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxUnblock(
-        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction) {
-    RETURN_VALUE_IF_NOT_RUNNING(false)
-    return Fcitx::Instance().prepareUnblock(utf8FromByteArray(env, scheme), prediction);
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_releaseBlockedCandidateUpdate(JNIEnv *, jclass) {
+    Fcitx::Instance().releaseBlockedCandidateUpdate();
 }
 
 extern "C"
