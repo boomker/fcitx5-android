@@ -820,6 +820,7 @@
     <string name="blocked_words_exported">Gesperrte Wörter exportiert: %1$d</string>
     <string name="blocked_file_summary">Eindeutige Wörter in der Datei: %1$d</string>
     <string name="blocked_import_error">Import fehlgeschlagen. Bitte Textformat, Dateigröße und Wortanzahl prüfen.</string>
+    <string name="blocked_words_too_large">Bitte kürzeren Ersatztext verwenden (max. 4 KiB) oder weniger Wörter auswählen (max. 8 MiB pro Vorgang).</string>
     <string name="blocked_words_duplicate">Alle diese Wörter sind bereits blockiert</string>
     <string name="blocked_words_no_matches">Keine passenden blockierten Wörter</string>
     <string name="blocked_word_duplicate">Dieses Wort ist bereits blockiert</string>

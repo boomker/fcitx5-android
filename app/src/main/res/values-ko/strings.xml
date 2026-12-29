@@ -813,6 +813,7 @@
     <string name="blocked_words_exported">차단 단어 %1$d개를 내보냈습니다</string>
     <string name="blocked_file_summary">파일 내 중복을 제외한 단어 수: %1$d</string>
     <string name="blocked_import_error">가져올 수 없습니다. 텍스트 형식, 파일 크기 및 단어 수를 확인하세요.</string>
+    <string name="blocked_words_too_large">대체 텍스트를 줄이거나(항목당 최대 4 KiB) 더 적은 수의 단어를 선택하세요(한 번에 최대 8 MiB).</string>
     <string name="blocked_words_duplicate">모든 단어가 이미 차단되었습니다</string>
     <string name="blocked_words_no_matches">일치하는 차단 단어가 없습니다</string>
     <string name="blocked_word_duplicate">이미 차단된 단어입니다</string>

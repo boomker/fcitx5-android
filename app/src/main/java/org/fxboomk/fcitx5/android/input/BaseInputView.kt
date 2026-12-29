@@ -43,7 +43,7 @@ import org.fxboomk.fcitx5.android.input.candidates.CandidateCardContent
 import org.fxboomk.fcitx5.android.input.candidates.CandidateCharacterPopup
 import org.fxboomk.fcitx5.android.input.candidates.CandidateInfoPopup
 import org.fxboomk.fcitx5.android.input.candidates.CandidateItemUi
-import org.fxboomk.fcitx5.android.input.candidates.candidateCharacters
+import org.fxboomk.fcitx5.android.input.candidates.candidatePopupCharacters
 import org.fxboomk.fcitx5.android.input.candidates.candidateEdgeCharacters
 import org.fxboomk.fcitx5.android.input.candidates.floating.LabeledCandidateItemUi
 import org.fxboomk.fcitx5.android.input.candidates.foldedSymbolActions
@@ -238,7 +238,8 @@ abstract class BaseInputView(
             cancelCandidateActionRequest(view)
             dismissCandidateCharacterPopup()
         }
-        val characters = commitText.candidateCharacters()
+        // Most rows never receive a long press. Split only on the first upward drag.
+        val characters by lazy(LazyThreadSafetyMode.NONE) { commitText.candidatePopupCharacters() }
         val directionThreshold = resources.displayMetrics.density * 16f
         val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
         var touching = false

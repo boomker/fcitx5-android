@@ -653,6 +653,7 @@
     <string name="blocked_words_exported">已导出 %1$d 个屏蔽词</string>
     <string name="blocked_file_summary">文件中有 %1$d 个不重复的词</string>
     <string name="blocked_import_error">无法导入，请检查文本格式、文件大小和词数</string>
+    <string name="blocked_words_too_large">请缩短替换词（每条最多 4 KiB）或减少所选词数（每批最多 8 MiB）。</string>
     <string name="blocked_words_duplicate">这些字词均已被屏蔽</string>
     <string name="blocked_words_no_matches">未找到匹配的屏蔽词</string>
     <string name="blocked_word_duplicate">该字词已被屏蔽</string>

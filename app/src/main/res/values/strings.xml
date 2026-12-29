@@ -845,6 +845,7 @@
     <string name="blocked_words_exported">Blocked words exported: %1$d</string>
     <string name="blocked_file_summary">Words in file: %1$d</string>
     <string name="blocked_import_error">Could not import. Check the text format, size and word count.</string>
+    <string name="blocked_words_too_large">Use a shorter replacement (up to 4 KiB) or select fewer words (up to 8 MiB per batch).</string>
     <string name="blocked_words_duplicate">All these words are already blocked</string>
     <string name="blocked_words_no_matches">No matching blocked words</string>
     <string name="blocked_word_duplicate">This word is already blocked</string>

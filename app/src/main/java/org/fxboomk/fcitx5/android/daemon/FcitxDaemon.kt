@@ -92,6 +92,11 @@ object FcitxDaemon {
                 revision, firstPageSize, firstPageIndices, firstSymbolIndex,
             )
 
+            override fun getBlockedWordRevision() = realFcitx.getBlockedWordRevision()
+
+            override suspend fun getBlockedWordSnapshot(scheme: String, prediction: Boolean) =
+                realFcitx.getBlockedWordSnapshot(scheme, prediction)
+
             override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean) =
                 realFcitx.getBlockedCandidates(scheme, prediction)
 

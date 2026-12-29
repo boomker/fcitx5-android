@@ -819,6 +819,7 @@
     <string name="blocked_words_exported">Palabras bloqueadas exportadas: %1$d</string>
     <string name="blocked_file_summary">Palabras únicas en el archivo: %1$d</string>
     <string name="blocked_import_error">No se pudo importar. Revisa el formato, el tamaño y el número de palabras.</string>
+    <string name="blocked_words_too_large">Usa un reemplazo más corto (máximo 4 KiB) o selecciona menos palabras (máximo 8 MiB por lote).</string>
     <string name="blocked_words_duplicate">Todas estas palabras ya están bloqueadas</string>
     <string name="blocked_words_no_matches">No hay palabras bloqueadas que coincidan</string>
     <string name="blocked_word_duplicate">Esta palabra ya está bloqueada</string>

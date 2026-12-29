@@ -381,6 +381,7 @@
     <string name="blocked_words_exported">Экспортировано заблокированных слов: %1$d</string>
     <string name="blocked_file_summary">Уникальных слов в файле: %1$d</string>
     <string name="blocked_import_error">Не удалось импортировать. Проверьте формат текста, размер файла и количество слов.</string>
+    <string name="blocked_words_too_large">Сократите текст замены (до 4 КиБ) или выберите меньше слов (до 8 МиБ за раз).</string>
     <string name="blocked_words_duplicate">Все эти слова уже заблокированы</string>
     <string name="blocked_words_no_matches">Совпадений нет</string>
     <string name="blocked_word_duplicate">Это слово уже заблокировано</string>

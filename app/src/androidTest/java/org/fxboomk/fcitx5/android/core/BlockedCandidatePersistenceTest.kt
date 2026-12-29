@@ -18,6 +18,106 @@ import org.junit.Test
 
 class BlockedCandidatePersistenceTest {
     @Test
+    fun reloadDetectsSameSizeFileReplacementAndDeletionAndKeepsOldIniReadable() = withBlockFile { file ->
+        file.parentFile!!.mkdirs()
+        val contents = "[Candidate:pinyin]\n0=甲\n[Prediction:pinyin]\n0=乙\n"
+        file.writeText(contents)
+        reloadConfig()
+        assertEquals(listOf("甲"), getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("乙"), getBlockedCandidates("pinyin", true))
+        val replacement = File.createTempFile("blocked-", ".conf", file.parentFile)
+        try {
+            replacement.writeText(contents.replace("甲", "丙").replace("乙", "丁"))
+            assertEquals(file.length(), replacement.length())
+            assertTrue(replacement.setLastModified(file.lastModified()))
+            assertTrue(replacement.renameTo(file))
+        } finally {
+            if (replacement.exists()) assertTrue(replacement.delete())
+        }
+        reloadConfig()
+        assertEquals(listOf("丙"), getBlockedCandidates("pinyin", false))
+        assertEquals(listOf("丁"), getBlockedCandidates("pinyin", true))
+        assertTrue(file.delete())
+        reloadConfig()
+        for (prediction in listOf(false, true)) {
+            assertTrue(getBlockedCandidates("pinyin", prediction).isEmpty())
+            assertTrue(getBlockedWordReplacements("pinyin", prediction).isEmpty())
+        }
+    }
+
+    @Test
+    fun largeTableSurvivesSingleEditsAndReloadFromAnIndependentBackup() = withBlockFile { file ->
+        val words = List(50_000) { "b$it" }
+        val rule = BlockedWordReplacement("X", true)
+        val rules = words.associateWith { rule }
+        assertTrue(addBlockedCandidates("pinyin", true, false, words, rules))
+        val original = file.readBytes()
+        repeat(2) { reloadConfig() }
+        assertTrue(addBlockedCandidate("pinyin", false, "新词"))
+        assertTrue(unblockCandidate("pinyin", false, "b100"))
+        val changed = BlockedWordReplacement("Y", false)
+        assertTrue(setBlockedWordReplacement("pinyin", false, listOf("b49999"), changed))
+        val edited = file.readBytes()
+        assertTrue(file.delete())
+        reloadConfig()
+        assertTrue(getBlockedCandidates("pinyin", false).isEmpty())
+        file.writeBytes(edited)
+        reloadConfig()
+        assertEquals((words - "b100" + "新词").sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(rules - "b100" + ("b49999" to changed), getBlockedWordReplacements("pinyin", false))
+        file.writeBytes(original)
+        reloadConfig()
+        assertEquals(words.sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(rules, getBlockedWordReplacements("pinyin", false))
+    }
+
+    @Test
+    fun oversizedReplacementsRejectTheWholeBatchAndKeepExistingRules() = withBlockFile { file ->
+        val words = List(2048) { "测试$it" }
+        val max = BlockedWordReplacement("🙂".repeat(1024), true)
+        assertTrue(addBlockedCandidates("pinyin", true, false, words, mapOf(words.first() to max)))
+        val saved = file.readBytes()
+        val over = max.copy(text = max.text + "x")
+        assertFalse(setBlockedWordReplacement("pinyin", false, listOf(words.last()), over))
+        assertFalse(setBlockedWordReplacement("pinyin", false, words, max))
+        assertFalse(addBlockedCandidates("pinyin", true, true, listOf("新词", "超限"), mapOf("超限" to over)))
+        val dual = words.take(1024)
+        assertFalse(addBlockedCandidates("pinyin", true, true, dual, dual.associateWith { max }))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        reloadConfig()
+        assertEquals(words.sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(mapOf(words.first() to max), getBlockedWordReplacements("pinyin", false))
+        assertTrue(getBlockedCandidates("pinyin", true).isEmpty())
+        assertTrue(getBlockedWordReplacements("pinyin", true).isEmpty())
+    }
+
+    @Test
+    fun managementSnapshotKeepsWordsAndRulesAtOneVersionDuringEdits() = withBlockFile {
+        val words = List(2000) { "词$it" }
+        val rules = words.associateWith { BlockedWordReplacement("替换$it", true) }
+        assertTrue(addBlockedCandidates("pinyin", true, false, words, rules))
+        val held = getBlockedWordSnapshot("pinyin", false)
+        coroutineScope {
+            val writer = async {
+                repeat(3) {
+                    assertTrue(unblockCandidates("pinyin", false, words))
+                    assertTrue(addBlockedCandidates("pinyin", true, false, words, rules))
+                }
+            }
+            repeat(8) {
+                val snapshot = getBlockedWordSnapshot("pinyin", false)
+                assertTrue(snapshot.words.isEmpty() || snapshot.words.size == words.size)
+                assertEquals(snapshot.words.toSet(), snapshot.replacements.keys)
+            }
+            writer.await()
+        }
+        assertTrue(unblockCandidates("pinyin", false, words))
+        assertEquals(words.sorted(), held.words)
+        assertEquals(rules, held.replacements)
+        assertTrue(getBlockedWordSnapshot("pinyin", false).words.isEmpty())
+    }
+
+    @Test
     fun concurrentEditsAndReloadKeepBothLists() = withBlockFile { file ->
         val words = List(12) { "测试$it" }
         coroutineScope {

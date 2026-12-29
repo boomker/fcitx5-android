@@ -35,24 +35,31 @@ import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.BlockedWordLimits
 import org.fxboomk.fcitx5.android.core.BlockedWordReplacement
 import org.fxboomk.fcitx5.android.databinding.DialogAddBlockedWordBinding
 import org.fxboomk.fcitx5.android.databinding.DialogReplaceBlockedWordsBinding
 import org.fxboomk.fcitx5.android.ui.common.withLoadingDialog
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fxboomk.fcitx5.android.ui.main.settings.im.BlockedWordPages.Words
 import org.fxboomk.fcitx5.android.utils.lazyRoute
 import org.fxboomk.fcitx5.android.utils.toast
 
 class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
     private val viewModel: MainViewModel by activityViewModels()
     private val args by lazyRoute<SettingsRoute.BlockedWords>()
-    private val state = MutableStateFlow(Words())
+    private val pages = BlockedWordPages(
+        revision = { viewModel.fcitx.runOnReady { getBlockedWordRevision() } },
+    ) { prediction ->
+        val scheme = args.uniqueName
+        viewModel.fcitx.runOnReady { getBlockedWordSnapshot(scheme, prediction) }
+    }
+    private val state get() = pages.state
     private var mediator: TabLayoutMediator? = null
 
     // Separate launchers keep the original tab even if the picker recreates the activity.
@@ -65,7 +72,7 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
             val ctx = requireContext()
             viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx, R.string.saving) {
                 try {
-                    if (state.value.forType(prediction).isEmpty()) reload()
+                    pages.load(prediction)
                     val snapshot = state.value
                     val words = snapshot.forType(prediction)
                     require(words.isNotEmpty())
@@ -78,6 +85,8 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                     ctx.toast(ctx.getString(R.string.blocked_words_exported, words.size))
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: BlockedWordLimits.TooLarge) {
+                    ctx.toast(R.string.blocked_words_too_large)
                 } catch (_: Exception) {
                     ctx.toast(R.string.save_failed)
                 }
@@ -88,17 +97,6 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
         val page = requireView()
         val prediction = page.findViewById<ViewPager2>(R.id.blocked_words_pager).currentItem == TAB_PREDICTION
         page.findViewById<View>(R.id.export_blocked_words).isEnabled = state.value.forType(prediction).isNotEmpty()
-    }
-
-    private data class Words(
-        val regular: List<String> = emptyList(),
-        val predictions: List<String> = emptyList(),
-        val regularReplacements: Map<String, BlockedWordReplacement> = emptyMap(),
-        val predictionReplacements: Map<String, BlockedWordReplacement> = emptyMap(),
-        val query: String = ""
-    ) {
-        fun forType(prediction: Boolean) = if (prediction) predictions else regular
-        fun replacementsFor(prediction: Boolean) = if (prediction) predictionReplacements else regularReplacements
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -158,28 +156,19 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
     override fun onStart() {
         super.onStart()
         viewModel.setToolbarTitle(getString(R.string.manage_blocked_words))
-        viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext()) { reload() }
+        updateExportButton()
     }
 
     override fun onDestroyView() {
+        state.value = Words(query = state.value.query)
         mediator?.detach()
         mediator = null
         requireView().findViewById<ViewPager2>(R.id.blocked_words_pager).adapter = null
         super.onDestroyView()
     }
 
-    private suspend fun reload() {
-        val scheme = args.uniqueName
-        val loaded = viewModel.fcitx.runOnReady {
-            val regular = getBlockedCandidates(scheme, prediction = false)
-            val predictions = getBlockedCandidates(scheme, prediction = true)
-            Words(
-                regular, predictions,
-                getBlockedWordReplacements(scheme, prediction = false),
-                getBlockedWordReplacements(scheme, prediction = true)
-            )
-        }
-        state.value = loaded.copy(query = state.value.query)
+    private suspend fun reload(prediction: Boolean) {
+        pages.load(prediction, refresh = true)
         updateExportButton()
     }
 
@@ -250,12 +239,18 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                     saving = true
                     updateControls()
                     page.viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
+                        if (rule != null && !withContext(Dispatchers.Default) { BlockedWordLimits.valid(words, rule) }) {
+                            saving = false
+                            updateControls()
+                            input.error = page.getString(R.string.blocked_words_too_large)
+                            return@withLoadingDialog
+                        }
                         val saved = page.viewModel.fcitx.runOnReady {
                             setBlockedWordReplacement(page.args.uniqueName, prediction, words, rule)
                         }
                         if (saved) {
                             if (isAdded) dismiss()
-                            page.reload()
+                            page.reload(prediction)
                         } else if (isAdded) {
                             saving = false
                             updateControls()
@@ -324,8 +319,9 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
 
             val adapter = WordAdapter(selected, { editing }, { word ->
                 parent.state.value.replacementsFor(prediction)[word]?.let {
-                    getString(R.string.blocked_word_replacement_display, it.text, word)
-                } ?: word
+                    getString(R.string.blocked_word_replacement_display,
+                        it.text.blockedWordLabel(), word.blockedWordLabel())
+                } ?: word.blockedWordLabel()
             }) { word ->
                 if (canEdit()) {
                     toggle(word)
@@ -382,7 +378,7 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                         }
                         if (saved) {
                             setEditing(false)
-                            parent.reload()
+                            parent.reload(prediction)
                         } else {
                             requireContext().toast(R.string.save_failed)
                         }
@@ -401,6 +397,8 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
             // ViewPager keeps the other tab STARTED. Only search the selected list.
             viewLifecycleOwner.lifecycleScope.launch {
                 viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    parent.pages.load(prediction)
+                    parent.updateExportButton()
                     parent.state.collectLatest { words ->
                         val source = words.forType(prediction)
                         val previous = displayed
@@ -416,9 +414,9 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                             }
                         }
                         adapter.submitList(matches) {
-                            if (parent.state.value != words) return@submitList
+                            if (view !== this@WordListFragment.view || parent.state.value != words) return@submitList
                             displayed = words
-                            if (previous != null && previous.replacementsFor(prediction) != words.replacementsFor(prediction)) {
+                            if (previous != null && previous.replacementsFor(prediction) !== words.replacementsFor(prediction)) {
                                 adapter.notifyItemRangeChanged(0, adapter.itemCount)
                             }
                             updateControls()
@@ -492,6 +490,8 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                     renderSource()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: BlockedWordLimits.TooLarge) {
+                    showError(R.string.blocked_words_too_large)
                 } catch (_: Exception) {
                     showError(R.string.blocked_import_error)
                 } finally {
@@ -588,13 +588,16 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
             val page = requireParentFragment() as BlockedWordsFragment
             val regular = binding.blockRegular.isChecked
             val prediction = binding.blockPrediction.isChecked
-            val existing = page.state.value
             val imported = file.entries
             val text = binding.blockedWordText.text.toString()
             clearError()
             setBusy(dialog, true)
             page.viewLifecycleOwner.lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
                 try {
+                    // The other tab may never have been visited, including after rotation.
+                    if (regular) page.pages.load(false)
+                    if (prediction) page.pages.load(true)
+                    val existing = page.state.value
                     val words = try {
                         withContext(Dispatchers.Default) {
                             val entries = imported?.words ?: BlockedWordImport.parse(text)
@@ -606,8 +609,16 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                                     existing.forType(prediction).binarySearch(word) < 0
                                 }
                                 (regular && needsUpdate(false)) || (prediction && needsUpdate(true))
+                            }.also {
+                                val types = if (regular && prediction) 2 else 1
+                                if (!BlockedWordLimits.valid(it, imported?.replacements.orEmpty(), types)) {
+                                    throw BlockedWordLimits.TooLarge()
+                                }
                             }
                         }
+                    } catch (_: BlockedWordLimits.TooLarge) {
+                        showError(R.string.blocked_words_too_large)
+                        return@withLoadingDialog
                     } catch (_: IllegalArgumentException) {
                         showError(R.string.blocked_import_error)
                         return@withLoadingDialog
@@ -629,7 +640,8 @@ class BlockedWordsFragment : Fragment(R.layout.blocked_words_controls) {
                         return@withLoadingDialog
                     }
                     // Finish resetting the filter before the user can start a new search.
-                    page.reload()
+                    if (regular) page.reload(false)
+                    if (prediction) page.reload(true)
                     val view = page.requireView()
                     view.findViewById<SearchView>(R.id.blocked_words_search).setQuery("", false)
                     if (!regular || !prediction) {

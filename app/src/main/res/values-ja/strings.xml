@@ -815,6 +815,7 @@
     <string name="blocked_words_exported">ブロックした単語を %1$d 件エクスポートしました</string>
     <string name="blocked_file_summary">ファイル内の単語数（重複を除く）: %1$d</string>
     <string name="blocked_import_error">読み込めません。テキスト形式、ファイルサイズ、単語数を確認してください。</string>
+    <string name="blocked_words_too_large">置換後の文字列を短くするか（1 件あたり最大 4 KiB）、選択する単語を減らしてください（1 回あたり最大 8 MiB）。</string>
     <string name="blocked_words_duplicate">すべての単語がすでにブロックされています</string>
     <string name="blocked_words_no_matches">一致する単語はありません</string>
     <string name="blocked_word_duplicate">この単語はすでにブロックされています</string>

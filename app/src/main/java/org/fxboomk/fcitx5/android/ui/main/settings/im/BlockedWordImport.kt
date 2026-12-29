@@ -3,17 +3,43 @@ package org.fxboomk.fcitx5.android.ui.main.settings.im
 
 import java.io.InputStream
 import java.io.Writer
+import org.fxboomk.fcitx5.android.core.BlockedWordLimits
 import org.fxboomk.fcitx5.android.core.BlockedWordReplacement
 import org.fxboomk.fcitx5.android.utils.readBounded
 
 internal object BlockedWordImport {
     private const val MAX_FILE_BYTES = 1024 * 1024
     private const val MAX_WORDS = 50_000
+    private const val CSV_HEADER = "word,replacement"
+    private const val PHRASE_HEADER = "$CSV_HEADER,in_phrases"
+    private const val MAX_EXPORT_WORDS = 250_000
+    // CSV may double every quote, add two pairs of quotes and ",,1\n" per row, plus BOM/header.
+    private const val MAX_EXPORT_BYTES = 2 * BlockedWordLimits.MAX_BATCH_BYTES + 8 * MAX_EXPORT_WORDS + 64
 
     data class Entries(val words: List<String>, val replacements: Map<String, BlockedWordReplacement>)
 
+    // Peek only at the app's exact export header. Plain lists, unmarked pairs and TSV
+    // keep their original limits, even on streams without mark/reset support.
+    private fun hasExportHeader(input: InputStream): Boolean {
+        val prefix = ByteArray(PHRASE_HEADER.length + 4)
+        input.mark(prefix.size)
+        var size = 0
+        while (size < prefix.size) {
+            val next = input.read()
+            if (next == -1 || next == '\n'.code || next == '\r'.code) break
+            prefix[size++] = next.toByte()
+        }
+        input.reset()
+        val header = prefix.decodeToString(endIndex = size).removePrefix("\uFEFF")
+        return header == CSV_HEADER || header == PHRASE_HEADER
+    }
+
     fun read(input: InputStream, csvPairs: Boolean = false): Entries {
-        val text = input.readBounded(MAX_FILE_BYTES).decodeToString(throwOnInvalidSequence = true)
+        val stream = input.buffered()
+        val exported = hasExportHeader(stream)
+        val byteLimit = if (exported) MAX_EXPORT_BYTES else MAX_FILE_BYTES
+        val wordLimit = if (exported) MAX_EXPORT_WORDS else MAX_WORDS
+        val text = stream.readBounded(byteLimit).decodeToString(throwOnInvalidSequence = true)
             .removePrefix("\uFEFF")
         val first = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         val header = first.split(',', '\t', limit = 4).map { it.trim().removeSurrounding("\"") }
@@ -34,22 +60,22 @@ internal object BlockedWordImport {
         val rules = mutableMapOf<String, BlockedWordReplacement>()
         var skipHeader = hasHeader
         readRows(text, delimiter) { row ->
-            if (row.all(String::isBlank)) return@readRows
+            if (row.all(String::isEmpty)) return@readRows
             if (skipHeader) {
                 skipHeader = false
                 return@readRows
             }
             val word = row[0]
-            require(word.isNotBlank())
+            require(word.isNotEmpty())
             words.add(word)
-            require(words.size <= MAX_WORDS)
+            if (words.size > wordLimit) throw BlockedWordLimits.TooLarge()
             val replacement = row.getOrNull(1).orEmpty()
             val phrases = when (row.getOrNull(2)?.lowercase()) {
                 null, "", "0", "false" -> false
                 "1", "true" -> true
                 else -> throw IllegalArgumentException("Invalid phrase flag")
             }
-            if (replacement.isBlank()) {
+            if (replacement.isEmpty()) {
                 require(!phrases)
             } else {
                 val rule = BlockedWordReplacement(replacement, phrases)
@@ -58,6 +84,7 @@ internal object BlockedWordImport {
             }
         }
         require(words.isNotEmpty())
+        if (!BlockedWordLimits.valid(words, rules)) throw BlockedWordLimits.TooLarge()
         return Entries(words.toList(), rules)
     }
 
@@ -97,6 +124,9 @@ internal object BlockedWordImport {
     }
 
     fun write(out: Writer, words: List<String>, replacements: Map<String, BlockedWordReplacement>) {
+        if (words.size > MAX_EXPORT_WORDS || !BlockedWordLimits.valid(words, replacements)) {
+            throw BlockedWordLimits.TooLarge()
+        }
         fun field(value: String) {
             if (value != value.trim() || value.any { it in ",\"\r\n\t" }) {
                 out.append('"').append(value.replace("\"", "\"\"")).append('"')
@@ -105,7 +135,7 @@ internal object BlockedWordImport {
             }
         }
         val phrases = replacements.values.any { it.inPhrases }
-        out.write(if (phrases) "word,replacement,in_phrases\n" else "word,replacement\n")
+        out.write(if (phrases) "$PHRASE_HEADER\n" else "$CSV_HEADER\n")
         for (word in words) {
             val rule = replacements[word]
             field(word)

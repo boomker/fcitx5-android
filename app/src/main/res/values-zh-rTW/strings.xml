@@ -538,6 +538,7 @@
     <string name="blocked_words_exported">已匯出 %1$d 個屏蔽詞</string>
     <string name="blocked_file_summary">檔案中有 %1$d 個不重複的詞</string>
     <string name="blocked_import_error">無法匯入，請檢查文字格式、檔案大小和詞數</string>
+    <string name="blocked_words_too_large">請縮短替換詞（每筆最多 4 KiB）或減少所選詞數（每批最多 8 MiB）。</string>
     <string name="blocked_words_duplicate">這些字詞均已被封鎖</string>
     <string name="blocked_words_no_matches">找不到相符的封鎖詞</string>
     <string name="blocked_word_duplicate">此字詞已被封鎖</string>

@@ -15,6 +15,12 @@ internal data class CandidateEdgeCharacters(
     val last: String
 )
 
+// The popup creates a view per cell. Never offer a partial set for a long replacement.
+internal fun String.candidatePopupCharacters(): List<String> {
+    if (length > 256) return emptyList()
+    return candidateCharacters().takeIf { it.size <= 64 }.orEmpty()
+}
+
 internal fun String.candidateCharacters(): List<String> {
     if (isBlank()) return emptyList()
 

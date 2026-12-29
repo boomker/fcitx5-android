@@ -51,7 +51,7 @@ class FcitxDispatcher(private val controller: FcitxController) : CoroutineDispat
     private val internalScope = CoroutineScope(internalDispatcher)
 
     interface FcitxController {
-        fun nativeStartup()
+        suspend fun nativeStartup()
         fun nativeLoopOnce()
         fun nativeScheduleEmpty()
         fun nativeExit()

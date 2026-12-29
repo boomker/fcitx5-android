@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -99,6 +101,233 @@ class CandidateActionGuardTest {
             else if (phrases.exists()) assertTrue(phrases.delete())
             reloadPinyinCustomPhrase()
         }
+    }
+
+    @Test
+    fun replacementBoundariesFollowSelectionsAndUndoInsteadOfTheCombinedSentence() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("PreeditMode").value = "Commit preview"
+            getOrCreate("SwitchInputMethodBehavior").value = "Commit default selection"
+            getOrCreate("BackSpaceToUnselect").value = "True"
+        })
+        suspend fun choose(display: String) {
+            val index = nativeCandidates().indexOfFirst { it.text == display }
+            assertTrue("Missing candidate $display", index >= 0)
+            assertTrue(select(index))
+        }
+        suspend fun preview(expected: String) {
+            withTimeout(EVENT_TIMEOUT_MS) {
+                while (clientPreeditCached.toString() != expected) delay(10)
+            }
+        }
+
+        assertTrue(addBlockedCandidates(PINYIN, true, false, listOf("好"),
+            mapOf("好" to BlockedWordReplacement("X", false))))
+        typePinyin("nihao")
+        assertEquals("你好", getCandidates(0, 1).single().text)
+        choose("你")
+        preview("你X")
+        expectCommit("你X") { choose("X(好)") }
+
+        val rules = mapOf(
+            "你" to BlockedWordReplacement("A", false),
+            "好" to BlockedWordReplacement("B", false),
+            "你好" to BlockedWordReplacement("换", false),
+            "nihao" to BlockedWordReplacement("RAW", false),
+            "AB" to BlockedWordReplacement("重复替换", false),
+        )
+        assertTrue(addBlockedCandidates(PINYIN, true, false, rules.keys.toList(), rules))
+        typePinyin("nihao")
+        preview("换")
+        expectCommit("nihao") { sendKey("Return") }
+        typePinyin("nihao")
+        expectCommit("换") { choose("换(你好)") }
+        typePinyin("nihao")
+        choose("A(你)")
+        preview("AB")
+        expectCommit("AB") { choose("B(好)") }
+        for (key in listOf("space", "1")) {
+            typePinyin("nihao")
+            choose("A(你)")
+            assertEquals("B(好)", getCandidates(0, 1).single().text)
+            expectCommit("AB") { sendKey(key) }
+        }
+        typePinyin("nihao")
+        choose("A(你)")
+        sendKey("BackSpace")
+        preview("换")
+        expectCommit("换") { sendKey("space") }
+        typePinyin("nihao")
+        choose("A(你)")
+        sendKey("BackSpace")
+        choose("A(你)")
+        expectCommit("AB") { activateIme("keyboard-us") }
+        activateIme(PINYIN)
+        typePinyin("nihao")
+        expectCommit("换") { activateIme("keyboard-us") }
+    }
+
+    @Test
+    fun punctuationAndGeneratedSymbolsAreNotRewrittenAsCandidates() = withPinyin {
+        val rules = mapOf(
+            "你好" to BlockedWordReplacement("换", false),
+            "！" to BlockedWordReplacement("标点", false),
+            "👋" to BlockedWordReplacement("符号", false),
+        )
+        assertTrue(addBlockedCandidates(PINYIN, true, false, rules.keys.toList(), rules))
+        typePinyin("nihao")
+        val symbol = nativeCandidates().indexOfFirst { it.text == "👋" }
+        assertTrue(symbol >= 0)
+        expectCommit("👋") { assertTrue(select(symbol)) }
+        typePinyin("nihao")
+        coroutineScope {
+            val commits = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(EVENT_TIMEOUT_MS) {
+                    eventFlow.filterIsInstance<FcitxEvent.CommitStringEvent>()
+                        .take(2).toList().map { it.data.text }
+                }
+            }
+            sendKey("exclam")
+            assertEquals(listOf("换", "！"), commits.await())
+        }
+    }
+
+    @Test
+    fun phraseExpansionOverTheDisplayLimitKeepsTheWholeOriginalForSelection() = withPinyin {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+            .createDeviceProtectedStorageContext()
+        val phrases = File(context.getExternalFilesDir(null) ?: context.filesDir, "data/pinyin/customphrase")
+        val original = phrases.takeIf { it.isFile }?.readBytes()
+        try {
+            phrases.parentFile!!.mkdirs()
+            phrases.writeText("ha,1=哈哈哈哈\n")
+            reloadPinyinCustomPhrase()
+            val rule = BlockedWordReplacement("X".repeat(4096), true)
+            assertTrue(addBlockedCandidates(PINYIN, true, false, listOf("哈"), mapOf("哈" to rule)))
+            typePinyin("ha")
+            val candidate = getCandidates(0, 1).single()
+            assertEquals("哈哈哈哈", candidate.text)
+            assertNull(candidate.replacementText)
+            expectCommit("哈哈哈哈") { assertTrue(select(0)) }
+        } finally {
+            reset()
+            if (original != null) phrases.writeBytes(original)
+            else if (phrases.exists()) assertTrue(phrases.delete())
+            reloadPinyinCustomPhrase()
+        }
+    }
+
+    @Test
+    fun expandedReplacementsPreservePageBoundariesAndNativeSelection() = withPinyin {
+        typePinyin("shi")
+        val firstHidden = 10
+        val before = expandedCandidates(firstHidden)
+        val position = before.indices.first { i ->
+            val word = before[i]
+            i >= 32 && word.selectionActionId < 0 && word.text.length == 1 &&
+                getCandidateActionsIfCurrent(word.nativeIndex, word.text)
+                    ?.any { it.icon == "block-candidate" } == true
+        }
+        val original = before[position]
+        val rules = (1..15).associate { "測".repeat(it) to BlockedWordReplacement("错", true) } +
+            (original.text to BlockedWordReplacement("选", false))
+        assertTrue(addBlockedCandidates(PINYIN, true, false, rules.keys.toList(), rules))
+        val after = expandedCandidates(firstHidden, batchSize = 32)
+        assertEquals(before.map { it.nativeIndex }, after.map { it.nativeIndex })
+        assertEquals(before.map { it.selectionActionId }, after.map { it.selectionActionId })
+        val target = getExpandedCandidates(firstHidden + position, 1, firstHidden).single()
+        assertEquals(after[position], target)
+        assertEquals("选(${original.text})", target.text)
+        assertEquals("选", target.commitText)
+        assertEquals(original.nativeIndex, target.nativeIndex)
+        expectCommit("选") { selectExpandedCandidate(target) }
+    }
+
+    @Test
+    fun convertedCandidatesKeepReplacementVerbatimInPreviewAndCommit() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("PreeditMode").value = "Commit preview"
+            getOrCreate("SwitchInputMethodBehavior").value = "Commit default selection"
+        })
+        suspend fun preview(text: String) {
+            withTimeout(EVENT_TIMEOUT_MS) {
+                while (clientPreeditCached.toString() != text) delay(10)
+            }
+        }
+        val toggle = statusArea().first { it.name == "chttrans" }
+        typePinyin("zhongguo")
+        activateAction(toggle.id)
+        try {
+            assertEquals("中國", getCandidates(0, 1).single().text)
+            val rule = BlockedWordReplacement("中国", false)
+            assertTrue(addBlockedCandidates(PINYIN, true, false, listOf("中國"), mapOf("中國" to rule)))
+            typePinyin("zhongguo")
+            val first = getCandidates(0, 1).single()
+            assertEquals("中国(中國)", first.text)
+            assertEquals("中国", first.commitText)
+            preview("中国")
+            expectCommit("中国") { assertTrue(select(0)) }
+
+            assertTrue(unblockCandidate(PINYIN, false, "中國"))
+            assertTrue(addBlockedCandidates(PINYIN, true, false, listOf("中"),
+                mapOf("中" to BlockedWordReplacement("汉", true))))
+            typePinyin("zhongguo")
+            assertEquals("汉(中)國", getCandidates(0, 1).single().text)
+            preview("汉國")
+            expectCommit("汉國") { sendKey("space") }
+            typePinyin("zhongguo")
+            val prefix = nativeCandidates().indexOfFirst { it.text == "汉(中)" }
+            assertTrue(prefix >= 0)
+            assertTrue(select(prefix))
+            // Standalone guo can rank 過 ahead of 國 after the prefix is selected.
+            val defaultSuffix = getCandidates(0, 1).single().text
+            assertTrue(defaultSuffix.isNotEmpty())
+            preview("汉" + defaultSuffix)
+            assertTrue(setBlockedWordReplacement(PINYIN, false, listOf("中"),
+                BlockedWordReplacement("简体🙂", false)))
+            val suffixes = nativeCandidates()
+            assertEquals(defaultSuffix, suffixes.first().text)
+            preview("简体🙂" + defaultSuffix)
+            val country = suffixes.indexOfFirst { it.text == "國" }
+            assertTrue("Missing 國 after selecting 中", country >= 0)
+            expectCommit("简体🙂國") { assertTrue(select(country)) }
+        } finally {
+            reset()
+            activateAction(toggle.id)
+        }
+    }
+
+    @Test
+    fun convertedShortCodesKeepFilteringAfterCacheFillsAndRulesChange() = withPinyin {
+        val toggle = statusArea().first { it.name == "chttrans" }
+        typePinyin("guo")
+        assertTrue(nativeCandidates().any { it.text == "国" })
+        activateAction(toggle.id)
+        try {
+            assertTrue(addBlockedCandidate(PINYIN, false, "不匹配"))
+            val seen = mutableSetOf<String>()
+            for (code in listOf("s", "z", "l", "c", "h", "b", "j", "s")) {
+                typePinyin(code)
+                val words = nativeCandidates().map { it.text }
+                seen.addAll(words.filter { it.length == 1 })
+                typePinyin(code)
+                assertEquals(words, nativeCandidates().map { it.text })
+            }
+            assertTrue("Exercise more than the old 4096-entry cache", seen.size > 4096)
+            typePinyin("guo")
+            assertTrue(nativeCandidates().any { it.text == "國" })
+            assertTrue(addBlockedCandidate(PINYIN, false, "國"))
+            assertTrue(nativeCandidates().none { it.text == "國" })
+            typePinyin("guo")
+            assertTrue(nativeCandidates().none { it.text == "國" })
+            assertTrue(unblockCandidate(PINYIN, false, "國"))
+            assertTrue(nativeCandidates().any { it.text == "國" })
+            assertTrue(addBlockedCandidate(PINYIN, false, "國"))
+        } finally {
+            activateAction(toggle.id)
+        }
+        typePinyin("guo")
+        assertTrue(nativeCandidates().any { it.text == "国" })
     }
 
     @Test

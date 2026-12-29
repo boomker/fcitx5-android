@@ -111,9 +111,28 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     internal suspend fun reloadLuaPlugins() = withFcitxContext { reloadFcitxLuaPlugins() }
 
-    override suspend fun reloadConfig() = withContext(Dispatchers.IO) {
-        blockedCandidateMutex.withLock { withFcitxContext { reloadFcitxConfig() } }
+    private fun loadBlockFile() = with(FcitxApplication.getInstance().directBootAwareContext) {
+        loadBlockedCandidates((getExternalFilesDir(null) ?: filesDir).resolve("config").absolutePath)
     }
+
+    private suspend fun reloadWithBlockedWords(reload: () -> Unit) = withContext(Dispatchers.IO) {
+        blockedCandidateMutex.withLock {
+            if (!isReady) return@withLock
+            withContext(NonCancellable) {
+                loadBlockFile()
+                try {
+                    withFcitxContext {
+                        publishBlockedCandidates()
+                        reload()
+                    }
+                } finally {
+                    releaseBlockedCandidateUpdate()
+                }
+            }
+        }
+    }
+
+    override suspend fun reloadConfig() = reloadWithBlockedWords { reloadFcitxConfig() }
 
     /**
      * Pull the latest input method status from the engine (name, subMode, ...)
@@ -253,10 +272,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     override suspend fun addons() = withFcitxContext { getFcitxAddons() ?: emptyArray() }
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) =
-        withContext(Dispatchers.IO) {
-            // Changing addon state reloads every addon, including the frontend.
-            blockedCandidateMutex.withLock { withFcitxContext { setFcitxAddonState(name, state) } }
-        }
+        reloadWithBlockedWords { setFcitxAddonState(name, state) }
 
     override suspend fun triggerQuickPhrase() = withFcitxContext { triggerQuickPhraseInput() }
     override suspend fun triggerUnicode() = withFcitxContext { triggerUnicodeInput() }
@@ -325,8 +341,15 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     private suspend fun changeBlockedCandidates(
         words: List<String> = emptyList(),
         replacements: Map<String, BlockedWordReplacement> = emptyMap(),
+        replacement: BlockedWordReplacement? = null,
+        destinations: Int = 0,
         prepare: () -> Boolean
     ): Boolean = withContext(Dispatchers.IO) {
+        // Deletion and clearing a rule must stay available for legacy data.
+        if (replacement != null && !BlockedWordLimits.valid(words, replacement)) return@withContext false
+        if (destinations > 0 && !BlockedWordLimits.valid(words, replacements, destinations)) {
+            return@withContext false
+        }
         val encoded = Array(words.size) { words[it].encodeToByteArray() }
         // Only file imports with explicit rules need these two parallel arrays.
         val inPhrases = if (replacements.isEmpty()) null else BooleanArray(words.size)
@@ -354,32 +377,44 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         }
     }
 
+    override fun getBlockedWordRevision() = blockedWordRevision()
+
+    override suspend fun getBlockedWordSnapshot(
+        scheme: String, prediction: Boolean,
+    ): BlockedWordSnapshot = withContext(Dispatchers.Default) {
+        val values = readFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction, true, true)
+        if (values.isNullOrEmpty()) return@withContext BlockedWordSnapshot(emptyList(), emptyMap())
+        // An empty word separates hidden entries from the replacement triples.
+        val split = values.indexOf("")
+        val rules = decodeBlockedRules(values, split + 1)
+        val words = ArrayList<String>(split + rules.size)
+        for (index in 0 until split) words.add(values[index])
+        words.addAll(rules.keys)
+        words.sort()
+        BlockedWordSnapshot(words, rules)
+    }
+
     override suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String> =
         withContext(Dispatchers.Default) {
-            val words = withFcitxContext {
-                getFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction)
-            }
-            words.orEmpty().sorted()
+            readFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction, true, false)
+                .orEmpty().sorted()
         }
 
     override suspend fun getBlockedWordReplacements(
         scheme: String, prediction: Boolean
     ): Map<String, BlockedWordReplacement> = withContext(Dispatchers.Default) {
-        val values = withFcitxContext {
-            getFcitxBlockedWordReplacements(scheme.encodeToByteArray(), prediction)
-        }.orEmpty()
-        buildMap {
-            var i = 0
+        val values = readFcitxBlockedCandidates(scheme.encodeToByteArray(), prediction, false, true)
+        decodeBlockedRules(values.orEmpty(), 0)
+    }
+
+    private fun decodeBlockedRules(values: Array<out String>, start: Int) =
+        buildMap((values.size - start) / 3) {
+            var i = start
             while (i + 2 < values.size) {
-                val word = values[i++]
-                val replacement = values[i++]
-                val inPhrases = values[i++] == "1"
-                if (word.isNotEmpty() && replacement.isNotEmpty()) {
-                    put(word, BlockedWordReplacement(replacement, inPhrases))
-                }
+                put(values[i], BlockedWordReplacement(values[i + 1], values[i + 2] == "1"))
+                i += 3
             }
         }
-    }
 
     override suspend fun setBlockedWordReplacement(
         scheme: String,
@@ -391,7 +426,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         if (words.any { it.isEmpty() || it.indexOf('\u0000') >= 0 }) return false
         if (replacement != null &&
             (replacement.text.isEmpty() || replacement.text.indexOf('\u0000') >= 0)) return false
-        return changeBlockedCandidates(words) {
+        return changeBlockedCandidates(words, replacement = replacement) {
             prepareFcitxBlockedWordReplacement(
                 scheme.encodeToByteArray(), prediction,
                 replacement?.text?.encodeToByteArray() ?: byteArrayOf(),
@@ -408,7 +443,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         replacements: Map<String, BlockedWordReplacement>,
     ): Boolean {
         if (!regular && !prediction) return false
-        return words.isEmpty() || changeBlockedCandidates(words, replacements) {
+        return words.isEmpty() || changeBlockedCandidates(
+            words, replacements, destinations = if (regular && prediction) 2 else 1,
+        ) {
             prepareFcitxBlockedCandidates(scheme.encodeToByteArray(), regular, prediction, add = true)
         }
     }
@@ -691,11 +728,14 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         ): Boolean
 
         @JvmStatic
-        external fun getFcitxBlockedCandidates(scheme: ByteArray, prediction: Boolean): Array<String>?
+        external fun loadBlockedCandidates(configDir: String)
 
         @JvmStatic
-        external fun getFcitxBlockedWordReplacements(
-            scheme: ByteArray, prediction: Boolean
+        external fun blockedWordRevision(): Long
+
+        @JvmStatic
+        external fun readFcitxBlockedCandidates(
+            scheme: ByteArray, prediction: Boolean, words: Boolean, rules: Boolean,
         ): Array<String>?
 
         @JvmStatic
@@ -793,8 +833,14 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     }
 
     private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
-        override fun nativeStartup() {
+        override suspend fun nativeStartup() {
             DataManager.sync()
+            // The dispatcher serializes restarts. No addon is accessed until
+            // this load has finished and the ready event can safely be emitted.
+            withContext(Dispatchers.IO) {
+                loadBlockFile()
+                releaseBlockedCandidateUpdate()
+            }
             CustomShuangpinSchemeStore.ensureInitialized()
             val locale = Locales.fcitxLocale
             val dataDir = DataManager.dataDir.absolutePath

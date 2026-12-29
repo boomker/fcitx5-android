@@ -14,6 +14,16 @@ import org.junit.Test
 class CandidateCharacterTest {
 
     @Test
+    fun `popup bounds replacement work without truncating hardware selection`() {
+        val word = "甲".repeat(64)
+        assertEquals(64, word.candidatePopupCharacters().size)
+        assertTrue((word + "乙").candidatePopupCharacters().isEmpty())
+        assertTrue("甲".repeat(1_000_000).candidatePopupCharacters().isEmpty())
+        assertEquals(65, (word + "乙").candidateCharacters().size)
+        assertEquals(listOf("e\u0301", "乙"), "e\u0301乙".candidatePopupCharacters())
+    }
+
+    @Test
     fun `splits complete candidate into grapheme characters`() {
         assertEquals(
             listOf("\u8F93", "\u5165", "e\u0301", "\uD840\uDC00"),

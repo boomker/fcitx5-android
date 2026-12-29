@@ -170,6 +170,8 @@ interface FcitxAPI {
     ): Boolean = false
 
     /** The settings page may manage a scheme other than the active input method. */
+    fun getBlockedWordRevision(): Long
+    suspend fun getBlockedWordSnapshot(scheme: String, prediction: Boolean): BlockedWordSnapshot
     suspend fun getBlockedCandidates(scheme: String, prediction: Boolean): List<String>
     suspend fun getBlockedWordReplacements(
         scheme: String, prediction: Boolean

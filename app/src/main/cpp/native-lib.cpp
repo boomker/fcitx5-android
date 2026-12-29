@@ -6,6 +6,7 @@
 
 #include <sys/stat.h>
 
+#include <atomic>
 #include <memory>
 #include <future>
 #include <fstream>
@@ -52,6 +53,7 @@
 
 #include "androidaddonloader/androidaddonloader.h"
 #include "androidfrontend/androidfrontend_public.h"
+#include "androidfrontend/blockedwordstore.h"
 #include "jni-utils.h"
 #include "luaplugins/loader.h"
 #include "nativestreambuf.h"
@@ -140,6 +142,7 @@ public:
         p_quickphrase = addonMgr.addon("quickphrase");
         p_unicode = addonMgr.addon("unicode");
         p_clipboard = addonMgr.addon("clipboard", true);
+        publishBlockedCandidates();
         setupCallback(p_frontend);
     }
 
@@ -708,14 +711,39 @@ public:
         return actions;
     }
 
-    std::vector<std::string> getBlockedCandidates(const std::string &scheme, bool prediction) {
-        return p_frontend->call<fcitx::IAndroidFrontend::getBlockedCandidates>(scheme, prediction);
+    void loadBlockedCandidates(const std::string &configDir) {
+        blockedStore_.load(configDir);
     }
 
-    std::vector<std::string> getBlockedWordReplacements(
-            const std::string &scheme, bool prediction) {
-        return p_frontend->call<fcitx::IAndroidFrontend::getBlockedWordReplacements>(
-                scheme, prediction);
+    // Called from background threads. Only touch the immutable publication,
+    // never the dispatcher-owned instance, addon or input context.
+    std::vector<std::string> readBlockedCandidates(
+            const std::string &scheme, bool prediction, bool words, bool rules) const {
+        const auto snapshot = std::atomic_load(&publishedBlocks_);
+        if (!snapshot) return {};
+        const auto it = snapshot->find(fcitx::blockScope(scheme, prediction));
+        if (it == snapshot->end()) return {};
+        const auto &list = it->second;
+        std::vector<std::string> result;
+        result.reserve((words ? list.hiddenCount : 0) + list.replacementCount * (rules ? 3 : 1)
+                       + (words && rules ? 1 : 0));
+        for (const auto &part : list.shards) {
+            if (!part) continue;
+            if (words) result.insert(result.end(), part->hidden.begin(), part->hidden.end());
+        }
+        // A combined read has a prefix of hidden words, then replacement triples.
+        if (words && rules) result.emplace_back();
+        for (const auto &part : list.shards) {
+            if (!part) continue;
+            for (const auto &[word, rule] : part->replacements) {
+                result.push_back(word);
+                if (rules) {
+                    result.push_back(rule.text);
+                    result.push_back(rule.inPhrases ? "1" : "0");
+                }
+            }
+        }
+        return result;
     }
 
     bool prepareBlockedWordReplacement(
@@ -733,19 +761,26 @@ public:
     // Serialized by Fcitx.blockedCandidateMutex through publication and cleanup.
     bool persistBlockedCandidates(BlockedCandidateUpdate::Selection selection,
                                   BlockedCandidateUpdate::Replacements replacements) {
-        auto save = std::exchange(blockedUpdate_.save, {});
-        if (!save) return true;
-        // A long press already supplied the validated word on the engine thread.
         if (!selection.empty()) blockedUpdate_.selection = std::move(selection);
-        return save(blockedUpdate_.selection, replacements);
+        return blockedStore_.save(blockedUpdate_, replacements);
     }
 
     void publishBlockedCandidates() {
-        if (blockedUpdate_.publish) blockedUpdate_.publish();
+        const auto &snapshot = blockedStore_.snapshot();
+        p_frontend->call<fcitx::IAndroidFrontend::publishBlockedWords>(snapshot);
+        if (std::atomic_load(&publishedBlocks_) != snapshot) {
+            std::atomic_store(&publishedBlocks_, snapshot);
+            ++blockedRevision_;
+        }
+    }
+
+    uint64_t blockedRevision() const {
+        return blockedRevision_.load();
     }
 
     void releaseBlockedCandidateUpdate() {
         blockedUpdate_ = {};
+        blockedStore_.releasePrevious();
     }
 
     static constexpr char BlockCandidateIcon[] = "block-candidate";
@@ -881,6 +916,9 @@ public:
 
 private:
     BlockedCandidateUpdate blockedUpdate_;
+    fcitx::BlockedWordStore blockedStore_;
+    fcitx::BlockedSnapshot publishedBlocks_;
+    std::atomic<uint64_t> blockedRevision_{0};
     std::unordered_map<int, fcitx::ScopedConnection> rimeSchemaActionLifetimes;
     std::unique_ptr<fcitx::Instance> p_instance;
     std::unique_ptr<fcitx::EventDispatcher> p_dispatcher;
@@ -890,6 +928,7 @@ private:
     fcitx::AddonInstance *p_clipboard = nullptr;
 
     void resetGlobalPointers() {
+        std::atomic_store(&publishedBlocks_, fcitx::BlockedSnapshot{});
         p_instance.reset();
         p_dispatcher.reset();
         p_frontend = nullptr;
@@ -1709,28 +1748,33 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxWubiCodes(
 }
 
 extern "C"
-JNIEXPORT jobjectArray JNICALL
-Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedCandidates(
-        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction) {
-    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
-    const auto words = Fcitx::Instance().getBlockedCandidates(utf8FromByteArray(env, scheme), prediction);
-    auto array = env->NewObjectArray(static_cast<jsize>(words.size()), GlobalRef->String, nullptr);
-    for (jsize i = 0; i < static_cast<jsize>(words.size()); ++i) {
-        env->SetObjectArrayElement(array, i, *JString(env, words[i]));
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_loadBlockedCandidates(
+        JNIEnv *env, jclass, jstring configDir) {
+    try {
+        Fcitx::Instance().loadBlockedCandidates(*CString(env, configDir));
+    } catch (const std::exception &error) {
+        FCITX_ERROR() << "Failed to load blocked candidates: " << error.what();
     }
-    return array;
+}
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_blockedWordRevision(JNIEnv *, jclass) {
+    return static_cast<jlong>(Fcitx::Instance().blockedRevision());
 }
 
 extern "C"
 JNIEXPORT jobjectArray JNICALL
-Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxBlockedWordReplacements(
-        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction) {
-    RETURN_VALUE_IF_NOT_RUNNING(nullptr)
-    const auto values = Fcitx::Instance().getBlockedWordReplacements(
-            utf8FromByteArray(env, scheme), prediction);
+Java_org_fxboomk_fcitx5_android_core_Fcitx_readFcitxBlockedCandidates(
+        JNIEnv *env, jclass, jbyteArray scheme, jboolean prediction, jboolean words, jboolean rules) {
+    const auto values = Fcitx::Instance().readBlockedCandidates(
+            utf8FromByteArray(env, scheme), prediction, words, rules);
     auto array = env->NewObjectArray(static_cast<jsize>(values.size()), GlobalRef->String, nullptr);
+    if (!array) return nullptr;
     for (jsize i = 0; i < static_cast<jsize>(values.size()); ++i) {
         env->SetObjectArrayElement(array, i, *JString(env, values[i]));
+        if (env->ExceptionCheck()) return nullptr;
     }
     return array;
 }
@@ -1781,7 +1825,7 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(
                 auto value = JRef<jbyteArray>(env, env->GetObjectArrayElement(replacements, i));
                 if (*value) {
                     auto text = utf8FromByteArray(env, value);
-                    if (text.empty() || text.find('\0') != std::string::npos) return false;
+                    if (text.empty() || text.size() > 4096 || text.find('\0') != std::string::npos) return false;
                     rules.try_emplace(std::move(word), std::move(text), flags[i] == JNI_TRUE);
                     continue;
                 }

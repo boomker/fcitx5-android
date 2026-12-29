@@ -15,20 +15,7 @@
 
 #include "../helper-types.h"
 
-// The IO worker only reads a shared snapshot. The dispatcher publishes a
-// change after the worker finishes and serializes it with edits and reloads.
-struct BlockedCandidateUpdate {
-    struct Replacement {
-        std::string text;
-        bool inPhrases;
-        bool operator==(const Replacement &) const = default;
-    };
-    using Selection = std::unordered_set<std::string>;
-    using Replacements = std::map<std::string, Replacement, std::less<>>;
-    std::function<bool(Selection &, Replacements &)> save;
-    std::function<void()> publish;
-    Selection selection;
-};
+#include "blockedwords.h"
 
 typedef std::function<void(const std::vector<CandidateEntity> &, const int)> CandidateListCallback;
 typedef std::function<void(const std::string &, const int, bool)> CommitStringCallback;
@@ -93,16 +80,19 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy, bool())
 
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinBlockedWords,
-                             const std::unordered_set<std::string> *(fcitx::InputContext *, uint64_t &))
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinBlockFilter,
+                             std::function<bool(const std::string &)>(fcitx::InputContext *, uint64_t &))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinCandidateText,
+                             std::optional<std::string>(
+                                 fcitx::InputContext *, const std::string &, bool,
+                                 const std::string &, const std::vector<std::pair<size_t, bool>> &,
+                                 bool, bool))
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, candidateBlockScope, std::string())
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, displayCandidateText, std::string(const std::string &))
 
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedCandidates,
-                             std::vector<std::string>(const std::string &, bool))
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getBlockedWordReplacements,
-                             std::vector<std::string>(const std::string &, bool))
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, publishBlockedWords,
+                             void(const fcitx::BlockedSnapshot &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, prepareBlockedCandidates,
                              bool(const std::string &, bool, bool, bool, BlockedCandidateUpdate &))
