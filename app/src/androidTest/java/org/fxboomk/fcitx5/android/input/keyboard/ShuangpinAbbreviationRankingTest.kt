@@ -26,10 +26,16 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.flexbox.FlexboxLayoutManager
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
@@ -46,6 +52,8 @@ import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
+import org.fxboomk.fcitx5.android.core.FcitxLifecycle
+import org.fxboomk.fcitx5.android.core.FcitxLifecycleOwner
 import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.RawConfig
@@ -164,10 +172,14 @@ class ShuangpinAbbreviationRankingTest {
     @Test
     fun learnedRareReadingReturnsToTheFirstPageUntilForgotten() = withIsolatedLearning { scene ->
         // Xiaohe ce, vd and ze all offer 侧, with three distinct readings.
-        scene.candidates("ce")
-        scene.choose("侧")
-        assertTrue(scene.candidates("vd").first { it.text == "侧" }.isDeferredFallback)
-        scene.choose("侧")
+        scene.composition {
+            scene.candidates("ce")
+            scene.choose("侧")
+        }
+        scene.composition {
+            assertTrue(scene.candidates("vd").first { it.text == "侧" }.isDeferredFallback)
+            scene.choose("侧")
+        }
 
         // Keep both selections in one history sentence without resetting
         // between commits. The second commit must not hide the first choice.
@@ -177,15 +189,17 @@ class ShuangpinAbbreviationRankingTest {
             })
             assertEquals("True", getImConfig(scene.inputMethodName)["cfg"]["KeepCurrentContext"].value)
         }
-        assertTrue(scene.candidates("ba").first { it.text == "伯" }.isDeferredFallback)
-        scene.choose("伯")
-        scene.api {
-            for (key in "ni") {
-                sendKey(key, states = KeyStates.Virtual.states)
-                sendKey(key, states = KeyStates.Virtual.states, up = true)
+        scene.composition {
+            assertTrue(scene.candidates("ba").first { it.text == "伯" }.isDeferredFallback)
+            scene.choose("伯")
+            scene.api {
+                for (key in "ni") {
+                    sendKey(key, states = KeyStates.Virtual.states)
+                    sendKey(key, states = KeyStates.Virtual.states, up = true)
+                }
             }
+            scene.choose("你")
         }
-        scene.choose("你")
 
         suspend fun checkLearned() {
             val words = scene.candidates("vd")
@@ -198,20 +212,24 @@ class ShuangpinAbbreviationRankingTest {
         }
         checkLearned()
         scene.api { reset() }
-        FcitxDaemon.stopFcitx()
+        stopForLearningIsolation()
         FcitxDaemon.startFcitx()
         scene.activate()
         checkLearned()
 
-        scene.candidates("ze")
-        scene.choose("侧")
-        val learned = scene.candidates("vd")
-        val index = learned.indexOfFirst { it.text == "侧" }
-        assertTrue(index >= 0)
-        scene.api {
-            val native = learned[index].nativeIndex.takeIf { it >= 0 } ?: index
-            val forget = getCandidateActions(native).single { it.id == 0 }
-            triggerCandidateAction(native, forget.id, true)
+        scene.composition {
+            scene.candidates("ze")
+            scene.choose("侧")
+        }
+        scene.composition {
+            val learned = scene.candidates("vd")
+            val index = learned.indexOfFirst { it.text == "侧" }
+            assertTrue(index >= 0)
+            scene.api {
+                val native = learned[index].nativeIndex.takeIf { it >= 0 } ?: index
+                val forget = getCandidateActions(native).single { it.id == 0 }
+                triggerCandidateAction(native, forget.id, true)
+            }
         }
         suspend fun checkForgotten() {
             assertTrue(scene.candidates("vd").first { it.text == "侧" }.isDeferredFallback)
@@ -220,14 +238,14 @@ class ShuangpinAbbreviationRankingTest {
         }
         checkForgotten()
         scene.api { reset() }
-        FcitxDaemon.stopFcitx()
+        stopForLearningIsolation()
         FcitxDaemon.startFcitx()
         scene.activate()
         checkForgotten()
     }
 
     @Test
-    fun oneLearnedCompletionCanOutrankTheBestThreeInitialAbbreviation() = withIsolatedLearning { scene ->
+    fun oneLearnedCompletionCanOutrankTheBestThreeInitialAbbreviation() = withSyntheticLearning { scene ->
         val before = scene.candidates("wum")
         assertEquals("为什么", before.bestAbbreviation().text)
         assertTrue("The initial abbreviation lost its first native page", before.indexOfFirst {
@@ -245,7 +263,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun aLearnedMultiNodeCompletionCanAdvanceAheadOfChinaPeople() = withIsolatedLearning { scene ->
+    fun aLearnedMultiNodeCompletionCanAdvanceAheadOfChinaPeople() = withSyntheticLearning { scene ->
         val before = scene.candidates("vgr")
         assertEquals("中国人", before.bestAbbreviation().text)
         assertTrue("The real dictionary lacks the zheng+ru path", before.any { it.text == "正如" })
@@ -262,7 +280,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun longerEnabledInputsKeepExactlyOneBestAbbreviationIdentity() = withIsolatedLearning { scene ->
+    fun longerEnabledInputsKeepExactlyOneBestAbbreviationIdentity() = withSyntheticLearning { scene ->
         // Pure abbreviations do not need long-word completion. Keeping its
         // normal four-syllable threshold also exercises competing completions.
         for (code in listOf("vgrm", "vgrmd")) {
@@ -280,7 +298,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun compactInputIsExcludedAndRecoveryKeepsItsNativeIdentity() = withIsolatedLearning { scene ->
+    fun compactInputIsExcludedAndRecoveryKeepsItsNativeIdentity() = withSyntheticLearning { scene ->
         scene.api {
             setCompact(true)
             for (chr in "wum") {
@@ -311,7 +329,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun compactGroupedSelectionPromotesTheRepeatedlyChosenCandidate() = withIsolatedLearning { scene ->
+    fun compactGroupedSelectionPromotesTheRepeatedlyChosenCandidate() = withSyntheticLearning { scene ->
         val groups = listOf("h", "xc", "bn") // The h, xc, and b keys.
         suspend fun typeCompactGroups(keys: List<String> = groups): List<CandidateWord> = scene.api {
             reset()
@@ -531,8 +549,10 @@ class ShuangpinAbbreviationRankingTest {
 
     @Test
     fun narrowLargeTextRowKeepsLearnedHeadAndSelectsAbbreviationInExpansion() = withIsolatedLearning { scene ->
-        scene.candidates("vgr")
-        scene.choose("正如")
+        scene.composition {
+            scene.candidates("vgr")
+            scene.choose("正如")
+        }
         withEditor(scene) { ui ->
             ui.type("vgr")
             val native = scene.api { allCandidates() }
@@ -699,7 +719,7 @@ class ShuangpinAbbreviationRankingTest {
                 Json.decodeFromString<CustomShuangpinScheme>(reader.readText())
             }
         for (symbols in listOf(false, true)) {
-            withIsolatedLearning(customScheme = scheme) { scene ->
+            withSyntheticLearning(customScheme = scheme) { scene ->
                 scene.api {
                     setImConfig(scene.inputMethodName, getImConfig(scene.inputMethodName)["cfg"].deepCopy().apply {
                         getOrCreate("PageSize").value = "6"
@@ -712,14 +732,29 @@ class ShuangpinAbbreviationRankingTest {
                 assertTrue("The real Chinese dictionary must provide the regression completion",
                     initial.any { it.text == "威斯敏斯特" })
                 scene.api {
-                    val measured = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
-                    assertTrue("Abbreviation paging must remain enabled with symbols=$symbols", measured.foldingEnabled)
-                    val firstRow = measured.candidates.filter { it.symbolSourceId < 0 && it.text != "威斯敏斯特" }
-                        .take(2).map { it.nativeIndex }.toIntArray()
-                    assertEquals(2, firstRow.size)
-                    assertTrue(setCandidateViewportIfCurrent(measured.revision, 2, firstRow, -1))
-                    val floating = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
-                    assertTrue(setCandidateViewportIfCurrent(floating.revision, 0, intArrayOf(), -2))
+                    // Input views submit viewport probes outside postFcitxJob.
+                    // Keep both snapshot/submit pairs in one native dispatcher
+                    // turn. Waiting for page events must stay outside this block.
+                    withContext(fcitxDispatcher) {
+                        suspend fun applyViewport(snapshot: CandidateViewportSnapshot, indices: IntArray, symbol: Int) {
+                            val accepted = setCandidateViewportIfCurrent(snapshot.revision, indices.size, indices, symbol)
+                            if (!accepted) {
+                                val current = getCandidateViewportSnapshot(1)
+                                assertTrue("Viewport rejected: symbols=$symbols, indices=${indices.contentToString()}, " +
+                                    "symbol=$symbol, revision=${snapshot.revision}->${current.revision}, " +
+                                    "total=${snapshot.total}->${current.total}, folding=${current.foldingEnabled}, " +
+                                    "preedit=$clientPreeditCached", accepted)
+                            }
+                        }
+                        val measured = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
+                        assertTrue("Abbreviation paging must remain enabled with symbols=$symbols", measured.foldingEnabled)
+                        val firstRow = measured.candidates.filter { it.symbolSourceId < 0 && it.text != "威斯敏斯特" }
+                            .take(2).map { it.nativeIndex }.toIntArray()
+                        assertEquals(2, firstRow.size)
+                        applyViewport(measured, firstRow, -1)
+                        val floating = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
+                        applyViewport(floating, intArrayOf(), -2)
+                    }
 
                     suspend fun currentPage(): FcitxEvent.PagedCandidateEvent.Data = coroutineScope {
                         val next = async(start = CoroutineStart.UNDISPATCHED) {
@@ -1258,6 +1293,13 @@ class ShuangpinAbbreviationRankingTest {
         }
     }
 
+    private fun withSyntheticLearning(
+        customScheme: CustomShuangpinScheme? = null,
+        body: suspend (Scene) -> Unit,
+    ) = withIsolatedLearning(customScheme) { scene ->
+        scene.composition { body(scene) }
+    }
+
     private fun withIsolatedLearning(
         customScheme: CustomShuangpinScheme? = null,
         body: suspend (Scene) -> Unit,
@@ -1265,7 +1307,7 @@ class ShuangpinAbbreviationRankingTest {
         val client = "ShuangpinAbbreviationRankingTest"
         val connection = FcitxDaemon.connect(client)
         var originals: Map<File, ByteArray?>? = null
-        var stopped = false
+        var failure: Throwable? = null
         var originalCustomScheme: CustomShuangpinScheme? = null
         var originalCustomEntries = emptyList<File>()
         try {
@@ -1277,8 +1319,7 @@ class ShuangpinAbbreviationRankingTest {
                 customScheme?.let { CustomShuangpinSchemeStore.uniqueNameFor(it.id) } ?: XIAOHE,
                 customScheme != null)
             // Stop first: the backup must include learning still pending in memory.
-            FcitxDaemon.stopFcitx()
-            stopped = true
+            stopForLearningIsolation()
             val configDirectory = File(root, "config/conf/pinyin")
             val learningFiles = listOf("user.history", "user.dict", "shuangpin.history",
                 "shuangpin-placement.conf").map { File(root, "data/pinyin/$it") }
@@ -1294,34 +1335,60 @@ class ShuangpinAbbreviationRankingTest {
             val files = (listOf(File(root, "config/profile"), File(root, "config/conf/pinyin.conf"),
                 File(configDirectory, "pinyin.conf"), File(configDirectory, "$XIAOHE.conf")) +
                 configDirectory.listFiles().orEmpty().filter { it.isFile } + learningFiles + customFiles).distinct()
-            originals = files.associateWith { it.takeIf(File::isFile)?.readBytes() }
-            learningFiles.forEach { if (it.exists()) assertTrue("Could not isolate $it", it.delete()) }
-            customScheme?.let { CustomShuangpinSchemeStore.save(it).getOrThrow() }
+            daemonLock.withLock {
+                check(daemonLifecycle.currentState == FcitxLifecycle.State.STOPPED)
+                originals = files.associateWith { it.takeIf(File::isFile)?.readBytes() }
+                learningFiles.forEach { if (it.exists()) assertTrue("Could not isolate $it", it.delete()) }
+                customScheme?.let { CustomShuangpinSchemeStore.save(it).getOrThrow() }
+            }
             FcitxDaemon.startFcitx()
-            stopped = false
             scene.activate()
             body(scene)
+        } catch (error: Throwable) {
+            failure = error
         } finally {
             withContext(NonCancellable) {
+                // Keep the first failure even if another cleanup step also fails.
+                suspend fun attempt(block: suspend () -> Unit) {
+                    try {
+                        block()
+                    } catch (error: Throwable) {
+                        failure?.addSuppressed(error) ?: run { failure = error }
+                    }
+                }
                 try {
                     originals?.let { saved ->
-                        try {
-                            if (!stopped) withTimeout(READY_TIMEOUT_MS) {
-                                connection.runOnReady { reset(); focus(false); deactivate(TEST_CONTEXT_UID) }
+                        if (daemonLifecycle.currentState != FcitxLifecycle.State.STOPPED) {
+                            attempt {
+                                withTimeout(READY_TIMEOUT_MS) {
+                                    connection.runOnReady { reset(); focus(false); deactivate(TEST_CONTEXT_UID) }
+                                }
                             }
-                        } finally {
-                            if (!stopped) FcitxDaemon.stopFcitx()
-                            try {
-                                try {
-                                    originalCustomScheme?.let { CustomShuangpinSchemeStore.save(it).getOrThrow() }
-                                } finally {
-                                    if (customScheme != null) {
-                                        UserConfigFiles.inputMethodConfDir()?.listFiles().orEmpty().filter {
-                                            it.isFile && it !in saved &&
-                                                ShuangpinLayoutKeys.isCustomSchemeUniqueName(it.name.removeSuffix(".conf"))
-                                        }.forEach { assertTrue("Could not remove temporary scheme entry $it", it.delete()) }
+                        }
+                        attempt {
+                            stopForLearningIsolation {
+                                var restoreFailure: Throwable? = null
+                                fun restore(block: () -> Unit) {
+                                    try {
+                                        block()
+                                    } catch (error: Throwable) {
+                                        restoreFailure?.addSuppressed(error) ?: run { restoreFailure = error }
                                     }
-                                    saved.forEach { (file, bytes) ->
+                                }
+                                restore {
+                                    originalCustomScheme?.let { CustomShuangpinSchemeStore.save(it).getOrThrow() }
+                                }
+                                if (customScheme != null) restore {
+                                    UserConfigFiles.inputMethodConfDir()?.listFiles().orEmpty().forEach { file ->
+                                        restore {
+                                            if (file.isFile && file !in saved &&
+                                                ShuangpinLayoutKeys.isCustomSchemeUniqueName(file.name.removeSuffix(".conf"))
+                                            ) assertTrue("Could not remove temporary scheme entry $file", file.delete())
+                                        }
+                                    }
+                                }
+                                saved.forEach { (file, bytes) ->
+                                    restore {
                                         if (bytes != null) {
                                             file.parentFile!!.mkdirs()
                                             file.writeBytes(bytes)
@@ -1331,20 +1398,23 @@ class ShuangpinAbbreviationRankingTest {
                                         }
                                     }
                                 }
-                            } finally {
-                                FcitxDaemon.startFcitx()
-                                withTimeout(READY_TIMEOUT_MS) { connection.runOnReady { assertTrue(isReady) } }
+                                restoreFailure?.let { throw it }
                             }
                         }
-                    } ?: if (stopped) {
+                    }
+                    // The first stop can complete and then report a barrier failure
+                    // before any files have been backed up.
+                    if (daemonLifecycle.currentState == FcitxLifecycle.State.STOPPED) attempt {
                         FcitxDaemon.startFcitx()
                         withTimeout(READY_TIMEOUT_MS) { connection.runOnReady { assertTrue(isReady) } }
-                    } else Unit
+                    }
                 } finally {
-                    FcitxDaemon.disconnect(client)
+                    attempt { FcitxDaemon.disconnect(client) }
                 }
             }
         }
+        failure?.let { throw it }
+        Unit
     }
 
     private class Scene(
@@ -1379,14 +1449,55 @@ class ShuangpinAbbreviationRankingTest {
             withTimeout(EVENT_TIMEOUT_MS) { sent.await() }.getOrThrow()
         }
 
-        suspend fun <T> api(block: suspend FcitxAPI.() -> T): T =
+        private suspend fun <T> directApi(block: suspend FcitxAPI.() -> T): T =
             withTimeout(READY_TIMEOUT_MS) { connection.runOnReady(block) }
+
+        // A restarting editor can discard the composition even without a UID
+        // change. Hold the service queue across reads, assertions and selection.
+        // The fixture runs sequentially and leaves this scope before restart or UI.
+        private var inComposition = false
+
+        suspend fun <T> composition(block: suspend () -> T): T {
+            check(!usesRealEditor)
+            if (inComposition) return block()
+            val entered = CompletableDeferred<Unit>()
+            var barrier: Job? = null
+            try {
+                withContext(Dispatchers.Main) {
+                    barrier = runningService()?.postFcitxJob {
+                        entered.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+                barrier?.let { job ->
+                    job.invokeOnCompletion { cause ->
+                        if (!entered.isCompleted) {
+                            entered.completeExceptionally(cause ?: IllegalStateException("IME disconnected before input"))
+                        }
+                    }
+                    withTimeout(READY_TIMEOUT_MS) { entered.await() }
+                }
+                inComposition = true
+                return block()
+            } finally {
+                inComposition = false
+                barrier?.cancel()
+            }
+        }
+
+        suspend fun <T> api(block: suspend FcitxAPI.() -> T): T {
+            if (usesRealEditor) return directApi(block)
+            return composition {
+                directApi {
+                    focusSyntheticContext()
+                    block()
+                }
+            }
+        }
 
         suspend fun clearSyntheticContext() {
             api {
-                activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
-                setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
-                focus()
+                focusSyntheticContext()
                 reset()
             }
             awaitInputMethod("The synthetic context")
@@ -1405,13 +1516,11 @@ class ShuangpinAbbreviationRankingTest {
             awaitInputMethod("The test context")
         }
 
-        private suspend fun configureInputMethod() = api {
+        private suspend fun configureInputMethod() = directApi {
             assertTrue(availableIme().any { it.uniqueName == inputMethodName })
             val names = (listOf("keyboard-us") + enabledIme().map { it.uniqueName } + inputMethodName).distinct()
             setEnabledIme(names.toTypedArray())
-            activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
-            setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
-            focus()
+            focusSyntheticContext()
             activateIme(inputMethodName)
             setImConfig(inputMethodName, getImConfig(inputMethodName)["cfg"].deepCopy().apply {
                 getOrCreate("PinyinInPreedit").value = "False"
@@ -1469,7 +1578,7 @@ class ShuangpinAbbreviationRankingTest {
             val ready = withTimeoutOrNull(EVENT_TIMEOUT_MS) {
                 while (stablePasses < 3) {
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                    val matches = api {
+                    val matches = directApi {
                         if (currentIme().uniqueName != inputMethodName) activateIme(inputMethodName)
                         val current = currentIme().uniqueName
                         val cached = inputMethodEntryCached.uniqueName
@@ -1485,24 +1594,24 @@ class ShuangpinAbbreviationRankingTest {
             assertTrue("$label input method did not settle before typing: $observed", ready)
         }
 
+        private suspend fun FcitxAPI.focusSyntheticContext() {
+            activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
+            setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
+            focus()
+        }
+
         suspend fun candidates(code: String): List<CandidateWord> {
             if (!usesRealEditor) {
-                // A service editor may gain focus while the daemon restarts
-                // between tests. Reclaim only our synthetic test context;
-                // the real-row test must keep its EditText connection active.
                 api {
-                    activate(TEST_CONTEXT_UID, "shuangpin-abbreviation-ranking-test")
-                    setCapFlags(CapabilityFlags(CapabilityFlag.Preedit))
-                    focus()
                     if (currentIme().uniqueName != inputMethodName) activateIme(inputMethodName)
                     reset()
                 }
                 awaitInputMethod("The test context")
             }
-            return sampleCandidates(code)
+            return api { sampleCandidates(code) }
         }
 
-        private suspend fun sampleCandidates(code: String): List<CandidateWord> = api {
+        private suspend fun FcitxAPI.sampleCandidates(code: String): List<CandidateWord> {
             assertEquals("The active input method changed before typing $code", inputMethodName, currentIme().uniqueName)
             assertEquals("English spell candidates must be disabled for the Chinese ranking test", "False",
                 getImConfig(inputMethodName)["cfg"]["SpellEnabled"].value)
@@ -1532,7 +1641,7 @@ class ShuangpinAbbreviationRankingTest {
                 true
             } == true
             assertTrue("Timed out waiting for raw code '$code'; trace=$trace; final=${diagnostics()}", matched)
-            allCandidates()
+            return allCandidates()
         }
 
         suspend fun choose(text: String) = api {
@@ -1571,6 +1680,78 @@ class ShuangpinAbbreviationRankingTest {
         private const val READY_TIMEOUT_MS = 60_000L
         private const val EVENT_TIMEOUT_MS = 10_000L
         private const val CANDIDATE_LIMIT = 512
+
+        // isRunning() only tests READY. STARTING and STOPPING are unsafe for
+        // restoring files too, and FcitxConnection hides the lifecycle.
+        private val daemonEngine by lazy {
+            val getter = FcitxDaemon::class.java.getDeclaredMethod("getRealFcitx").apply { isAccessible = true }
+            getter.invoke(FcitxDaemon) as FcitxLifecycleOwner
+        }
+
+        private val daemonLifecycle get() = daemonEngine.lifecycle
+
+        private val fcitxDispatcher by lazy {
+            daemonEngine.javaClass.getDeclaredField("dispatcher").apply { isAccessible = true }
+                .get(daemonEngine) as CoroutineDispatcher
+        }
+
+        // connect() uses this same lock and can restart a stopped daemon.
+        private val daemonLock by lazy {
+            FcitxDaemon::class.java.getDeclaredField("lock").apply { isAccessible = true }
+                .get(FcitxDaemon) as ReentrantLock
+        }
+
+        // Serialize stop with UI collectors and any pending service bindings.
+        private suspend fun stopForLearningIsolation(whileStopped: () -> Unit = {}) = withContext(NonCancellable) {
+            withContext(Dispatchers.Main) main@{
+                val lifecycle = daemonLifecycle
+                // A failed restart can leave the daemon stopped. Its service
+                // jobs cannot enter runOnReady, so skip the barrier in that case.
+                if (lifecycle.currentState == FcitxLifecycle.State.STOPPED) daemonLock.withLock {
+                    if (lifecycle.currentState == FcitxLifecycle.State.STOPPED) {
+                        whileStopped()
+                        return@main
+                    }
+                }
+                val entered = CompletableDeferred<Unit>()
+                var barrier: Job? = null
+                var failure: Throwable? = null
+                try {
+                    // Only the service consumer may start this lazy job.
+                    barrier = runningService()?.postFcitxJob {
+                        entered.complete(Unit)
+                        awaitCancellation()
+                    }
+                    if (barrier != null) {
+                        barrier.invokeOnCompletion { cause ->
+                            if (!entered.isCompleted) {
+                                entered.completeExceptionally(cause ?: IllegalStateException("IME disconnected before stop"))
+                            }
+                        }
+                        withTimeout(EVENT_TIMEOUT_MS) { entered.await() }
+                    }
+                } catch (error: Throwable) {
+                    failure = error
+                    throw error
+                } finally {
+                    try {
+                        // No suspension between stopping and restoring the only
+                        // copy of the original files, even if the barrier failed.
+                        daemonLock.withLock {
+                            if (lifecycle.currentState != FcitxLifecycle.State.STOPPED) FcitxDaemon.stopFcitx()
+                            check(lifecycle.currentState == FcitxLifecycle.State.STOPPED) {
+                                "Fcitx did not stop: ${lifecycle.currentState}"
+                            }
+                            whileStopped()
+                        }
+                    } catch (error: Throwable) {
+                        failure?.addSuppressed(error) ?: throw error
+                    } finally {
+                        barrier?.cancel()
+                    }
+                }
+            }
+        }
 
         private fun onMain(block: () -> Unit) =
             InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
