@@ -180,28 +180,23 @@ class CandidateViewportProbeTest {
             word(4, "简拼二").copy(isAbbreviation = true),
             word(5, "简拼一").copy(isAbbreviation = true, isBestAbbreviation = true),
         )
-        val result = probeCandidateViewport(input, 150, normalizeRow = { candidates ->
-            placeAbbreviationCandidateInRow(
-                nativeCandidatesAfterConsumedFallbacks(candidates, 0, emptySet()),
-                150, 0, 3,
-            ) { 50 }
-        }, measureCandidateWidth = { 50 })
-        assertArrayEquals(intArrayOf(0, 1, 5), result.firstPageIndices)
+        val result = abbreviationProbe(input, width = 150, slots = 3)
+        assertArrayEquals(intArrayOf(0, 1, 2), result.firstPageIndices)
         assertEquals(1, result.firstSymbolIndex)
-        assertEquals(1, result.candidates.count { it.isAbbreviation })
+        assertEquals(0, result.candidates.count { it.isAbbreviation })
     }
 
     @Test
-    fun wideViewportReservesCorrectionSecondWithoutLosingNativeIdentities() {
+    fun wideViewportKeepsLeadingCorrectionWithoutReservingAbbreviation() {
         val input = snapshot(
             word(0, "非遗").copy(isFallback = true), word(1, "补全"),
             word(2, "其他"), word(3, "简拼二").copy(isAbbreviation = true),
             word(4, "简拼一").copy(isAbbreviation = true, isBestAbbreviation = true),
         )
         val wide = abbreviationProbe(input, width = 200, slots = 5)
-        assertArrayEquals(intArrayOf(1, 0, 2, 4), wide.firstPageIndices)
+        assertArrayEquals(intArrayOf(0, 1, 2, 3), wide.firstPageIndices)
         val narrow = abbreviationProbe(input, width = 150, slots = 5)
-        assertArrayEquals(intArrayOf(0, 1, 4), narrow.firstPageIndices)
+        assertArrayEquals(intArrayOf(0, 1, 2), narrow.firstPageIndices)
         val continuation = nativeCandidateContinuation(0, narrow.candidates, emptySet())
         val rest = nativeCandidatesAfterConsumedFallbacks(input.candidates.drop(continuation.nextOffset).toTypedArray(),
             continuation.nextOffset, continuation.excludedIndices, isInitialRow = false)
@@ -210,14 +205,14 @@ class CandidateViewportProbeTest {
     }
 
     @Test
-    fun aFilteredAbbreviationBoundaryRequestsTheBestBeforePublishingTheViewport() {
+    fun aFullRowDoesNotRequestADeepBestAbbreviation() {
         val input = snapshot(
             word(0, "补全"), word(1, "简拼二").copy(isAbbreviation = true), total = 5,
         )
         val result = probeCandidateViewport(input, 50, normalizeRow = { candidates ->
             nativeCandidatesAfterConsumedFallbacks(candidates, 0, emptySet()).take(1).toTypedArray()
         }, measureCandidateWidth = { 50 })
-        assertTrue(result.needsMoreCandidates)
+        assertFalse(result.needsMoreCandidates)
     }
 
     @Test
@@ -268,7 +263,7 @@ class CandidateViewportProbeTest {
         val source = (0 until 6).map { word(it, "补全$it") } +
             word(100, "最佳简拼").copy(isAbbreviation = true, isBestAbbreviation = true)
         val result = abbreviationProbe(snapshot(*source.toTypedArray(), total = 140), width = 150, slots = 3)
-        assertArrayEquals(intArrayOf(0, 1, 100), result.firstPageIndices)
+        assertArrayEquals(intArrayOf(0, 1, 2), result.firstPageIndices)
         assertFalse("A sparse guarantee must not grow the snapshot to the whole native list", result.needsMoreCandidates)
     }
 
@@ -296,17 +291,17 @@ class CandidateViewportProbeTest {
     }
 
     @Test
-    fun aSparseBestGuaranteePreservesTheGapAndEveryFollowingCandidateExactlyOnce() {
+    fun aDeferredCandidatePreservesTheGapAndEveryFollowingCandidateExactlyOnce() {
         val all = (0 until 12).map { index ->
-            word(index, "词$index").copy(isAbbreviation = index in setOf(4, 10), isBestAbbreviation = index == 10)
+            word(index, "词$index").copy(isDeferredFallback = index == 2, isAbbreviation = index in setOf(4, 10), isBestAbbreviation = index == 10)
         }.toTypedArray()
         val input = snapshot(*(all.take(5) + all[10]).toTypedArray(), total = all.size)
         val result = abbreviationProbe(input, width = 150, slots = 3)
-        assertArrayEquals(intArrayOf(0, 1, 10), result.firstPageIndices)
+        assertArrayEquals(intArrayOf(0, 1, 3), result.firstPageIndices)
         assertFalse(result.needsMoreCandidates)
         val next = nativeCandidateContinuation(0, result.candidates, emptySet())
         assertEquals(2, next.nextOffset)
-        assertEquals(setOf(10), next.excludedIndices)
+        assertEquals(setOf(3), next.excludedIndices)
         val later = nativeCandidatesAfterConsumedFallbacks(
             all.drop(next.nextOffset).toTypedArray(), next.nextOffset, next.excludedIndices, isInitialRow = false,
         )
@@ -316,12 +311,31 @@ class CandidateViewportProbeTest {
         assertTrue(later.any { it.nativeIndex == 4 && it.isAbbreviation })
     }
 
+    @Test
+    fun multipleVisibleSourcesFoldIndependentlyAndUnfoldedSymbolsCountSeparately() {
+        val folded = snapshot(
+            word(0, "叉"), word(1, "❌", 0, 2), word(2, "❎", 0, 2),
+            word(3, "茶"), word(4, "🍵", 3, 1), word(5, "查"),
+        )
+        val heads = probe(folded, width = 100)
+        assertArrayEquals(intArrayOf(0, 1, 3, 4, 5), heads.firstPageIndices)
+        assertEquals("❌…", heads.candidates[1].textWithComment())
+        val unfolded = folded.copy(candidates = folded.candidates.map {
+            if (it.symbolSourceId >= 0) it.copy(symbolCount = 1) else it
+        }.toTypedArray())
+        val all = probe(unfolded, width = 100)
+        assertArrayEquals(intArrayOf(0, 1, 2, 3, 4), all.firstPageIndices)
+        assertEquals("❌", all.candidates[1].textWithComment())
+        val partial = unfolded.candidates.copyOf()
+        partial[2] = partial[2].copy(isDeferredFallback = true)
+        assertArrayEquals(intArrayOf(0, 1, 3, 4, 5),
+            probe(unfolded.copy(candidates = partial), 100).firstPageIndices)
+        val none = partial.map { it.copy(isDeferredFallback = true) }.toTypedArray()
+        assertTrue(probe(snapshot(*none), 100).candidates.isEmpty())
+    }
+
     private fun abbreviationProbe(snapshot: CandidateViewportSnapshot, width: Int, slots: Int) =
-        probeCandidateViewport(snapshot, width, normalizeRow = { candidates ->
-            placeAbbreviationCandidateInRow(
-                nativeCandidatesAfterConsumedFallbacks(candidates, 0, emptySet()), width, 0, slots,
-            ) { 50 }
-        }, measureCandidateWidth = { 50 })
+        probe(snapshot, width, slots) { 50 }
 
     private fun <T> Array<T>.takeWhileIndexed(predicate: (Int, T) -> Boolean): List<T> {
         val result = ArrayList<T>()

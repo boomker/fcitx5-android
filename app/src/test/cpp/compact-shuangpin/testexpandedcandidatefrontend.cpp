@@ -192,6 +192,50 @@ int main() {
         }
         FCITX_ASSERT(symbols > 0);
 
+        // A measured row can contain several folded groups. Each group has
+        // one native head, and unfolding keeps all of its actions selectable.
+        for (const auto *limit : {"-1", "0", "1", "2"}) {
+            frontend.resetInputContext();
+            symbolConfig.setValueByPath("FirstPageSymbolQuota", limit);
+            instance.inputMethodEngine(ic)->setConfigForInputMethod(
+                *instance.inputMethodEntry(ic), symbolConfig);
+            for (const char key : std::string("cha"))
+                frontend.keyEvent(Key(static_cast<KeySym>(key)), false, 0);
+            const auto snapshot = frontend.getCandidateViewportSnapshot(256);
+            std::vector<int> page;
+            std::unordered_set<int> sources;
+            int firstSymbol = -1;
+            for (const auto &word : snapshot.candidates) {
+                if (word.isDeferredFallback) continue;
+                if (word.symbolSourceId >= 0) {
+                    if (firstSymbol < 0) firstSymbol = word.nativeIndex;
+                    FCITX_ASSERT(sources.insert(word.symbolSourceId).second);
+                }
+                page.push_back(word.nativeIndex);
+                if (page.size() == 24) break;
+            }
+            if (limit[0] == '-') FCITX_ASSERT(sources.size() >= 2);
+            else FCITX_ASSERT(sources.size() == static_cast<size_t>(limit[0] - '0'));
+            FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(
+                snapshot.revision, static_cast<int>(page.size()), page, firstSymbol));
+            const auto measured = ic->inputPanel().candidateList();
+            FCITX_ASSERT(measured->size() == static_cast<int>(page.size()));
+            size_t heads = 0;
+            for (int j = 0; j < measured->size(); ++j) {
+                FCITX_ASSERT(measured->candidate(j).text().toString() == snapshot.candidates[page[j]].text);
+                if (measured->candidate(j).sourceCandidate()) ++heads;
+            }
+            FCITX_ASSERT(heads == sources.size());
+            const auto expanded = frontend.getExpandedCandidates(0, 1024, 0);
+            for (const auto *symbol : {"❌", "❎", "🍵"})
+                FCITX_ASSERT(std::ranges::count(expanded, symbol, &CandidateEntity::text) == 1);
+        }
+        const auto last = frontend.getCandidateViewportSnapshot(1);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(last.revision, 0, {}, -2));
+        symbolConfig.setValueByPath("FirstPageSymbolQuota", "-1");
+        instance.inputMethodEngine(ic)->setConfigForInputMethod(
+            *instance.inputMethodEntry(ic), symbolConfig);
+
         frontend.resetInputContext();
         for (const char key : std::string("kaishi")) {
             frontend.keyEvent(Key(static_cast<KeySym>(key)), false, 0);
@@ -281,7 +325,7 @@ int main() {
         FCITX_ASSERT(commits.back() == "🔛");
 
         // The best abbreviation can sit after a learned completion. A short
-        // viewport must carry both without changing bulk rank or identity.
+        // viewport must not pull it ahead of its learned native rank.
         instance.setCurrentInputMethod(ic, "shuangpin", true);
         RawConfig abbreviationConfig;
         abbreviationConfig.setValueByPath("ShuangpinProfile", "Xiaohe");
@@ -313,10 +357,8 @@ int main() {
         FCITX_ASSERT(best != abbreviationNative.end() && best->nativeIndex > 0);
         const auto abbreviationSnapshot = frontend.getCandidateViewportSnapshot(1);
         FCITX_ASSERT(abbreviationSnapshot.foldingEnabled);
-        FCITX_ASSERT(abbreviationSnapshot.candidates.size() == 2);
+        FCITX_ASSERT(abbreviationSnapshot.candidates.size() == 1);
         FCITX_ASSERT(abbreviationSnapshot.candidates.front().text == "雾霾");
-        FCITX_ASSERT(abbreviationSnapshot.candidates.back().nativeIndex == best->nativeIndex);
-        FCITX_ASSERT(abbreviationSnapshot.candidates.back().isBestAbbreviation);
         FCITX_ASSERT(frontend.getCandidates(0, 1024)[best->nativeIndex].text == best->text);
         FCITX_ASSERT(frontend.selectCandidate(best->nativeIndex));
         FCITX_ASSERT(commits.back() == best->text);

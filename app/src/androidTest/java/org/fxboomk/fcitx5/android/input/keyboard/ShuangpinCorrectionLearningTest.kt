@@ -36,18 +36,21 @@ import org.junit.Test
 /** Exercise scoped correction learning while restoring every touched user-data file. */
 class ShuangpinCorrectionLearningTest {
     @Test
-    fun shortViewportProbeIncludesDefaultCorrectionWithItsNativeIdentity() = withIsolatedLearning { scene ->
+    fun shortViewportProbeKeepsNativePrefixWithoutPullingInADistantCorrection() = withIsolatedLearning { scene ->
         val correction = scene.initialCorrection()
         val native = scene.currentCandidates()
         val correctionIndex = native.indexOfFirst { it.identity() == correction }
         val snapshot = scene.api { getCandidateViewportSnapshot(1) }
         assertTrue("Correction placement needs viewport measurement even without folded symbols",
             snapshot.foldingEnabled)
-        val hinted = snapshot.candidates.filter { it.isFallback }
-        assertEquals("A short prefix lost the default correction", 1, hinted.size)
-        assertEquals(correction, hinted.single().identity())
-        assertEquals(correctionIndex, hinted.single().nativeIndex)
-        assertEquals(1, snapshot.candidates.count { it.nativeIndex == correctionIndex })
+        assertTrue("A score-ranked correction must remain in the complete list", correctionIndex > 0)
+        assertEquals(listOf(native.first().identity()), snapshot.candidates.map { it.identity() })
+        assertEquals(0, snapshot.candidates.single().nativeIndex)
+        val extended = scene.api { getCandidateViewportSnapshot(correctionIndex + 1) }
+        val hinted = extended.candidates.single { it.isFallback }
+        assertEquals(correction, hinted.identity())
+        assertEquals(correctionIndex, hinted.nativeIndex)
+        assertEquals(1, extended.candidates.count { it.nativeIndex == correctionIndex })
         assertEquals(native.map { it.identity() }, scene.currentCandidates().map { it.identity() })
     }
 
@@ -55,7 +58,6 @@ class ShuangpinCorrectionLearningTest {
     fun repeatedCorrectionSelectionsPromoteGraduallyWithoutAFirstSlotFloor() = withIsolatedLearning { scene ->
         val correction = scene.initialCorrection()
         scene.choose(CODE, correction)
-        // The UI reserves its second slot only when at least four items fit.
         // This complete native list retains score order, including index zero.
         // Start the promotion check after transitioning to adaptive placement.
         val adaptiveInitialIndex = scene.assertAdaptive(CODE, correction)

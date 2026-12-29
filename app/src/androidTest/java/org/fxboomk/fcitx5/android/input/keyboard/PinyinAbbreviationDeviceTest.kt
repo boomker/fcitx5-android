@@ -90,6 +90,20 @@ class PinyinAbbreviationDeviceTest {
             .options.contains("ShuangpinInitialFuzzy"))
         assertTrue(layout.sections.single { it.title == R.string.pinyin_config_section_candidates }
             .options.contains("FoldSymbolCandidates"))
+        val quotaNames = listOf(
+            "FirstPageSymbolQuota",
+            "FirstPageMixedEnglishQuota",
+            "FirstPageAbbreviationQuota",
+            "FirstPageCorrectionQuota",
+            "FirstPageTwoKeyWordQuota"
+        )
+        assertEquals(quotaNames, layout.firstPageQuotas)
+        assertTrue(layout.sections.single { it.title == R.string.pinyin_config_section_candidates }
+            .options.containsAll(quotaNames))
+        for (name in quotaNames) {
+            assertEquals("-1", initial["desc"].findRecursively(name)?.get("DefaultValue")?.value)
+            assertEquals("-1", initial["cfg"][name].value)
+        }
 
         configureMatching(XIAOHE)
         setOptions(XIAOHE, "PartialSpLength" to "2",
@@ -108,6 +122,18 @@ class PinyinAbbreviationDeviceTest {
                 assertCandidate(exact, word, true)
                 assertCandidate(alternate, word, enabled)
             }
+        }
+        val quotaValues = mapOf(
+            "FirstPageSymbolQuota" to "0",
+            "FirstPageMixedEnglishQuota" to "1",
+            "FirstPageAbbreviationQuota" to "2",
+            "FirstPageCorrectionQuota" to "3",
+            "FirstPageTwoKeyWordQuota" to "4"
+        )
+        setOptions(XIAOHE, *quotaValues.map { it.key to it.value }.toTypedArray())
+        reloadConfig()
+        for ((name, value) in quotaValues) {
+            assertEquals(value, getImConfig(XIAOHE)["cfg"][name].value)
         }
     }
 
@@ -144,6 +170,11 @@ class PinyinAbbreviationDeviceTest {
     @Test
     fun fullPinyinKeepsAutomaticInitialMatchingWithShuangpinOptionHidden() = withIme("pinyin") {
         assertEquals(null, getImConfig("pinyin")["desc"].findRecursively("ShuangpinInitialFuzzy"))
+        val desc = getImConfig("pinyin")["desc"]
+        for (name in AddonConfigLayouts.firstPageQuotaNames().take(2))
+            assertNotNull(desc.findRecursively(name))
+        for (name in AddonConfigLayouts.firstPageQuotaNames().drop(2))
+            assertEquals(null, desc.findRecursively(name))
         configureMatching("pinyin")
         setOptions("pinyin", "PartialSpLength" to "3", "Fuzzy/S_SH" to "False")
         for (enabled in listOf("False", "True")) {

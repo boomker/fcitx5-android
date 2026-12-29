@@ -63,6 +63,8 @@ object AddonConfigLayouts {
         layout.sections.getOrNull(index)?.options?.contains("Punctuation") == true &&
             layout.sections.getOrNull(index)?.options?.contains("Chttrans") == true
 
+    internal fun firstPageQuotaNames(): List<String> = PinyinConfigLayout.quotas
+
     internal fun fuzzyMappingOptionOrder(): List<String> =
         PinyinConfigLayout.fuzzyMappingOptionOrder()
 
@@ -99,6 +101,12 @@ private object PinyinConfigLayout {
     // length), followed by enums/numbers and finally navigation or advanced
     // entries. Options hidden by fcitx are listed too, so they stay in place
     // when the user disables "Hide hotkey configurations".
+    val quotas = listOf(
+        "FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
+        "FirstPageAbbreviationQuota", "FirstPageCorrectionQuota",
+        "FirstPageTwoKeyWordQuota"
+    )
+
     private val sections = listOf(
         ConfigLayout.Section(
             R.string.pinyin_config_section_input,
@@ -130,7 +138,7 @@ private object PinyinConfigLayout {
                 "LongWordLengthLimit",
                 "LongWordCandidateLimit",
                 "EnglishLongWordCandidateLimit"
-            )
+            ) + quotas
         ),
         ConfigLayout.Section(
             R.string.pinyin_config_section_prediction,
@@ -306,6 +314,7 @@ private object PinyinConfigLayout {
         return ConfigLayout(
             sections = sections,
             sectionNavigation = true,
+            firstPageQuotas = quotas,
             fallbackSectionTitle = R.string.pinyin_config_section_other,
             titleOverrides = (if (shortTitles) titleOverrides else emptyMap()) +
                 mapOf(
@@ -317,7 +326,12 @@ private object PinyinConfigLayout {
                     "PinyinAnnotationPlacement" to R.string.pinyin_config_annotation_placement,
                     "LongWordCandidateLimit" to R.string.pinyin_config_long_word_hint_max_count,
                     "EnglishLongWordCandidateLimit" to R.string.pinyin_config_english_long_word_hint_max_count,
-                    "EnglishWildcardEnabled" to R.string.english_wildcard
+                    "EnglishWildcardEnabled" to R.string.english_wildcard,
+                    "FirstPageSymbolQuota" to R.string.pinyin_config_symbol_quota,
+                    "FirstPageMixedEnglishQuota" to R.string.pinyin_config_mixed_english_quota,
+                    "FirstPageAbbreviationQuota" to R.string.pinyin_config_abbreviation_quota,
+                    "FirstPageCorrectionQuota" to R.string.pinyin_config_correction_quota,
+                    "FirstPageTwoKeyWordQuota" to R.string.pinyin_config_two_key_word_quota
                 ),
             summaryOverrides = mapOf(
                 "PreeditCursorPositionAtBeginning" to

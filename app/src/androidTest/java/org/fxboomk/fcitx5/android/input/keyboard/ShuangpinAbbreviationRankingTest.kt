@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.flexbox.FlexboxLayoutManager
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -357,7 +358,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun correctionUsesSecondSlotOnlyWhenFourCandidatesFitTheRealRow() = withIsolatedLearning { scene ->
+    fun ordinaryCorrectionKeepsNativeScoreOrderAtEveryRowWidth() = withIsolatedLearning { scene ->
         val cases = (1..4).map { slots ->
             Triple(slots, 300, HorizontalCandidateMode.AutoFillWidth)
         } + Triple(6, 90, HorizontalCandidateMode.NeverFillWidth)
@@ -378,7 +379,7 @@ class ShuangpinAbbreviationRankingTest {
                 assertTrue("The real fm fixture requires four eligible candidates", eligible.size >= 4)
                 assertFalse("An abbreviation guarantee would obscure native correction ordering",
                     eligible.any { it.isBestAbbreviation })
-                val wide = limit == 4
+                assertFalse(primary.isPreferredFallback)
                 ui.awaitRow("fully visible correction row: limit=$limit width=$width style=$style") {
                     val visible = ui.visibleHolders()
                     val adapter = ui.row.adapter as HorizontalCandidateViewAdapter
@@ -391,13 +392,8 @@ class ShuangpinAbbreviationRankingTest {
                     assertEquals("The row duplicated a selectable native identity", actual.size, actual.distinct().size)
                     assertTrue("A fully visible item lost its selection identity",
                         visible.all { it.idx == it.candidate.nativeIndex && it.idx >= 0 })
-                    if (wide) {
-                        assertEquals("Four visible candidates must reserve the primary correction second",
-                            primary.nativeIndex, actual[1])
-                    } else {
-                        assertEquals("A row with fewer than four visible items must retain native score order",
-                            eligible.take(actual.size).map { it.nativeIndex }, actual)
-                    }
+                    assertEquals("Ordinary corrections must keep their score-ranked position",
+                        eligible.take(actual.size).map { it.nativeIndex }, actual)
                     val metrics = "correction capacity=$limit width=${ui.row.width}; " +
                         "visible=${visible.map { it.idx to it.text }}; native=${eligible.take(6).map { it.nativeIndex to it.text }}"
                     Log.i("ShuangpinAbbreviationTest", metrics)
@@ -428,15 +424,11 @@ class ShuangpinAbbreviationRankingTest {
                     assertEquals("我们", ordinaryHead.text)
                     val row = ui.awaitStableRow("ordinary wm ranking with limit=$limit") {
                         it.candidates.size <= limit && it.candidates.none { candidate -> candidate.isPreferredFallback } &&
-                            (limit < 4 || (it.candidates.size >= 4 && it.candidates[1].isFallback))
+                            (limit < 4 || it.candidates.size >= 4)
                     }
-                    if (limit >= 4) {
-                        assertEquals("A valid longer abbreviation must remain first", ordinaryHead.nativeIndex, row.indices.first())
-                        assertEquals(correction.nativeIndex, row.indices[1])
-                    } else {
-                        assertEquals("A narrow row must retain native score order without length priority",
-                            native.filterNot { it.isDeferredFallback }.take(row.indices.size).map { it.nativeIndex }, row.indices)
-                    }
+                    assertEquals("A valid longer abbreviation must remain first", ordinaryHead.nativeIndex, row.indices.first())
+                    assertEquals("A correction must retain native score order without length priority",
+                        native.filterNot { it.isDeferredFallback }.take(row.indices.size).map { it.nativeIndex }, row.indices)
                     assertEquals("The visible row duplicated a native identity", row.indices.size, row.indices.distinct().size)
                     InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
                         putString("stream", "\nwm no length priority limit=$limit; row=${row.candidates.map { it.text }}\n")
@@ -466,15 +458,11 @@ class ShuangpinAbbreviationRankingTest {
                     assertFalse("A three-character head already matches six raw keys", complete.any { it.isPreferredFallback })
                     val ordinary = complete.first { !it.isFallback && !it.isDeferredFallback && it.symbolSourceId < 0 }
                     assertEquals("非遗人", ordinary.text)
-                    ui.awaitStableRow("complete head keeps ordinary capacity-dependent ranking") {
-                        it.candidates.none { candidate -> candidate.isPreferredFallback } &&
-                            if (it.candidates.size >= 4) {
-                                it.indices.first() == ordinary.nativeIndex && it.candidates[1].isFallback
-                            } else {
-                                it.indices == complete.filterNot { candidate -> candidate.isDeferredFallback }
-                                    .take(it.candidates.size).map { candidate -> candidate.nativeIndex }
-                            }
+                    val completeRow = ui.awaitStableRow("complete head keeps ordinary score ranking") {
+                        it.candidates.none { candidate -> candidate.isPreferredFallback }
                     }
+                    assertEquals(complete.filterNot { it.isDeferredFallback }
+                        .take(completeRow.indices.size).map { it.nativeIndex }, completeRow.indices)
                 }
                 ui.type("vsgofm")
                 val native = scene.api { allCandidates() }
@@ -542,7 +530,7 @@ class ShuangpinAbbreviationRankingTest {
     }
 
     @Test
-    fun narrowLargeTextRowKeepsOnlyTheBestAbbreviationAndSelectsItsNativeIndex() = withIsolatedLearning { scene ->
+    fun narrowLargeTextRowKeepsLearnedHeadAndSelectsAbbreviationInExpansion() = withIsolatedLearning { scene ->
         scene.candidates("vgr")
         scene.choose("正如")
         withEditor(scene) { ui ->
@@ -550,20 +538,15 @@ class ShuangpinAbbreviationRankingTest {
             val native = scene.api { allCandidates() }
             val best = native.bestAbbreviation()
             assertEquals("中国人", best.text)
-            ui.awaitRow("one protected abbreviation after the learned completion") {
-                val visible = ui.visibleHolders()
-                visible.firstOrNull()?.text == "正如" &&
-                    visible.count { it.candidate.isAbbreviation } == 1 &&
-                    visible.any { it.candidate.isBestAbbreviation && it.candidate.nativeIndex == best.nativeIndex }
+            val row = ui.awaitStableRow("only the learned completion fits at large text size") {
+                it.candidates.map { word -> word.text } == listOf("正如")
             }
+            assertEquals(native.first().nativeIndex, row.indices.single())
             onMain {
-                val visible = ui.visibleHolders()
-                assertTrue("The best abbreviation did not follow the higher-scoring completion",
-                    visible.indexOfFirst { it.text == "正如" } < visible.indexOfFirst { it.candidate.isBestAbbreviation })
-                val abbreviation = visible.single { it.candidate.isBestAbbreviation }
-                assertEquals(best.nativeIndex, abbreviation.idx)
+                val head = ui.visibleHolders().single()
+                assertEquals(row.indices.single(), head.idx)
                 assertTrue("The test did not apply the large candidate font",
-                    abbreviation.ui.text.textSize >= 45f * abbreviation.ui.root.resources.displayMetrics.scaledDensity)
+                    head.ui.text.textSize >= 45f * head.ui.root.resources.displayMetrics.scaledDensity)
             }
 
             val hiddenAbbreviations = native.filter { it.isAbbreviation && !it.isBestAbbreviation }
@@ -580,14 +563,17 @@ class ShuangpinAbbreviationRankingTest {
                 val expandedItems = expanded.adapter.snapshot().items
                 assertEquals("Expanded candidates duplicated a native identity", expandedItems.size,
                     expandedItems.map { it.nativeIndex }.distinct().size)
-                assertTrue("The already visible best abbreviation was repeated in the expanded list",
-                    expandedItems.none { it.nativeIndex == best.nativeIndex })
-                ui.windowManager.attachWindow(KeyboardWindow)
+                assertTrue("The visible completion was repeated in the expanded list",
+                    expandedItems.none { it.nativeIndex in row.indices })
             }
-            ui.type("vgr")
-            val selectableRow = ui.awaitStableRow("the native-mapped best abbreviation after returning from expansion") {
-                it.candidates.any { candidate -> candidate.isBestAbbreviation }
+            fun expandedAbbreviation(): CandidateViewHolder? {
+                val position = expanded.adapter.snapshot().items.indexOfFirst { it.nativeIndex == best.nativeIndex }
+                if (position < 0) return null
+                val recycler = ui.inputView.allViews.filterIsInstance<RecyclerView>()
+                    .firstOrNull { it.adapter === expanded.adapter } ?: return null
+                return recycler.findViewHolderForAdapterPosition(position) as? CandidateViewHolder
             }
+            ui.awaitRow("bound best abbreviation in expansion") { expandedAbbreviation()?.text == best.text }
             ui.awaitComposingEditor()
             val flow = scene.api { eventFlow }
             coroutineScope {
@@ -597,9 +583,9 @@ class ShuangpinAbbreviationRankingTest {
                     }
                 }
                 onMain {
-                    assertEquals("The bound abbreviation changed before its click", selectableRow,
-                        ui.boundRowSnapshot(selectableRow.revision))
-                    val holder = ui.visibleHolders().single { it.candidate.isBestAbbreviation }
+                    val holder = requireNotNull(expandedAbbreviation())
+                    assertEquals(best.nativeIndex, holder.idx)
+                    assertEquals(best.text, holder.text)
                     assertEquals(holder.candidate.nativeIndex, holder.idx)
                     assertTrue("The real abbreviation candidate view did not accept its click", holder.itemView.performClick())
                 }
@@ -1127,9 +1113,9 @@ class ShuangpinAbbreviationRankingTest {
                     inputView.isShown && inputView.isAttachedToWindow && inputView.handleEvents &&
                     inputView.service.currentInputEditorInfo?.fieldId == editor.id
             }
-            scene.typeRealEditorCode(code)
-            awaitStableRow("visible $code candidates") { true }
+            scene.typeRealEditorCode(inputView.service, editor.id, code)
             awaitComposingEditor()
+            awaitStableRow("visible $code candidates") { true }
         }
 
         suspend fun awaitComposingEditor() = awaitUi("editor synchronized with native composing text", {
@@ -1370,16 +1356,27 @@ class ShuangpinAbbreviationRankingTest {
 
         fun clientPreeditNow(): String = connection.runImmediately { clientPreeditCached.toString() }
 
-        fun typeRealEditorCode(code: String) {
+        suspend fun typeRealEditorCode(service: FcitxInputMethodService, fieldId: Int, code: String) {
             check(usesRealEditor)
-            // Keep one native transaction, as CandidateExpansionUiTest does:
-            // per-key round trips let editor selection callbacks interleave
-            // with a partially applied composing update.
-            connection.runImmediately {
-                assertEquals("The real editor changed input methods before typing", inputMethodName,
-                    currentIme().uniqueName)
-                code.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+            // Use the same queue as the real keyboard. Main-thread idleness
+            // alone does not drain pending editor binding, focus and reset jobs.
+            val sent = CompletableDeferred<Result<Unit>>()
+            onMain {
+                assertEquals(fieldId, service.currentInputEditorInfo?.fieldId)
+                assertTrue(service.currentInputStarted && service.currentInputConnection != null)
+                service.postFcitxJob {
+                    sent.complete(runCatching {
+                        assertEquals("The real editor changed input methods before typing", inputMethodName,
+                            currentIme().uniqueName)
+                        code.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+                        val candidates = getCandidates(0, 5).map { it.text }
+                        Log.i("ShuangpinAbbreviationTest",
+                            "real editor $code field=$fieldId ime=$inputMethodName preedit=$clientPreeditCached candidates=$candidates")
+                        assertTrue("No native candidates after $code: ${diagnostics()}", candidates.isNotEmpty())
+                    })
+                }
             }
+            withTimeout(EVENT_TIMEOUT_MS) { sent.await() }.getOrThrow()
         }
 
         suspend fun <T> api(block: suspend FcitxAPI.() -> T): T =

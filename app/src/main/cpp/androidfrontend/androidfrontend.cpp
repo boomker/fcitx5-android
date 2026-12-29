@@ -26,6 +26,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportPolicyEnabled,
                              bool(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, preeditSyllableActions,
                              std::vector<fcitx::CandidateAction>(fcitx::InputContext *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportOrder,
+                             std::vector<int>(fcitx::InputContext *, bool &))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportGeneration,
                              std::uint64_t(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
@@ -325,6 +327,21 @@ public:
             const auto &bulk = list->toBulk();
             if (bulk) {
                 total = bulk->totalSize();
+                if (usesCandidateViewportPolicy()) {
+                    // The displayed page may be sparse. Keep bulk identities for
+                    // clicks and for continuation through any skipped entries.
+                    std::unordered_map<const CandidateWord *, int> indices;
+                    for (int i = 0; i < total; ++i)
+                        indices.emplace(&bulk->candidateFromAll(i), i);
+                    for (int i = 0; i < list->size(); ++i) {
+                        const auto &word = list->candidate(i);
+                        auto candidate = candidateEntity(word, rules);
+                        candidate.nativeIndex = indices.at(&word);
+                        candidates.push_back(std::move(candidate));
+                    }
+                    frontend_->updateCandidateList(candidates, total);
+                    return;
+                }
                 // limit candidate count to 16 (for paging)
                 const int limit = total < 0 ? 16 : std::min(total, 16);
                 for (int i = 0; i < limit; i++) {
@@ -573,24 +590,36 @@ public:
                 }
             }
         }
+        bool fold = true;
+        std::vector<bool> eligible(snapshot.total, false);
+        std::vector<int> order;
+        try {
+            order = candidateViewportAddon()->call<IPinyinEngine::candidateViewportOrder>(this, fold);
+            for (int index : order) eligible.at(index) = true;
+        } catch (const std::runtime_error &error) {
+            if (std::string_view(error.what()) != IPinyinEngine::candidateViewportOrder::Name::data())
+                throw;
+            // Older addons only expose per-candidate deferral.
+            for (int i = 0; i < snapshot.total; ++i) {
+                if (words[i]->isDeferredFallback()) continue;
+                eligible[i] = true;
+                order.push_back(i);
+            }
+        }
         const int end = std::min(limit, snapshot.total);
         snapshot.candidates.reserve(end);
         const auto *rules = frontend_->activeReplacements();
+        size_t next = 0;
         for (int i = 0; i < end; ++i) {
-            auto candidate = candidateEntity(*words[i], rules);
-            candidate.nativeIndex = i;
-            if (const auto *source = words[i]->sourceCandidate()) {
+            const int index = eligible[i] ? order[next++] : i;
+            auto candidate = candidateEntity(*words[index], rules);
+            candidate.nativeIndex = index;
+            candidate.isDeferredFallback = !eligible[i];
+            if (const auto *source = words[index]->sourceCandidate()) {
                 candidate.symbolSourceId = sources.at(source);
-                candidate.symbolCount = counts.at(source);
+                // Each unfolded symbol is a separate unit for measurement.
+                candidate.symbolCount = fold ? counts.at(source) : 1;
             }
-            snapshot.candidates.push_back(std::move(candidate));
-        }
-        // The measured row may pull a default correction or the best abbreviation
-        // from beyond the prefix. Keep their score-ranked native identities.
-        for (int i = end; i < snapshot.total; ++i) {
-            if (!words[i]->isBestAbbreviation() && !words[i]->isFallback()) continue;
-            auto candidate = candidateEntity(*words[i], rules);
-            candidate.nativeIndex = i;
             snapshot.candidates.push_back(std::move(candidate));
         }
         return snapshot;
@@ -616,19 +645,19 @@ public:
         }
         std::vector<const CandidateWord *> firstPage;
         std::unordered_set<int> seen;
-        int symbols = 0;
+        int firstSymbol = -1;
         for (const int index : firstPageIndices) {
             if (index < 0 || index >= total || !seen.insert(index).second) return false;
             const auto *word = &bulk->candidateFromAll(index);
             firstPage.push_back(word);
-            if (word->sourceCandidate()) symbols++;
+            if (word->sourceCandidate() && firstSymbol < 0) firstSymbol = index;
         }
         const CandidateWord *symbolSource = nullptr;
         if (firstSymbolIndex >= 0) {
-            if (firstSymbolIndex >= total || !seen.contains(firstSymbolIndex) || symbols != 1) return false;
+            if (firstSymbolIndex != firstSymbol) return false;
             symbolSource = bulk->candidateFromAll(firstSymbolIndex).sourceCandidate();
             if (!symbolSource) return false;
-        } else if (!automatic && symbols != 0) {
+        } else if (!automatic && firstSymbol >= 0) {
             return false;
         }
         const bool accepted = addon->call<IPinyinEngine::setCandidateViewport>(

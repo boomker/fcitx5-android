@@ -993,6 +993,14 @@ object SettingsSearchIndex {
                     sectionPath
                 }
             }
+            if (groupedLayout != null && descriptor.name in groupedLayout.firstPageQuotas &&
+                destination is SettingsRoute.ConfigSection
+            ) {
+                val title = context.getString(R.string.pinyin_config_first_page_quotas)
+                return@flatMap descriptorItems(context,
+                    destination.copy(sectionIndex = groupedLayout.quotaSectionIndex, sectionTitle = title),
+                    itemPath + title, descriptor, tab, layout)
+            }
             descriptorItems(
                 context,
                 destination,

@@ -693,6 +693,42 @@ class CandidateActionGuardTest {
     }
 
     @Test
+    fun unfoldedSymbolQuotaUsesRealSlotsAndSparseDigitsCommitDisplayedWords() = withPinyin {
+        for (limit in listOf(-1, 0, 1, 2)) {
+            setImConfig(PINYIN, RawConfig().apply {
+                getOrCreate("FoldSymbolCandidates").value = "False"
+                getOrCreate("Prediction").value = "False"
+                getOrCreate("FirstPageSymbolQuota").value = limit.toString()
+            })
+            typePinyin("kaishi")
+            val snapshot = getCandidateViewportSnapshot(CANDIDATE_LIMIT)
+            val words = snapshot.candidates
+            val source = words.first { it.text == "开始" }
+            val symbols = words.filter { it.symbolSourceId == source.nativeIndex }
+            assertEquals(listOf("▶️", "🔛"), symbols.map { it.text })
+            assertEquals(listOf(source.nativeIndex + 1, source.nativeIndex + 2),
+                symbols.map { it.nativeIndex })
+            assertEquals(if (limit < 0) 2 else limit, symbols.count { !it.isDeferredFallback })
+            assertTrue(symbols.none { it.comment == "…" })
+            val page = words.filterNot { it.isDeferredFallback }.take(5)
+            val firstSymbol = page.firstOrNull { it.symbolSourceId >= 0 }?.nativeIndex ?: -1
+            assertTrue(setCandidateViewportIfCurrent(snapshot.revision, page.size,
+                page.map { it.nativeIndex }.toIntArray(), firstSymbol))
+            val next = page.indexOfFirst { it.nativeIndex > symbols.last().nativeIndex }
+            assertTrue(next in 1..4)
+            val displayed = page[next]
+            if (limit in 0..1) assertTrue(displayed.nativeIndex > next)
+            expectCommit(displayed.text) { sendKey((next + 1).toString()) }
+            assertTrue("limit=$limit, displayed=$displayed, remaining=${getCandidates(0, 3).toList()}", isEmpty())
+        }
+        setImConfig(PINYIN, RawConfig().apply { getOrCreate("FirstPageSymbolQuota").value = "0" })
+        typePinyin("kaishi")
+        val deferred = expandedCandidates(1, batchSize = 2).first { it.text == "🔛" }
+        expectCommit("🔛") { selectExpandedCandidate(deferred) }
+        assertTrue(isEmpty())
+    }
+
+    @Test
     fun expandedChaSymbolsFollowTheirSourcesAndCommitByNativeIdentity() = withPinyin {
         setImConfig(PINYIN, RawConfig().apply {
             getOrCreate("Prediction").value = "False"

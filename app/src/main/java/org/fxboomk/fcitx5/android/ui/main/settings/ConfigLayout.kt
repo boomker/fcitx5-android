@@ -50,8 +50,13 @@ data class ConfigLayout(
     /** Per-scope storage for the app-level preedit style. */
     val preeditStyleScope: PreeditStyleScope? = null,
     /** Layouts for nested custom options, keyed by fcitx option name. */
-    val children: Map<String, ConfigLayout> = emptyMap()
+    val children: Map<String, ConfigLayout> = emptyMap(),
+    /** First-page limits grouped inside the candidate settings. */
+    val firstPageQuotas: List<String> = emptyList()
 ) {
+    // The unlisted-options fallback already uses sections.size.
+    val quotaSectionIndex: Int get() = sections.size + 1
+
     data class Section(
         @StringRes val title: Int? = null,
         val options: List<String> = emptyList(),

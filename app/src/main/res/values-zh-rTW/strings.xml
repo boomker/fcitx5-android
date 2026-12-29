@@ -1540,4 +1540,13 @@
     <string name="rime_data_directory_deployed">中州韻資料已部署</string>
     <string name="rime_data_directory_operation_failed">更新中州韻資料目錄失敗。</string>
     <string name="rime_data_directory_duplicate_name">已存在同名目錄。</string>
+    <string name="pinyin_config_quota_unlimited">不限</string>
+    <string name="pinyin_config_first_page_quotas">首頁候選配額</string>
+    <string name="pinyin_config_first_page_quota_summary">首頁顯示的符合候選數量上限。-1 表示不限，0 表示全部延後至後續頁。延後的候選仍可翻頁選擇。</string>
+    <string name="pinyin_config_symbol_quota">表情與符號</string>
+    <string name="pinyin_config_mixed_english_quota">中英文混合拼音</string>
+    <string name="pinyin_config_abbreviation_quota">雙拼簡拼</string>
+    <string name="pinyin_config_correction_quota">雙拼更正</string>
+    <string name="pinyin_config_two_key_word_quota">雙鍵雙拼中文詞</string>
+    <string name="pinyin_config_restore_quota_defaults">還原配額預設值</string>
 </resources>

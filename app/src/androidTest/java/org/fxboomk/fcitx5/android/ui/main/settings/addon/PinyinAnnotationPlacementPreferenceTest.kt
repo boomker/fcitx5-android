@@ -22,12 +22,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicInteger
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.ui.common.preference.resetToDefault
 import org.fxboomk.fcitx5.android.ui.common.preference.ResettablePreferenceFragment
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
+import org.fxboomk.fcitx5.android.ui.main.settings.DialogSeekBarPreference
 import org.fxboomk.fcitx5.android.ui.main.settings.PreferenceScreenFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -266,6 +268,47 @@ class PinyinAnnotationPlacementPreferenceTest {
             assertEquals(1, selected)
             assertEquals(0, saves)
             assertEquals(TOP, raw["cfg"][PLACEMENT].value)
+        }
+    }
+
+    @Test
+    fun quotaControlsRestoreUnlimitedInBothDisplayAndStorage() = withHost { activity ->
+        onMain {
+            val context = ContextThemeWrapper(activity, androidx.appcompat.R.style.Theme_AppCompat)
+            val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, "shuangpin-xiaohe"))
+            val names = layout.firstPageQuotas
+            val config = RawConfig("cfg", subItems = names.mapIndexed { index, name ->
+                RawConfig(name, index.toString())
+            }.toTypedArray())
+            val desc = RawConfig("PinyinEngineConfig", subItems = names.map { name ->
+                RawConfig(name, subItems = arrayOf(
+                    RawConfig("Type", "Integer"), RawConfig("Description", name),
+                    RawConfig("DefaultValue", "-1"), RawConfig("IntMin", "-1"), RawConfig("IntMax", "99")
+                ))
+            }.toTypedArray())
+            var destination: Int? = null
+            fun page(index: Int) = PreferenceScreenFactory.create(
+                PreferenceManager(context), activity.supportFragmentManager,
+                RawConfig(subItems = arrayOf(config, RawConfig("desc", subItems = arrayOf(desc)))),
+                save = {}, layout = layout, sectionIndex = index, onSectionClick = { destination = it },
+            )
+            val candidates = page(layout.sections.indexOfFirst { "FoldSymbolCandidates" in it.options })
+            assertNull(candidates.findPreference<Preference>(names.first()))
+            val link = requireNotNull(candidates.findPreference<Preference>("first_page_quotas"))
+            assertEquals(context.getString(R.string.pinyin_config_first_page_quotas), link.title)
+            assertTrue(bind(link).performClick())
+            val screen = page(requireNotNull(destination))
+            val controls = names.map { requireNotNull(screen.findPreference<DialogSeekBarPreference>(it)) }
+            val group = requireNotNull(controls.first().parent)
+            assertEquals(context.getString(R.string.pinyin_config_first_page_quota_summary),
+                group.getPreference(0).summary)
+            assertEquals("0", controls.first().summary)
+            bind(group.getPreference(group.preferenceCount - 1)).performClick()
+            controls.forEach {
+                assertEquals(-1, it.value)
+                assertEquals("-1", config[it.key].value)
+                assertEquals(context.getString(R.string.pinyin_config_quota_unlimited), it.summary)
+            }
         }
     }
 

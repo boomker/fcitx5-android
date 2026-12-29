@@ -918,6 +918,70 @@ class CandidateExpansionUiTest {
     }
 
     @Test
+    fun allDeferredEnglishCandidatesCanExpandAndCommit() = withEditor(
+        extraConfigFile = "config/conf/blocked-candidates.conf",
+        prepare = { connection ->
+            connection.runImmediately {
+                setImConfig("pinyin", RawConfig().apply {
+                    getOrCreate("SpellEnabled").value = "True"
+                    getOrCreate("SymbolsEnabled").value = "False"
+                    getOrCreate("FirstPageMixedEnglishQuota").value = "0"
+                    getOrCreate("PartialSpLength").value = "0"
+                })
+            }
+        },
+    ) { session ->
+        session.type("orange")
+        // Isolate the deferred English choices from ordinary Chinese readings.
+        val snapshot = session.connection.runImmediately {
+            val before = getCandidateViewportSnapshot(256)
+            assertTrue(before.candidates.any { it.text == "orange" && it.isDeferredFallback })
+            val ordinary = before.candidates.filterNot { it.isDeferredFallback }.map { it.text }.distinct()
+            ordinary.forEach { assertTrue(addBlockedCandidate("pinyin", false, it)) }
+            getCandidateViewportSnapshot(256)
+        }
+        assertTrue("Expected only deferred choices: ${snapshot.candidates.take(8)}",
+            snapshot.total > 0 && snapshot.candidates.all { it.isDeferredFallback })
+        await("expand button for empty first page", diagnostics = { session.rowDiagnostics() }) {
+            session.visibleHolders().isEmpty() &&
+                session.inputView.findViewById<View>(R.id.expand_candidate_btn)?.isShown == true
+        }
+        val expanded = session.expand()
+        session.expectCommit("orange", session.expandedHolder(expanded, "orange").itemView)
+    }
+
+    @Test
+    fun horizontalDigitCommitsTheVisibleWordAcrossDeferredSymbols() = withEditor(prepare = { connection ->
+        connection.runImmediately {
+            setImConfig("pinyin", RawConfig().apply {
+                getOrCreate("FoldSymbolCandidates").value = "False"
+                getOrCreate("FirstPageSymbolQuota").value = "0"
+            })
+        }
+    }) { session ->
+        session.type("kaishi")
+        await("settled sparse horizontal row", diagnostics = { session.luaDiagnostics() }) {
+            session.isLuaRowReady() && session.visibleHolders().getOrNull(1)?.idx == 3
+        }
+        val bulk = session.connection.runImmediately { getCandidates(0, 4) }
+        assertEquals(listOf("开始", "▶️", "🔛"), bulk.take(3).map { it.text })
+        val expected = bulk[3].text
+        onMain {
+            assertEquals(expected, session.visibleHolders()[1].text)
+            val keyboard = session.inputView.allViews.filterIsInstance<TextKeyboard>().first { it.isShown }
+            TextKeyboard::class.java.getDeclaredMethod(
+                "onAction", KeyAction::class.java, KeyActionListener.Source::class.java
+            ).apply { isAccessible = true }.invoke(
+                keyboard, KeyAction.CommitAction("2"), KeyActionListener.Source.Keyboard,
+            )
+        }
+        await("digit 2 commits $expected", diagnostics = { session.editor.text.toString() }) {
+            session.editor.text.toString() == expected && BaseInputConnection.getComposingSpanStart(session.editor.text) == -1 &&
+                session.connection.runImmediately { isEmpty() }
+        }
+    }
+
+    @Test
     fun hiddenSourceEmojisRenderTogetherAndTapTheMappedChoice() = withEditor { session ->
         session.type("cha")
         session.constrainRow((96 * context.resources.displayMetrics.density).toInt())
@@ -938,7 +1002,11 @@ class CandidateExpansionUiTest {
     }
 
     @Test
-    fun naturalWidthKeepsOneEmojiAndDeferredChaGroupsContiguous() = withEditor { session ->
+    fun naturalWidthKeepsOneEmojiAndDeferredChaGroupsContiguous() = withEditor(prepare = { connection ->
+        connection.runImmediately {
+            setImConfig("pinyin", RawConfig().apply { getOrCreate("FirstPageSymbolQuota").value = "1" })
+        }
+    }) { session ->
         session.type("cha")
         onMain {
             assertTrue("The actual first page must have at most one emoji",
@@ -1038,7 +1106,10 @@ class CandidateExpansionUiTest {
             onMain { mode.setValue(FloatingCandidatesMode.InputDevice) }
             instrumentation.waitForIdleSync()
             session.connection.runImmediately {
-                setImConfig("pinyin", RawConfig().apply { getOrCreate("PageSize").value = "3" })
+                setImConfig("pinyin", RawConfig().apply {
+                    getOrCreate("PageSize").value = "3"
+                    getOrCreate("FirstPageSymbolQuota").value = "1"
+                })
                 assertEquals("3", getImConfig("pinyin")["cfg"]["PageSize"].value)
             }
             session.type("cha")
@@ -1069,7 +1140,7 @@ class CandidateExpansionUiTest {
                 val page = session.floatingPage(floating)
                 automaticAccepted && snapshot.foldingEnabled && !page.hasPrev &&
                     page.candidates.isNotEmpty() && page.candidates.size <= 3 &&
-                    page.candidates.map { it.nativeIndex } == snapshot.candidates.take(3).map { it.nativeIndex }
+                    page.candidates.map { it.nativeIndex } == snapshot.candidates.filterNot { it.isDeferredFallback }.take(3).map { it.nativeIndex }
             }
             val snapshot = session.connection.runImmediately { getCandidateViewportSnapshot(128) }
             val firstPage = assertFloatingPage(session, floating)
@@ -1080,7 +1151,9 @@ class CandidateExpansionUiTest {
             }
             session.capture("emoji-floating-first-page-ui.png")
 
-            val deferredNative = snapshot.candidates.drop(firstPage.candidates.size)
+            val deferredNative = snapshot.candidates.filterNot { item ->
+                firstPage.candidates.any { it.nativeIndex == item.nativeIndex }
+            }
             val red = deferredNative.indexOfFirst { it.text == "❌" }
             val green = deferredNative.indexOfFirst { it.text == "❎" }
             assertTrue("Tea must remain available in the fixed-page native sequence",
@@ -1418,6 +1491,7 @@ class CandidateExpansionUiTest {
                     getOrCreate("SymbolsEnabled").value = "True"
                     getOrCreate("FoldSymbolCandidates").value = "False"
                     getOrCreate("EnglishLongWordCandidateLimit").value = "128"
+                    getOrCreate("FirstPageMixedEnglishQuota").value = "1"
                 })
                 val config = getImConfig(ime)["cfg"]
                 assertEquals(pageSize.toString(), config["PageSize"].value)
@@ -1576,6 +1650,8 @@ class CandidateExpansionUiTest {
                 session.connection.runImmediately {
                     val config = getImConfig(ime)["cfg"].apply {
                         getOrCreate("PageSize").value = "5"
+                        getOrCreate("FirstPageSymbolQuota").value = "0"
+                        getOrCreate("FirstPageTwoKeyWordQuota").value = "1"
                     }
                     setImConfig(ime, config)
                 }
@@ -1600,9 +1676,9 @@ class CandidateExpansionUiTest {
                 assertTrue("bh fixture should include a symbol choice: $bhCandidates", bhSymbolIds.isNotEmpty())
                 assertTrue("A symbol must wait while exact syllable characters fill the page: $bhPage",
                     bhPage.none { it.nativeIndex in bhSymbolIds })
-                assertTrue("One Chinese word should keep the Chinese quota: $bhPage",
+                assertTrue("At most one Chinese word may use the configured quota: $bhPage",
                     bhPage.count { it.text.codePoints().allMatch { point -> Character.UnicodeScript.of(point) == Character.UnicodeScript.HAN } &&
-                        it.text.codePointCount(0, it.text.length) > 1 } == 1)
+                        it.text.codePointCount(0, it.text.length) > 1 } <= 1)
 
                 onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
                 for (compact in listOf(false, true)) {
@@ -1626,6 +1702,7 @@ class CandidateExpansionUiTest {
                 onMain { mode.setValue(FloatingCandidatesMode.Always) }
                 session.connection.runImmediately {
                     val config = getImConfig(ime)["cfg"].apply {
+                        getOrCreate("FirstPageSymbolQuota").value = "1"
                         getOrCreate("PageSize").value = pageSize.toString()
                     }
                     setImConfig(ime, config)
@@ -1705,10 +1782,24 @@ class CandidateExpansionUiTest {
                                 first.all { it.length <= 6 }
                         }
                         assertTrue("getting must remain in the full list", "getting" in allCandidates())
-                        val choice = if (useFloating) {
-                            session.floatingUi(session.floatingView()).root.getChildAt(0)
-                        } else {
-                            session.visibleHolders().first { it.text == "gets" }.itemView
+                        // The floating view ignores clicks while applying a new
+                        // viewport. Wait for the final binding before tapping it.
+                        if (useFloating) {
+                            val floating = session.floatingView()
+                            val applying = CandidatesView::class.java.getDeclaredField("viewportApplying")
+                                .apply { isAccessible = true }
+                            val job = CandidatesView::class.java.getDeclaredField("viewportJob")
+                                .apply { isAccessible = true }
+                            await("clickable floating gets candidate") {
+                                !applying.getBoolean(floating) && job.get(floating) == null &&
+                                    firstPageTexts().firstOrNull() == "gets" &&
+                                    session.floatingUi(floating).root.getChildAt(0)?.isShown == true
+                            }
+                        }
+                        lateinit var choice: View
+                        onMain {
+                            choice = if (useFloating) session.floatingUi(session.floatingView()).root.getChildAt(0)
+                            else session.visibleHolders().first { it.text == "gets" }.itemView
                         }
                         session.expectCommit("gets", choice)
                     } finally {

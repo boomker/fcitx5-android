@@ -371,6 +371,61 @@ class SettingsSearchNavigationTest {
     }
 
     @Test
+    fun quotaSubpageRestoresUnlimitedAndPersistsAfterReturningToCandidates() {
+        val ime = "shuangpin-xiaohe"
+        val storage = context.createDeviceProtectedStorageContext()
+        val file = File(storage.getExternalFilesDir(null) ?: storage.filesDir, "config/conf/pinyin/$ime.conf")
+        val original = file.takeIf { it.exists() }?.readBytes()
+        val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, ime))
+        val names = layout.firstPageQuotas
+        val section = layout.sections.indexOfFirst { "FoldSymbolCandidates" in it.options }
+        try {
+            fcitxConnection.runImmediately {
+                val config = getImConfig(ime)["cfg"]
+                names.forEachIndexed { i, name -> config[name].value = i.toString() }
+                setImConfig(ime, config)
+                reloadConfig()
+            }
+            withActivity { activity ->
+                fun page() = navHost(activity)?.childFragmentManager?.primaryNavigationFragment as? ConfigSectionFragment
+                fun row(key: String) = page()?.findPreference<Preference>(key)
+                onMain {
+                    requireNotNull(navHost(activity)).navController.navigateWithAnim(
+                        SettingsRoute.ConfigSection("Xiaohe", ime, false, section,
+                            activity.getString(R.string.pinyin_config_section_candidates)))
+                }
+                assertTrue(waitUntil { onMain { row("first_page_quotas") != null } })
+                onMain {
+                    assertEquals(null, row(names.first()))
+                    requireNotNull(row("first_page_quotas")).performClick()
+                }
+                assertTrue(waitUntil { onMain { row("restore_first_page_quotas") != null } })
+                onMain {
+                    assertEquals(null, row("FoldSymbolCandidates"))
+                    assertEquals("0", row(names.first())?.summary)
+                    requireNotNull(row("restore_first_page_quotas")).performClick()
+                    names.forEach { assertEquals(context.getString(R.string.pinyin_config_quota_unlimited), row(it)?.summary) }
+                }
+                instrumentation.waitForIdleSync()
+                onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                assertTrue(waitUntil { onMain { row("first_page_quotas") != null } })
+                onMain { requireNotNull(row("FoldSymbolCandidates")).performClick() }
+                instrumentation.waitForIdleSync()
+                onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                assertTrue(waitUntil { onMain { page() == null } })
+            }
+            fcitxConnection.runImmediately {
+                reloadConfig()
+                val values = getImConfig(ime)["cfg"]
+                names.forEach { assertEquals(it, "-1", values[it].value) }
+            }
+        } finally {
+            if (original != null) file.writeBytes(original) else if (file.exists()) assertTrue(file.delete())
+            fcitxConnection.runImmediately { reloadConfig() }
+        }
+    }
+
+    @Test
     fun shuangpinInitialFuzzyRowDisablesForItsOwnCompactLayout() {
         val inputMethod = "shuangpin-xiaohe"
         val otherInputMethod = "shuangpin-ms"

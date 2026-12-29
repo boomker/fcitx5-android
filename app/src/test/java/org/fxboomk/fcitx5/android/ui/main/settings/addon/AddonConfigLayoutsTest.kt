@@ -35,4 +35,12 @@ class AddonConfigLayoutsTest {
             AddonConfigLayouts.fuzzyMappingOptionOrder().toSet()
         )
     }
+
+    @Test
+    fun quotaOptionsAreIndependentOfAutomaticCompletionLimits() {
+        assertEquals(listOf(
+            "FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
+            "FirstPageAbbreviationQuota", "FirstPageCorrectionQuota", "FirstPageTwoKeyWordQuota"
+        ), AddonConfigLayouts.firstPageQuotaNames())
+    }
 }

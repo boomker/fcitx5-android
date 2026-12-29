@@ -337,6 +337,34 @@ static void runTest(bool reload) {
       press(static_cast<KeySym>(0x0200e500 + letter - 'a'));
     };
 
+    // Only a configured maximum limits ordinary English alternatives.
+    for (const auto *limit : {"-1", "0", "1", "2"}) {
+      config.setValueByPath("FirstPageMixedEnglishQuota", limit);
+      config.setValueByPath("SpellEnabled", "True");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), config);
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e101));
+      for (const char key : std::string_view("ibl"))
+        press(static_cast<KeySym>(0x0200e300 + key - 'a'));
+      const auto list = ic->inputPanel().candidateList();
+      const auto snapshot = frontend.getCandidateViewportSnapshot(256);
+      std::vector<std::string> visible;
+      for (int j = 0; j < list->size(); ++j) {
+        const auto text = list->candidate(j).text().toString();
+        if (text == "only" || text == "online") visible.push_back(text);
+      }
+      const auto expected = *limit == '0' ? 0u : *limit == '1' ? 1u : 2u;
+      FCITX_ASSERT(visible.size() == expected) << visible;
+      if (expected) FCITX_ASSERT(visible.front() == "only");
+      for (const auto *word : {"only", "online"}) {
+        const auto found = std::ranges::find(snapshot.candidates, word, &CandidateEntity::text);
+        FCITX_ASSERT(found != snapshot.candidates.end());
+        FCITX_ASSERT(found->isDeferredFallback ==
+                     (std::ranges::find(visible, word) == visible.end()));
+      }
+    }
+    config.setValueByPath("FirstPageMixedEnglishQuota", "1");
     // Ordinary group taps offer English alongside Chinese. In the default
     // layout, typing O, N and L sends the representatives I, B and L.
     for (const bool spellEnabled : {true, false}) {

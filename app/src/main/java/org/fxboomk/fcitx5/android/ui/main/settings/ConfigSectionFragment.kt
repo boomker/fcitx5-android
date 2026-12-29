@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.RawConfig
@@ -74,12 +75,17 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
             ShuangpinKeyboardLayout.Compact18
     }
 
-    override fun getConfigLayout(context: Context): ConfigLayout? =
-        if (args.isAddon) {
+    private var quotaSection: Int? = null
+
+    override fun getConfigLayout(context: Context): ConfigLayout? {
+        val layout = if (args.isAddon) {
             AddonConfigLayouts.get(context, args.uniqueName)
         } else {
             AddonConfigLayouts.getForInputMethod(context, args.uniqueName)
         }
+        quotaSection = layout?.takeIf { it.firstPageQuotas.isNotEmpty() }?.quotaSectionIndex
+        return layout
+    }
 
     override fun getPreeditStyleScope(): PreeditStyleScope? =
         if (args.isAddon) {
@@ -91,12 +97,24 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
 
     override fun getConfigSection(): Int = args.sectionIndex
 
+    override fun getConfigSectionRoute(context: Context, sectionIndex: Int): SettingsRoute =
+        args.copy(sectionIndex = sectionIndex, sectionTitle = context.getString(R.string.pinyin_config_first_page_quotas))
+
     override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig =
         if (args.isAddon) fcitx.getAddonConfig(args.uniqueName)
         else fcitx.getImConfig(args.uniqueName)
 
     override suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig) {
-        if (args.isAddon) fcitx.setAddonConfig(args.uniqueName, newConfig)
-        else fcitx.setImConfig(args.uniqueName, newConfig)
+        // Parent and child fragments retain separate snapshots on the back
+        // stack. Preserve changes made on the other page when saving either.
+        val config = quotaSection?.let { index ->
+            val quotaPage = args.sectionIndex == index
+            val names = AddonConfigLayouts.firstPageQuotaNames()
+            newConfig.copy(subItems = newConfig.subItems?.filter {
+                (it.name in names) == quotaPage
+            }?.toTypedArray())
+        } ?: newConfig
+        if (args.isAddon) fcitx.setAddonConfig(args.uniqueName, config)
+        else fcitx.setImConfig(args.uniqueName, config)
     }
 }

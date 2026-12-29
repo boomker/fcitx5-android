@@ -527,7 +527,8 @@ class HorizontalCandidateComponent :
         return true
     }
 
-    fun hasNativeCandidates(): Boolean = nativeCandidateSnapshot.candidates.isNotEmpty()
+    fun hasNativeCandidates(): Boolean =
+        nativeCandidateSnapshot.candidates.isNotEmpty() || hasExpandedNativeCandidates
 
     fun isShowingAiSuggestions(): Boolean = showingAiSuggestions
 
@@ -536,7 +537,8 @@ class HorizontalCandidateComponent :
     fun hasExpandedNativeCandidates(): Boolean = hasExpandedNativeCandidates
 
     fun hasExpandableDeferredCandidates(): Boolean = hasExpandedNativeCandidates &&
-        nativeCandidateSnapshot.candidates.any { it.isDeferredFallback || it.isAbbreviation }
+        (nativeCandidateSnapshot.candidates.isEmpty() ||
+            nativeCandidateSnapshot.candidates.any { it.isDeferredFallback || it.isAbbreviation })
 
     fun clearPredictionCandidates() {
         firstPageCandidates.clear()
@@ -702,8 +704,7 @@ class HorizontalCandidateComponent :
         return measurementCandidateUi.root.measuredWidth.also { candidateWidthCache.put(key, it) }
     }
 
-    private fun singleRowCount(candidates: Array<CandidateWord>): Int {
-        if (candidates.isEmpty()) return 0
+    private fun normalizedSingleRowCandidates(candidates: Array<CandidateWord>): Array<CandidateWord> {
         val availableWidth = (view.width - view.paddingLeft - view.paddingRight).coerceAtLeast(1)
         val dividerWidth = dividerDrawable.intrinsicWidth
         val maxSpanCount = maxSpanCountPref.getValue()
@@ -712,29 +713,10 @@ class HorizontalCandidateComponent :
             AutoFillWidth -> (view.width / maxSpanCount - dividerWidth).coerceAtLeast(0)
             AlwaysFillWidth -> 0
         }
-        var usedWidth = 0
-        var count = 0
-        for (candidate in candidates) {
-            val itemWidth = measuredCandidateWidth(candidate, layoutMinWidth)
-            val occupiedWidth = itemWidth + dividerWidth
-            if (count > 0 && usedWidth + occupiedWidth > availableWidth) {
-                break
-            }
-            usedWidth += occupiedWidth
-            count++
-            if (
-                (fillStyle == AutoFillWidth || fillStyle == AlwaysFillWidth) &&
-                count >= maxSpanCount
-            ) {
-                break
-            }
-        }
-        return max(count, 1)
-    }
-
-    private fun normalizedSingleRowCandidates(candidates: Array<CandidateWord>): Array<CandidateWord> {
-        val count = singleRowCount(candidates).coerceAtMost(candidates.size)
-        return if (count == candidates.size) candidates else candidates.copyOfRange(0, count)
+        return measuredCandidateRow(
+            candidates, availableWidth, dividerWidth,
+            if (fillStyle == NeverFillWidth) Int.MAX_VALUE else maxSpanCount,
+        ) { measuredCandidateWidth(it, layoutMinWidth) }
     }
 
     private fun nativeRowCandidates(): Array<CandidateWord> {
@@ -752,22 +734,6 @@ class HorizontalCandidateComponent :
         val candidates = nativeCandidatesAfterConsumedFallbacks(
             source, indexOffset, excludedIndices, initialRow,
         )
-        if (initialRow && candidates.any { it.isFallback || it.isBestAbbreviation }) {
-            val dividerWidth = dividerDrawable.intrinsicWidth
-            val maxSpanCount = maxSpanCountPref.getValue().coerceAtLeast(1)
-            val minWidth = if (fillStyle == AutoFillWidth) {
-                (view.width / maxSpanCount - dividerWidth).coerceAtLeast(0)
-            } else 0
-            val row = placeAbbreviationCandidateInRow(
-                candidates = candidates.mapIndexed { index, candidate ->
-                    candidate.copy(nativeIndex = candidate.nativeIndex.takeIf { it >= 0 } ?: index)
-                }.toTypedArray(),
-                availableWidth = view.width - view.paddingLeft - view.paddingRight,
-                dividerWidth = dividerWidth,
-                maxCandidateCount = if (fillStyle == NeverFillWidth) Int.MAX_VALUE else maxSpanCount,
-            ) { measuredCandidateWidth(it, minWidth) }
-            if (row.isNotEmpty()) return row
-        }
         return normalizedSingleRowCandidates(candidates)
     }
 
@@ -1187,7 +1153,7 @@ class HorizontalCandidateComponent :
         viewportPolicyActive = data.candidates.any { it.nativeIndex >= 0 }
         pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
         pendingLegacyCandidateUpdate = null
-        if (data == lastPagedData) {
+        if (data == lastPagedData && data.candidates.isNotEmpty()) {
             lastPagedData = data
             requestCandidateViewportProbe(force = true)
             return
@@ -1432,7 +1398,9 @@ class HorizontalCandidateComponent :
     }
 
     private fun hasMoreNativeCandidates(continuation: NativeCandidateContinuation): Boolean {
-        if (nativeCandidateSnapshot.candidates.isEmpty()) return false
+        if (nativeCandidateSnapshot.candidates.isEmpty()) {
+            return nativeCandidateSnapshot.total > 0 || lastPagedData?.hasNext == true
+        }
         return nativeCandidateSnapshot.total == -1 || nativeCandidateSnapshot.total >
             continuation.nextOffset + continuation.excludedIndices.size
     }

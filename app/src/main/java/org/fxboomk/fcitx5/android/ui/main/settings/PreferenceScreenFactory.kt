@@ -104,6 +104,7 @@ object PreferenceScreenFactory {
                 topLevelDesc.values,
                 layout,
                 sectionIndex,
+                onSectionClick,
                 store,
                 refreshAndSave
             )
@@ -169,10 +170,12 @@ object PreferenceScreenFactory {
         descriptors: List<ConfigDescriptor<*, *>>,
         layout: ConfigLayout,
         sectionIndex: Int,
+        onSectionClick: ((Int) -> Unit)?,
         store: PreferenceDataStore,
         save: () -> Unit
     ) {
-        val names = layout.sections.getOrNull(sectionIndex)?.options
+        val quotaPage = sectionIndex == layout.quotaSectionIndex && layout.firstPageQuotas.isNotEmpty()
+        val names = if (quotaPage) layout.firstPageQuotas else layout.sections.getOrNull(sectionIndex)?.options
         val selected = if (names != null) {
             names.mapNotNull { name ->
                 descriptors.firstOrNull { it.name == name }
@@ -181,18 +184,45 @@ object PreferenceScreenFactory {
             val used = layout.sections.flatMap { it.options }.toSet()
             descriptors.filter { it.name !in used }
         }
-        selected.forEach { descriptor ->
-            general(
-                context,
-                fragmentManager,
-                cfg.findByName(descriptor.name),
-                screen,
-                descriptor,
-                store,
-                save,
-                layout
-            )
+        val (quotas, others) = selected.partition { it.name in layout.firstPageQuotas }
+        others.forEach { descriptor ->
+            general(context, fragmentManager, cfg.findByName(descriptor.name), screen,
+                descriptor, store, save, layout)
         }
+        if (quotas.isEmpty()) return
+        if (!quotaPage) {
+            screen.addPreference(Preference(context).apply {
+                key = "first_page_quotas"
+                setTitle(R.string.pinyin_config_first_page_quotas)
+                isIconSpaceReserved = false
+                setOnPreferenceClickListener {
+                    onSectionClick?.invoke(layout.quotaSectionIndex)
+                    true
+                }
+            })
+            return
+        }
+        screen.addPreference(Preference(context).apply {
+            setSummary(R.string.pinyin_config_first_page_quota_summary)
+            isIconSpaceReserved = false
+            isSelectable = false
+        })
+        quotas.forEach { descriptor ->
+            general(context, fragmentManager, cfg.findByName(descriptor.name), screen,
+                descriptor, store, save, layout)
+        }
+        screen.addPreference(Preference(context).apply {
+            key = "restore_first_page_quotas"
+            setTitle(R.string.pinyin_config_restore_quota_defaults)
+            isIconSpaceReserved = false
+            setOnPreferenceClickListener {
+                quotas.forEach { option ->
+                    val control = screen.findPreference<DialogSeekBarPreference>(option.name)
+                    if (control != null && control.value != control.default) control.setValue(control.default)
+                }
+                true
+            }
+        })
     }
 
     private fun ConfigLayout?.booleanAliases(): Map<String, Pair<String, String>> =
@@ -472,6 +502,9 @@ object PreferenceScreenFactory {
                 if (min != null && max != null && max - min <= 100) {
                     DialogSeekBarPreference(context).apply {
                         summaryProvider = DialogSeekBarPreference.SimpleSummaryProvider
+                        if (layout != null && descriptor.name in layout.firstPageQuotas) {
+                            defaultLabel = context.getString(R.string.pinyin_config_quota_unlimited)
+                        }
                         descriptor.defaultValue?.let { setDefaultValue(it) }
                         this.min = min
                         this.max = max

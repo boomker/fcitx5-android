@@ -1576,4 +1576,13 @@
     <string name="rime_data_directory_deployed">Rime-Daten bereitgestellt</string>
     <string name="rime_data_directory_operation_failed">Das Rime-Datenverzeichnis konnte nicht aktualisiert werden.</string>
     <string name="rime_data_directory_duplicate_name">Ein Verzeichnis mit diesem Namen ist bereits vorhanden.</string>
+    <string name="pinyin_config_quota_unlimited">Unbegrenzt</string>
+    <string name="pinyin_config_first_page_quotas">Kandidatenlimits der ersten Seite</string>
+    <string name="pinyin_config_first_page_quota_summary">Maximale Zahl passender Kandidaten auf der ersten Seite. -1 bedeutet Unbegrenzt. 0 verschiebt alle passenden Kandidaten auf spätere Seiten. Zurückgestellte Kandidaten bleiben beim Blättern verfügbar.</string>
+    <string name="pinyin_config_symbol_quota">Emojis und Symbole</string>
+    <string name="pinyin_config_mixed_english_quota">Englisch mit Pinyin</string>
+    <string name="pinyin_config_abbreviation_quota">Shuangpin-Abkürzungen</string>
+    <string name="pinyin_config_correction_quota">Shuangpin-Korrekturen</string>
+    <string name="pinyin_config_two_key_word_quota">Chinesische Wörter bei zweistelligem Shuangpin</string>
+    <string name="pinyin_config_restore_quota_defaults">Standardwerte wiederherstellen</string>
 </resources>
