@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.fxboomk.fcitx5.android.core.CandidateAction
 import org.fxboomk.fcitx5.android.core.FcitxEvent
@@ -87,6 +88,11 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
 
     final override fun onCreateView(): View {
         candidateLayout = onCreateCandidateLayout().apply {
+            recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (dx != 0 || dy != 0) inputView.dismissExpandedCandidateActions(recyclerView)
+                }
+            })
             scrollableTabs.apply {
                 adapter = tabsAdapter
                 layoutManager = verticalLayoutManager()
@@ -199,7 +205,10 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
         }
         updateTabs(fcitx.runImmediately { inputPanelCached })
         offsetJob = service.lifecycleScope.launch {
-            horizontalCandidate.expandedCandidateRow.collect { row ->
+            // A menu highlight can relayout the horizontal row. Refreshing the same
+            // page would recycle the pressed anchor and immediately dismiss its menu.
+            horizontalCandidate.expandedCandidateRow.distinctUntilChanged().collect { row ->
+                inputView.dismissExpandedCandidateActions(candidateLayout.recyclerView)
                 if (row.offset <= 0 && !horizontalCandidate.hasNativeCandidates() && !shouldKeepExpandedForAiSuggestion()) {
                     windowManager.attachWindow(KeyboardWindow)
                 } else {
@@ -256,6 +265,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     }
 
     override fun onDetached() {
+        inputView.dismissExpandedCandidateActions(candidateLayout.recyclerView)
         shownPanel = null
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesDetached,

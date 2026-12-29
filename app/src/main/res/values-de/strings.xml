@@ -811,6 +811,9 @@
     <string name="candidate_card_copied">Details kopiert</string>
     <string name="candidate_blocked">„%1$s“ blockiert</string>
     <string name="search_blocked_words">Blockierte Wörter suchen</string>
+    <string name="blocked_word_original">Blockiertes Wort</string>
+    <string name="edit_blocked_word">Blockiertes Wort bearbeiten</string>
+    <string name="delete_blocked_word_confirm">Blockierregel für „%1$s“ löschen?</string>
     <string name="add_blocked_word">Wort blockieren</string>
     <string name="blocked_word_hint">Wörter durch Kommas oder Zeilenumbrüche trennen</string>
     <string name="blocked_file_hint">UTF-8, bis 1 MiB und 50.000 Wörter. Wort und Ersetzung mit Tab trennen oder CSV mit der Kopfzeile word,replacement verwenden.</string>

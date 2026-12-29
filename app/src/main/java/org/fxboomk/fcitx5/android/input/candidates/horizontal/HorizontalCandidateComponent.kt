@@ -281,7 +281,8 @@ class HorizontalCandidateComponent :
     private var expandedAiSuggestions: List<String> = emptyList()
     private val rowWindowHistory = ArrayDeque<RowWindow>()
 
-    private data class NativeCandidateSnapshot(
+    // Identity distinguishes new candidate generations even when the row indices match.
+    internal class NativeCandidateSnapshot(
         val candidates: Array<CandidateWord> = emptyArray(),
         val total: Int = 0,
         val indexOffset: Int = 0,
@@ -343,6 +344,7 @@ class HorizontalCandidateComponent :
     )
 
     internal data class ExpandedCandidateRow(
+        val source: NativeCandidateSnapshot? = null,
         val offset: Int = 0,
         val excludedIndices: Set<Int> = emptySet(),
         val visibleIndices: List<Int> = emptyList(),
@@ -409,7 +411,9 @@ class HorizontalCandidateComponent :
     private fun refreshExpanded() {
         val visibleIndices = (0 until minOf(displayedNativeCount, adapter.candidates.size)).map(::nativeIndexAt)
         _expandedCandidateRow.tryEmit(
-            ExpandedCandidateRow(nextNativeCandidateStart, excludedNativeCandidateIndices, visibleIndices)
+            ExpandedCandidateRow(
+                nativeCandidateSnapshot, nextNativeCandidateStart, excludedNativeCandidateIndices, visibleIndices,
+            )
         )
         bar.syncExpandedCandidateState(hasExpandableCandidates = hasExpandableCandidates)
     }

@@ -372,6 +372,9 @@
     <string name="candidate_card_copied">Сведения скопированы</string>
     <string name="candidate_blocked">«%1$s» заблокировано</string>
     <string name="search_blocked_words">Поиск заблокированных слов</string>
+    <string name="blocked_word_original">Заблокированное слово</string>
+    <string name="edit_blocked_word">Изменить заблокированное слово</string>
+    <string name="delete_blocked_word_confirm">Удалить правило блокировки для «%1$s»?</string>
     <string name="add_blocked_word">Заблокировать слово</string>
     <string name="blocked_word_hint">Разделяйте слова запятыми или переносами строк</string>
     <string name="blocked_file_hint">UTF-8, до 1 МиБ и 50 000 слов. Отделите замену от слова табуляцией или используйте CSV с заголовком word,replacement.</string>

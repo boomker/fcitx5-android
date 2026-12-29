@@ -230,6 +230,82 @@ class BlockedCandidatePersistenceTest {
     }
 
     @Test
+    fun singleEditRejectsConflictsAndFailedWritesWithoutLosingTheOriginal() = withBlockFile { file ->
+        val original = BlockedWordReplacement("旧值", true)
+        val changed = BlockedWordReplacement("新值", false)
+        assertTrue(addBlockedCandidates("pinyin", true, true, listOf("原词", "已有"), mapOf("原词" to original)))
+        assertTrue(addBlockedCandidate("shuangpin-xiaohe", false, "原词"))
+        val saved = file.readBytes()
+        val revision = getBlockedWordRevision()
+        assertFalse(editBlockedWord("pinyin", false, "原词", listOf("已有"), changed))
+        assertFalse(editBlockedWord("pinyin", false, "已有", listOf("原词"), null))
+        assertFalse(editBlockedWord("pinyin", false, "不存在", listOf("新词"), changed))
+        assertFalse(editBlockedWord("pinyin", false, "原词", listOf(""), changed))
+        assertFalse(editBlockedWord("pinyin", false, "原词", listOf("新词"), BlockedWordReplacement("X".repeat(4097), true)))
+        assertTrue(saved.contentEquals(file.readBytes()))
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(editBlockedWord("pinyin", false, "原词", listOf("新词"), changed))
+            assertEquals(revision, getBlockedWordRevision())
+            assertEquals(mapOf("原词" to original), getBlockedWordReplacements("pinyin", false))
+            assertEquals(listOf("原词", "已有"), getBlockedCandidates("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(editBlockedWord("pinyin", false, "原词", listOf("新词"), changed))
+        assertEquals(revision + 1, getBlockedWordRevision())
+        reloadConfig()
+        assertEquals(listOf("已有", "新词"), getBlockedCandidates("pinyin", false))
+        assertEquals(mapOf("新词" to changed), getBlockedWordReplacements("pinyin", false))
+        assertEquals(mapOf("原词" to original), getBlockedWordReplacements("pinyin", true))
+        assertEquals(listOf("原词"), getBlockedCandidates("shuangpin-xiaohe", false))
+        assertTrue(editBlockedWord("pinyin", false, "新词", listOf("恢复"), null))
+        reloadConfig()
+        assertEquals(listOf("已有", "恢复"), getBlockedCandidates("pinyin", false))
+        assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+    }
+
+    @Test
+    fun splittingOneRuleIsAtomicAndCanRetainTheOriginal() = withBlockFile { file ->
+        val initial = BlockedWordReplacement("原值", false)
+        val shared = BlockedWordReplacement(" X,🙂 ", true)
+        assertTrue(addBlockedCandidates("pinyin", true, true, listOf("原词", "已有"), mapOf("原词" to initial)))
+        val saved = file.readBytes()
+        val revision = getBlockedWordRevision()
+        assertFalse(editBlockedWord("pinyin", false, "原词", emptyList(), null))
+        assertFalse(editBlockedWord("pinyin", false, "原词", listOf("新词", "已有"), shared))
+        assertFalse(editBlockedWord("pinyin", false, "已有", listOf("新词", "原词"), null))
+        assertFalse(editBlockedWord("pinyin", false, "原词", (1..2048).map(Int::toString),
+            BlockedWordReplacement("X".repeat(4096), true)))
+        assertEquals(revision, getBlockedWordRevision())
+        assertTrue(saved.contentEquals(file.readBytes()))
+        val targets = listOf("原词", "emoji", "测🙂", "中文，逗号")
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        try {
+            assertFalse(editBlockedWord("pinyin", false, "原词", targets, shared))
+            assertEquals(revision, getBlockedWordRevision())
+            assertEquals(mapOf("原词" to initial), getBlockedWordReplacements("pinyin", false))
+        } finally {
+            assertTrue(file.delete())
+            file.writeBytes(saved)
+        }
+        assertTrue(editBlockedWord("pinyin", false, "原词", targets, shared))
+        assertEquals(revision + 1, getBlockedWordRevision())
+        reloadConfig()
+        assertEquals((targets + "已有").sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(targets.associateWith { shared }, getBlockedWordReplacements("pinyin", false))
+        assertTrue(editBlockedWord("pinyin", false, "原词", listOf("原词", "甲"), null))
+        assertTrue(editBlockedWord("pinyin", false, "甲", listOf("乙", "丙"), null))
+        reloadConfig()
+        assertEquals((targets + listOf("已有", "乙", "丙")).sorted(), getBlockedCandidates("pinyin", false))
+        assertEquals(targets.drop(1).associateWith { shared }, getBlockedWordReplacements("pinyin", false))
+        assertEquals(mapOf("原词" to initial), getBlockedWordReplacements("pinyin", true))
+    }
+
+    @Test
     fun replacementValidationAndFailedSaveKeepRules() = withBlockFile { file ->
         assertTrue(addBlockedCandidate("pinyin", false, "肏"))
         val original = BlockedWordReplacement("X", false)

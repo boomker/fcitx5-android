@@ -12,6 +12,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.allViews
+import androidx.fragment.app.DialogFragment
 import androidx.navigation.fragment.NavHostFragment
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -231,12 +233,109 @@ class BlockedWordsSettingsTest {
                     assertTrue(searchPosition[1] + searchBar.height <= editPosition[1])
                     assertTrue(editPosition[1] + edit.height <= listPosition[1])
                     for (i in 0 until recycler.childCount) {
-                        val row = recycler.getChildAt(i)
+                        val item = recycler.getChildAt(i)
+                        val row = item.findViewById<View>(R.id.blocked_word)
                         assertTrue(row is TextView && row !is MaterialCheckBox && !row.isClickable)
+                        val button = item.allViews.filterIsInstance<MaterialButton>().single()
+                        assertEquals(R.id.edit_blocked_word, button.id)
+                        assertTrue(button.text.isEmpty() && button.icon != null)
+                        assertEquals(host.getString(R.string.edit_blocked_word), button.contentDescription.toString())
+                        val minTarget = (48 * button.resources.displayMetrics.density + 0.5f).toInt()
+                        assertTrue(button.width >= minTarget && button.height >= minTarget)
+                        assertEquals(0, button.iconPadding)
+                        assertEquals(requireNotNull(edit.iconTint).defaultColor, requireNotNull(button.iconTint).defaultColor)
+                        assertTrue(button.isShown && button.isEnabled && button.isClickable && button.left >= row.right)
                     }
                     true
                 }
             }
+            fun editWord(index: Int, word: String): AlertDialog {
+                checkBrowsing(index)
+                return onMain {
+                    val row = requireNotNull(list(index)?.findViewHolderForAdapterPosition(titles(index).indexOf(word)))
+                    assertTrue(row.itemView.allViews.filterIsInstance<MaterialButton>().single().performClick())
+                    val manager = requireNotNull(current()).childFragmentManager
+                    manager.executePendingTransactions()
+                    manager.fragments.filterIsInstance<DialogFragment>().single().requireDialog() as AlertDialog
+                }
+            }
+            fun AlertDialog.originalWord() = requireNotNull(findViewById<EditText>(R.id.blocked_word_original))
+            fun AlertDialog.replacement() = requireNotNull(findViewById<EditText>(R.id.blocked_word_replacement_input))
+            fun AlertDialog.phrases() = requireNotNull(findViewById<MaterialCheckBox>(R.id.blocked_word_replacement_in_phrases))
+            onMain { search.setQuery("你好", false) }
+            await { titles(0) == listOf("你好") }
+            val single = editWord(0, "你好")
+            onMain {
+                assertEquals("你好", single.originalWord().text.toString())
+                single.originalWord().setText("好")
+                single.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            await { single.isShowing && single.originalWord().error != null }
+            onMain {
+                single.originalWord().setText("你好啊")
+                single.replacement().setText("替换")
+                val phrases = single.phrases()
+                assertTrue(phrases.isEnabled && !phrases.isChecked)
+                phrases.performClick()
+                assertTrue(phrases.isChecked)
+                assertTrue(single.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { !single.isShowing && titles(0) == listOf("你好啊") }
+            val restoreWord = editWord(0, "你好啊")
+            onMain {
+                assertEquals("你好", search.query.toString())
+                val originalLabel = requireNotNull(restoreWord.findViewById<TextView>(R.id.blocked_word_original_label))
+                val replacementLabel = requireNotNull(restoreWord.findViewById<TextView>(R.id.blocked_word_replacement_label))
+                assertTrue(originalLabel.isShown && replacementLabel.isShown)
+                assertEquals(host.getString(R.string.blocked_word_original), originalLabel.text.toString())
+                assertEquals(host.getString(R.string.blocked_word_replacement_hint), replacementLabel.text.toString())
+                assertEquals(restoreWord.originalWord().id, originalLabel.labelFor)
+                assertEquals(restoreWord.replacement().id, replacementLabel.labelFor)
+                assertTrue(restoreWord.originalWord().hint.isNullOrEmpty() && restoreWord.replacement().hint.isNullOrEmpty())
+                assertEquals("你好啊", restoreWord.originalWord().text.toString())
+                assertEquals("替换", restoreWord.replacement().text.toString())
+                assertTrue(restoreWord.phrases().isChecked)
+                val help = requireNotNull(restoreWord.findViewById<TextView>(R.id.blocked_word_separator_help))
+                restoreWord.originalWord().text.clear()
+                assertTrue(originalLabel.isShown && help.isShown)
+                assertEquals(host.getString(R.string.blocked_word_hint), help.text.toString())
+                restoreWord.originalWord().setText("你好")
+                assertTrue(!help.isShown)
+                restoreWord.replacement().setText("")
+                assertTrue(!restoreWord.phrases().isEnabled)
+                assertTrue(restoreWord.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { !restoreWord.isShowing && titles(0) == listOf("你好") }
+            onMain { search.setQuery("", false) }
+            await { titles(0) == listOf("你好", "好") }
+            select(1)
+            await { titles(1) == listOf("好") }
+            val predictionEdit = editWord(1, "好")
+            onMain {
+                assertEquals("好", predictionEdit.originalWord().text.toString())
+                predictionEdit.replacement().setText("预测")
+                assertTrue(predictionEdit.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await {
+                !predictionEdit.isShowing && list(1)?.findViewHolderForAdapterPosition(0)?.itemView
+                    ?.findViewById<TextView>(R.id.blocked_word)?.text?.toString() ==
+                    host.getString(R.string.blocked_word_replacement_display, "预测", "好")
+            }
+            connection.runOnReady {
+                assertTrue(getBlockedWordReplacements("pinyin", false).isEmpty())
+                assertEquals(mapOf("好" to BlockedWordReplacement("预测", false)),
+                    getBlockedWordReplacements("pinyin", true))
+                assertTrue(getBlockedWordReplacements("shuangpin-xiaohe", false).isEmpty())
+            }
+            val clearPrediction = editWord(1, "好")
+            onMain {
+                assertEquals("预测", clearPrediction.replacement().text.toString())
+                clearPrediction.replacement().setText("")
+                assertTrue(clearPrediction.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { !clearPrediction.isShowing }
+            connection.runOnReady { assertTrue(getBlockedWordReplacements("pinyin", true).isEmpty()) }
+            select(0)
             fun startEditing(index: Int) {
                 checkBrowsing(index)
                 onMain {
@@ -263,7 +362,7 @@ class BlockedWordsSettingsTest {
                     assertTrue(invert(index).isEnabled && cancel(index).isEnabled)
                 }
             }
-            fun toggle(index: Int, word: String, checked: Boolean) {
+            fun toggle(index: Int, word: String, checked: Boolean, label: String = word) {
                 await {
                     if (!selected(index)) return@await false
                     val recycler = list(index) ?: return@await false
@@ -272,7 +371,7 @@ class BlockedWordsSettingsTest {
                     if (position < 0) return@await false
                     val row = recycler.findViewHolderForAdapterPosition(position)?.itemView
                         as? MaterialCheckBox ?: return@await false
-                    assertEquals(word, row.text.toString())
+                    assertEquals(label, row.text.toString())
                     assertTrue(row.isShown && row.performClick())
                     assertEquals(checked, row.isChecked)
                     true
@@ -286,7 +385,8 @@ class BlockedWordsSettingsTest {
                     .requireDialog() as AlertDialog
             }
             fun rowText(position: Int) =
-                (list(0)?.findViewHolderForAdapterPosition(position)?.itemView as? TextView)?.text?.toString()
+                list(0)?.findViewHolderForAdapterPosition(position)?.itemView
+                    ?.findViewById<TextView>(R.id.blocked_word)?.text?.toString()
             startEditing(0)
             toggle(0, "好", true)
             val createRule = replacementDialog()
@@ -295,6 +395,11 @@ class BlockedWordsSettingsTest {
                 val phrases = requireNotNull(createRule.findViewById<MaterialCheckBox>(
                     R.id.blocked_word_replacement_in_phrases
                 ))
+                assertTrue(createRule.findViewById<View>(R.id.blocked_word_original_label)?.isShown == false)
+                assertTrue(createRule.findViewById<View>(R.id.blocked_word_replacement_label)?.isShown == false)
+                assertEquals(View.NO_ID, createRule.findViewById<View>(R.id.blocked_word_replacement_label)?.labelFor)
+                assertEquals(host.getString(R.string.blocked_word_replacement_hint), input.hint.toString())
+                assertTrue(createRule.findViewById<View>(R.id.blocked_word_separator_help)?.isShown == false)
                 val save = createRule.getButton(AlertDialog.BUTTON_POSITIVE)
                 assertTrue(input.text.isEmpty() && !phrases.isChecked && !phrases.isEnabled && !save.isEnabled)
                 input.setText("X")
@@ -640,8 +745,75 @@ class BlockedWordsSettingsTest {
                 assertEquals(listOf(host.getString(R.string.no_blocked_words)), titles(0))
                 assertEquals(listOf("自定义"), titles(1))
             }
+            val split = editWord(1, "自定义")
+            onMain {
+                val save = split.getButton(AlertDialog.BUTTON_POSITIVE)
+                split.originalWord().setText(", ,\n,")
+                assertTrue(!save.isEnabled)
+                split.originalWord().setText(" 自定义, emoji,测🙂, ,emoji\r\n中文，逗号\n")
+                split.replacement().setText(" X,🙂 ")
+                split.phrases().performClick()
+                assertTrue(split.phrases().isChecked && save.isEnabled && save.performClick())
+            }
+            val splitWords = listOf("自定义", "emoji", "测🙂", "中文，逗号").sorted()
+            await { !split.isShowing && titles(1) == splitWords }
+            val sharedRule = BlockedWordReplacement(" X,🙂 ", true)
             connection.runOnReady {
                 reloadConfig()
+                assertEquals(splitWords.associateWith { sharedRule }, getBlockedWordReplacements(custom, true))
+                assertTrue(getBlockedCandidates(custom, false).isEmpty())
+            }
+            val multiEdit = editWord(1, "emoji")
+            onMain {
+                assertEquals(sharedRule.text, multiEdit.replacement().text.toString())
+                assertTrue(multiEdit.phrases().isChecked)
+                multiEdit.originalWord().setText("未保存,测🙂")
+                assertTrue(multiEdit.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { multiEdit.isShowing && multiEdit.originalWord().error != null }
+            connection.runOnReady {
+                assertEquals(splitWords.associateWith { sharedRule }, getBlockedWordReplacements(custom, true))
+            }
+            onMain {
+                multiEdit.originalWord().setText(" 一, 二 ,一\n")
+                multiEdit.replacement().setText("")
+                assertTrue(multiEdit.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            val afterSplit = (splitWords - "emoji" + listOf("一", "二")).sorted()
+            await { !multiEdit.isShowing && titles(1) == afterSplit }
+            connection.runOnReady {
+                reloadConfig()
+                assertEquals(afterSplit, getBlockedCandidates(custom, true))
+                assertEquals((splitWords - "emoji").associateWith { sharedRule }, getBlockedWordReplacements(custom, true))
+            }
+            startEditing(1)
+            onMain { assertTrue(selectAll(1).performClick()) }
+            toggle(1, "自定义", false, host.getString(R.string.blocked_word_replacement_display, sharedRule.text, "自定义"))
+            onMain { assertTrue(remove(1).performClick()) }
+            await { titles(1) == listOf("自定义") }
+            val deletion = editWord(1, "自定义")
+            fun confirmDelete() = onMain {
+                val editor = requireNotNull(current()).childFragmentManager.fragments
+                    .filterIsInstance<BlockedWordsFragment.ReplacementDialog>().single()
+                assertTrue(deletion.getButton(AlertDialog.BUTTON_NEUTRAL).performClick())
+                editor.childFragmentManager.executePendingTransactions()
+                editor.childFragmentManager.fragments.filterIsInstance<DialogFragment>().single()
+                    .requireDialog() as AlertDialog
+            }
+            onMain { deletion.originalWord().setText("未保存") }
+            val cancelled = confirmDelete()
+            onMain {
+                assertTrue(cancelled.findViewById<TextView>(android.R.id.message)?.text.toString().contains("自定义"))
+                assertTrue(cancelled.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            }
+            await { !cancelled.isShowing && deletion.isShowing && titles(1) == listOf("自定义") }
+            connection.runOnReady { assertEquals(listOf("自定义"), getBlockedCandidates(custom, true)) }
+            val confirmed = confirmDelete()
+            onMain { assertTrue(confirmed.getButton(AlertDialog.BUTTON_POSITIVE).performClick()) }
+            await { !deletion.isShowing && titles(1) == listOf(host.getString(R.string.no_blocked_words)) }
+            connection.runOnReady {
+                reloadConfig()
+                assertTrue(getBlockedCandidates(custom, true).isEmpty())
                 assertEquals(regularWords, getBlockedCandidates("pinyin", false))
                 assertEquals(predictedWords, getBlockedCandidates("pinyin", true))
                 assertEquals(listOf("好"), getBlockedCandidates("shuangpin-xiaohe", false))

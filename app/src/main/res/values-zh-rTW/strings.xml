@@ -529,6 +529,9 @@
     <string name="candidate_card_copied">已複製候選詳細</string>
     <string name="candidate_blocked">已封鎖「%1$s」</string>
     <string name="search_blocked_words">搜尋封鎖詞</string>
+    <string name="blocked_word_original">封鎖詞</string>
+    <string name="edit_blocked_word">編輯封鎖詞</string>
+    <string name="delete_blocked_word_confirm">確定刪除「%1$s」的封鎖規則？</string>
     <string name="add_blocked_word">新增封鎖詞</string>
     <string name="blocked_word_hint">多個詞語請用半形逗號或換行分隔</string>
     <string name="blocked_file_hint">UTF-8 文字檔，最多 1 MiB、5 萬個詞。屏蔽詞和替換詞用 Tab 分隔，也可使用含「屏蔽詞,替換詞」標題列的 CSV。</string>

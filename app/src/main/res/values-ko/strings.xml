@@ -804,6 +804,9 @@
     <string name="candidate_card_copied">상세 정보를 복사했습니다</string>
     <string name="candidate_blocked">“%1$s” 차단됨</string>
     <string name="search_blocked_words">차단 단어 검색</string>
+    <string name="blocked_word_original">차단 단어</string>
+    <string name="edit_blocked_word">차단 단어 편집</string>
+    <string name="delete_blocked_word_confirm">“%1$s”의 차단 규칙을 삭제하시겠습니까?</string>
     <string name="add_blocked_word">차단 단어 추가</string>
     <string name="blocked_word_hint">쉼표(,) 또는 줄바꿈으로 단어 구분</string>
     <string name="blocked_file_hint">UTF-8, 최대 1 MiB 및 50,000개 단어. 단어와 대체어를 탭으로 구분하거나 word,replacement 헤더가 있는 CSV를 사용하세요.</string>

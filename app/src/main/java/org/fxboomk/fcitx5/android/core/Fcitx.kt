@@ -343,15 +343,19 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         replacements: Map<String, BlockedWordReplacement> = emptyMap(),
         replacement: BlockedWordReplacement? = null,
         destinations: Int = 0,
+        renameFrom: String? = null,
         prepare: () -> Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         // Deletion and clearing a rule must stay available for legacy data.
-        if (replacement != null && !BlockedWordLimits.valid(words, replacement)) return@withContext false
+        if ((replacement != null || renameFrom != null) && !BlockedWordLimits.valid(words, replacement)) {
+            return@withContext false
+        }
         if (destinations > 0 && !BlockedWordLimits.valid(words, replacements, destinations)) {
             return@withContext false
         }
+        val original = renameFrom?.encodeToByteArray()
         val encoded = Array(words.size) { words[it].encodeToByteArray() }
-        // Only file imports with explicit rules need these two parallel arrays.
+        // Only explicit per-word rules need these two parallel arrays.
         val inPhrases = if (replacements.isEmpty()) null else BooleanArray(words.size)
         val texts = inPhrases?.let { flags ->
             Array(words.size) { index ->
@@ -366,7 +370,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             withContext(NonCancellable) write@{
                 if (!withFcitxContext { prepare() }) return@write false
                 try {
-                    if (!persistBlockedCandidates(encoded, texts, inPhrases)) return@write false
+                    if (!persistBlockedCandidates(encoded, texts, inPhrases, original)) return@write false
                     withFcitxContext { publishBlockedCandidates() }
                     true
                 } finally {
@@ -427,6 +431,22 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         if (replacement != null &&
             (replacement.text.isEmpty() || replacement.text.indexOf('\u0000') >= 0)) return false
         return changeBlockedCandidates(words, replacement = replacement) {
+            prepareFcitxBlockedWordReplacement(
+                scheme.encodeToByteArray(), prediction,
+                replacement?.text?.encodeToByteArray() ?: byteArrayOf(),
+                replacement?.inPhrases ?: false,
+            )
+        }
+    }
+
+    override suspend fun editBlockedWord(
+        scheme: String, prediction: Boolean, original: String, words: List<String>,
+        replacement: BlockedWordReplacement?,
+    ): Boolean {
+        if (original.isEmpty() || '\u0000' in original || words.isEmpty()) return false
+        if (words.singleOrNull() == original) return setBlockedWordReplacement(scheme, prediction, words, replacement)
+        if (words.any { it.isBlank() } || replacement?.text?.isEmpty() == true) return false
+        return changeBlockedCandidates(words, replacement = replacement, renameFrom = original) {
             prepareFcitxBlockedWordReplacement(
                 scheme.encodeToByteArray(), prediction,
                 replacement?.text?.encodeToByteArray() ?: byteArrayOf(),
@@ -750,7 +770,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun persistBlockedCandidates(
-            words: Array<ByteArray>, replacements: Array<ByteArray?>?, inPhrases: BooleanArray?
+            words: Array<ByteArray>, replacements: Array<ByteArray?>?, inPhrases: BooleanArray?,
+            renameFrom: ByteArray?,
         ): Boolean
 
         @JvmStatic

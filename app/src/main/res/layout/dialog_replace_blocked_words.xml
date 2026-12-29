@@ -8,11 +8,50 @@
     android:paddingStart="24dp"
     android:paddingEnd="24dp">
 
-    <EditText
-        android:id="@+id/blocked_word_replacement_input"
+    <TextView
+        android:id="@+id/blocked_word_original_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="@string/blocked_word_replacement_hint"
+        android:labelFor="@+id/blocked_word_original"
+        android:paddingTop="8dp"
+        android:text="@string/blocked_word_original"
+        android:textAppearance="@style/TextAppearance.AppCompat.Body2"
+        android:textColor="@color/blocked_words_accent"
+        android:visibility="gone" />
+
+    <EditText
+        android:id="@id/blocked_word_original"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:importantForAutofill="no"
+        android:inputType="textMultiLine|textNoSuggestions"
+        android:maxLines="4"
+        android:minHeight="48dp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/blocked_word_separator_help"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/blocked_word_hint"
+        android:textAppearance="@style/TextAppearance.AppCompat.Caption"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/blocked_word_replacement_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@+id/blocked_word_replacement_input"
+        android:paddingTop="8dp"
+        android:text="@string/blocked_word_replacement_hint"
+        android:textAppearance="@style/TextAppearance.AppCompat.Body2"
+        android:textColor="@color/blocked_words_accent"
+        android:visibility="gone" />
+
+    <EditText
+        android:id="@id/blocked_word_replacement_input"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:importantForAutofill="no"
         android:inputType="textNoSuggestions"
         android:maxLines="1"

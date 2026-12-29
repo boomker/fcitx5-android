@@ -3,6 +3,7 @@
  */
 package org.fxboomk.fcitx5.android.input.candidates
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,6 +12,8 @@ import android.os.SystemClock
 import android.text.InputType
 import android.text.TextPaint
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
@@ -777,6 +780,126 @@ class CandidateExpansionUiTest {
             choice = holder.itemView
         }
         session.expectCommit("参", choice)
+    }
+
+    @Test
+    fun expandedLongPressKeepsMenuAndHighlightInGrid() = checkExpandedLongPress(ExpandedCandidateStyle.Grid)
+
+    @Test
+    fun expandedLongPressKeepsMenuAndHighlightInFlexbox() = checkExpandedLongPress(ExpandedCandidateStyle.Flexbox)
+
+    private fun checkExpandedLongPress(style: ExpandedCandidateStyle) {
+        val prefs = AppPrefs.getInstance()
+        val layout = prefs.keyboard.expandedCandidateStyle
+        val mode = prefs.candidates.mode
+        val previousLayout = layout.getValue()
+        val previousMode = mode.getValue()
+        try {
+            onMain {
+                layout.setValue(style)
+                mode.setValue(FloatingCandidatesMode.Disabled)
+            }
+            withEditor { session ->
+                session.type("shi")
+                await("settled shi row", diagnostics = { session.rowDiagnostics() }) { session.isLuaRowReady() }
+                val window = session.expand()
+                assertEquals(style.name + "ExpandedCandidateWindow", window.javaClass.simpleName)
+                lateinit var target: CandidateViewHolder
+                var previous: CandidateViewHolder? = null
+                val point = IntArray(2)
+                await("stationary, fully visible $style candidate") {
+                    val list = session.inputView.allViews.filterIsInstance<RecyclerView>()
+                        .firstOrNull { it.adapter === window.adapter } ?: return@await false
+                    // A bound row can still be sliding in from above the keyboard.
+                    val panel = session.wm.view.getChildAt(0) ?: return@await false
+                    if (panel.translationY != 0f || list.isLayoutRequested || list.isAnimating ||
+                        list.hasPendingAdapterUpdates()) return@await false
+                    target = list.findViewHolderForAdapterPosition(1) as? CandidateViewHolder ?: return@await false
+                    val view = target.itemView
+                    val bounds = Rect()
+                    if (!view.isLongClickable || !view.isShown || !view.getLocalVisibleRect(bounds) ||
+                        bounds != Rect(0, 0, view.width, view.height)) return@await false
+                    val location = IntArray(2).also(view::getLocationOnScreen)
+                    val stable = previous === target && location.contentEquals(point)
+                    previous = target
+                    location.copyInto(point)
+                    stable
+                }
+                point[0] += target.itemView.width / 2
+                point[1] += target.itemView.height / 2
+                val highlight = CandidateItemUi::class.java.getDeclaredField("menuHighlight").apply { isAccessible = true }
+                val automation = instrumentation.uiAutomation
+                fun touch(down: Long, action: Int, x: Int, y: Int) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
+                    try {
+                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                        assertTrue(automation.injectInputEvent(event, true))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                val word = target.text
+                fun checkHighlight() {
+                    assertTrue("$style lost the pressed item $word", target.itemView.isAttachedToWindow)
+                    assertEquals(word, target.text)
+                    assertEquals(true, highlight.get(target.ui))
+                    assertTrue(session.visibleHolders().all { highlight.get(it.ui) == false })
+                    assertEquals(word, session.ordinaryMenu()?.menu?.getItem(0)?.title?.toString())
+                }
+                val down = SystemClock.uptimeMillis()
+                touch(down, MotionEvent.ACTION_DOWN, point[0], point[1])
+                try {
+                    SystemClock.sleep(prefs.keyboard.longPressDelay.getValue().toLong() + 350)
+                    instrumentation.waitForIdleSync()
+                    onMain { checkHighlight() }
+                } finally {
+                    touch(down, MotionEvent.ACTION_UP, point[0], point[1])
+                }
+                automation.waitForIdle(300, 3000)
+                lateinit var details: String
+                onMain {
+                    checkHighlight()
+                    details = session.inputView.context.getString(R.string.candidate_card_details)
+                    assertEquals(details, session.ordinaryMenu()?.menu?.getItem(1)?.title?.toString())
+                }
+                // The editor can remain the active accessibility window while the IME menu is visible.
+                val bounds = Rect()
+                val settings = requireNotNull(automation.serviceInfo)
+                val flags = settings.flags
+                try {
+                    settings.flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                    automation.serviceInfo = settings
+                    val deadline = SystemClock.uptimeMillis() + 5000
+                    while (bounds.isEmpty && SystemClock.uptimeMillis() < deadline) {
+                        sequenceOf(automation.rootInActiveWindow)
+                            .plus(automation.windows.asSequence().map { it.root })
+                            .filterNotNull()
+                            .flatMap { it.findAccessibilityNodeInfosByText(details).asSequence() }
+                            .firstOrNull { it.isVisibleToUser && it.text?.toString() == details }
+                            ?.getBoundsInScreen(bounds)
+                        if (bounds.isEmpty) SystemClock.sleep(50)
+                    }
+                } finally {
+                    settings.flags = flags
+                    automation.serviceInfo = settings
+                }
+                assertFalse("Missing $style details action: $details", bounds.isEmpty)
+                val tap = SystemClock.uptimeMillis()
+                touch(tap, MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY())
+                touch(tap, MotionEvent.ACTION_UP, bounds.centerX(), bounds.centerY())
+                val info = BaseInputView::class.java.getDeclaredField("candidateInfoPopup").apply { isAccessible = true }
+                await("opened $style details and restored highlight") {
+                    session.ordinaryMenu() == null && highlight.get(target.ui) == null &&
+                        (info.get(session.inputView) as? CandidateInfoPopup)?.isShowing == true
+                }
+                onMain { (info.get(session.inputView) as CandidateInfoPopup).dismiss() }
+            }
+        } finally {
+            onMain {
+                layout.setValue(previousLayout)
+                mode.setValue(previousMode)
+            }
+        }
     }
 
     @Test
@@ -1919,9 +2042,11 @@ class CandidateExpansionUiTest {
                 .filter { it.text.isNotEmpty() }
         }
 
+        fun ordinaryMenu() = BaseInputView::class.java.getDeclaredField("candidateActionMenu")
+            .apply { isAccessible = true }.get(inputView) as PopupMenu?
+
         fun dismissOrdinaryMenu() {
-            (BaseInputView::class.java.getDeclaredField("candidateActionMenu").apply { isAccessible = true }
-                .get(inputView) as PopupMenu?)?.dismiss()
+            ordinaryMenu()?.dismiss()
         }
 
         fun capture(filename: String) {

@@ -810,6 +810,9 @@
     <string name="candidate_card_copied">Detalles copiados</string>
     <string name="candidate_blocked">Se bloqueó «%1$s»</string>
     <string name="search_blocked_words">Buscar palabras bloqueadas</string>
+    <string name="blocked_word_original">Palabra bloqueada</string>
+    <string name="edit_blocked_word">Editar palabra bloqueada</string>
+    <string name="delete_blocked_word_confirm">¿Eliminar la regla de bloqueo de «%1$s»?</string>
     <string name="add_blocked_word">Añadir palabra bloqueada</string>
     <string name="blocked_word_hint">Separa las palabras con comas o saltos de línea</string>
     <string name="blocked_file_hint">UTF-8, hasta 1 MiB y 50.000 palabras. Separa la palabra y el reemplazo con un tabulador o usa CSV con la cabecera word,replacement.</string>

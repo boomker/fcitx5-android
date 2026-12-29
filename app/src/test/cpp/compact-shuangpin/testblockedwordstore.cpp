@@ -63,9 +63,49 @@ int main() {
         FCITX_ASSERT(restored.lookup(word) && *restored.lookup(word) == rule);
     }
 
+    update.replacement = BlockedCandidateUpdate::Replacement{"", false};
+    update.selection = {"保留"};
+    FCITX_ASSERT(!store.save(update, {}, "新词"));
+    FCITX_ASSERT(!store.save(update, {}, "b1"));
+    update.selection = {"改名"};
+    update.replacement = BlockedCandidateUpdate::Replacement{"Y", true};
+    FCITX_ASSERT(store.save(update, {}, "b1"));
+    FCITX_ASSERT(!store.snapshot()->at(scope).lookup("b1"));
+    FCITX_ASSERT(store.snapshot()->at(scope).lookup("改名")->text == "Y");
+    FCITX_ASSERT(restored.lookup("b1"));
+    update.selection.clear();
+    update.replacement = BlockedCandidateUpdate::Replacement{"X,🙂", true};
+    const auto beforeSplit = store.snapshot();
+    FCITX_ASSERT(!store.save(update, {}, "改名"));
+    update.selection = {"新目标", "保留"};
+    FCITX_ASSERT(!store.save(update, {}, "改名"));
+    FCITX_ASSERT(store.snapshot() == beforeSplit);
+    update.selection = {"改名", "新目标"};
+    FCITX_ASSERT(store.save(update, {}, "改名"));
+    for (const auto &target : update.selection) {
+        const auto *rule = store.snapshot()->at(scope).lookup(target);
+        FCITX_ASSERT(rule && *rule == *update.replacement);
+    }
+    update.replacement = BlockedCandidateUpdate::Replacement{"", false};
+    update.selection = {"新目标", "再追加"};
+    FCITX_ASSERT(store.save(update, {}, "新目标"));
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("新目标"));
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("再追加"));
+    update.selection = {"分词一", "分词二"};
+    FCITX_ASSERT(store.save(update, {}, "再追加"));
+    BlockedWordStore reread;
+    reread.load(path);
+    FCITX_ASSERT(!reread.snapshot()->at(scope).hidden("再追加"));
+    FCITX_ASSERT(reread.snapshot()->at(scope).hidden("分词一"));
+    FCITX_ASSERT(reread.snapshot()->at(scope).hidden("分词二"));
     const auto lastGood = store.snapshot();
     fsys::remove(file);
     fsys::create_directory(file);
+    update.selection = {"失败"};
+    FCITX_ASSERT(!store.save(update, {}, "改名"));
+    FCITX_ASSERT(store.snapshot() == lastGood);
+    update.replacement.reset();
+    update.add = false;
     update.selection = {"新词"};
     FCITX_ASSERT(!store.save(update, {}));
     FCITX_ASSERT(store.snapshot() == lastGood);

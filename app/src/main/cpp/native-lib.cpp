@@ -760,9 +760,10 @@ public:
 
     // Serialized by Fcitx.blockedCandidateMutex through publication and cleanup.
     bool persistBlockedCandidates(BlockedCandidateUpdate::Selection selection,
-                                  BlockedCandidateUpdate::Replacements replacements) {
+                                  BlockedCandidateUpdate::Replacements replacements,
+                                  const std::string &renameFrom) {
         if (!selection.empty()) blockedUpdate_.selection = std::move(selection);
-        return blockedStore_.save(blockedUpdate_, replacements);
+        return blockedStore_.save(blockedUpdate_, replacements, renameFrom);
     }
 
     void publishBlockedCandidates() {
@@ -1801,7 +1802,8 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_prepareFcitxBlockedCandidates(
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(
-        JNIEnv *env, jclass, jobjectArray words, jobjectArray replacements, jbooleanArray inPhrases) {
+        JNIEnv *env, jclass, jobjectArray words, jobjectArray replacements, jbooleanArray inPhrases,
+        jbyteArray renameFrom) {
     // Decode and deduplicate the batch on IO, not on the key event dispatcher.
     try {
         BlockedCandidateUpdate::Selection selection;
@@ -1832,7 +1834,9 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_persistBlockedCandidates(
             }
             selection.insert(std::move(word));
         }
-        return Fcitx::Instance().persistBlockedCandidates(std::move(selection), std::move(rules));
+        const auto original = renameFrom ? utf8FromByteArray(env, renameFrom) : std::string{};
+        if (renameFrom && (original.empty() || original.find('\0') != std::string::npos)) return false;
+        return Fcitx::Instance().persistBlockedCandidates(std::move(selection), std::move(rules), original);
     } catch (const std::exception &error) {
         FCITX_ERROR() << "Failed to persist blocked candidates: " << error.what();
         return false;

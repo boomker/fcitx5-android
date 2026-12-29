@@ -161,7 +161,8 @@ public:
     }
 
     bool save(const BlockedCandidateUpdate &update,
-              const BlockedCandidateUpdate::Replacements &imported) {
+              const BlockedCandidateUpdate::Replacements &imported,
+              const std::string &renameFrom = {}) {
         if (update.scopes.empty()) return false;
         constexpr size_t maxBytes = 8 * 1024 * 1024;
         constexpr size_t maxWords = 250000;
@@ -174,7 +175,7 @@ public:
         for (const auto &[word, rule] : imported) {
             if (!admit(word, rule.text.size())) return false;
         }
-        if (update.add || (update.replacement && !update.replacement->text.empty())) {
+        if (update.add || !renameFrom.empty() || (update.replacement && !update.replacement->text.empty())) {
             for (const auto &word : update.selection) {
                 if (!admit(word, update.replacement ? update.replacement->text.size() : 0)) return false;
             }
@@ -187,6 +188,21 @@ public:
             const auto oldCount = list.hiddenCount + list.replacementCount;
             BlockedEditor editor(list);
             bool edited = false;
+            if (!renameFrom.empty()) {
+                // Validate the entire edit against one snapshot before modifying either shard.
+                if (update.add || !update.replacement || update.scopes.size() != 1 ||
+                    update.selection.empty() || !imported.empty() ||
+                    (!list.hidden(renameFrom) && !list.lookup(renameFrom))) return false;
+                for (const auto &target : update.selection) {
+                    if (target != renameFrom && (list.hidden(target) || list.lookup(target))) return false;
+                }
+                if (!update.selection.contains(renameFrom)) {
+                    auto &part = editor.edit(renameFrom);
+                    part.hidden.erase(renameFrom);
+                    part.replacements.erase(renameFrom);
+                    edited = true;
+                }
+            }
             auto assign = [&](const std::string &word, const auto &value) {
                 const auto *old = list.lookup(word);
                 if (old && *old == value) return;
@@ -200,7 +216,7 @@ public:
                 const bool hidden = list.hidden(word);
                 const bool replaced = list.lookup(word);
                 if (update.replacement) {
-                    if (!hidden && !replaced) return false;
+                    if (renameFrom.empty() && !hidden && !replaced) return false;
                     if (!update.replacement->text.empty()) {
                         assign(word, *update.replacement);
                         continue;

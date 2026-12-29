@@ -108,6 +108,11 @@ object FcitxDaemon {
                 replacement: BlockedWordReplacement?,
             ) = realFcitx.setBlockedWordReplacement(scheme, prediction, words, replacement)
 
+            override suspend fun editBlockedWord(
+                scheme: String, prediction: Boolean, original: String, words: List<String>,
+                replacement: BlockedWordReplacement?,
+            ) = realFcitx.editBlockedWord(scheme, prediction, original, words, replacement)
+
             override suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String) =
                 realFcitx.addBlockedCandidate(scheme, prediction, text)
 

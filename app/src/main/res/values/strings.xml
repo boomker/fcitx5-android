@@ -836,6 +836,9 @@
     <string name="candidate_card_copied">Details copied</string>
     <string name="candidate_blocked">Blocked “%1$s”</string>
     <string name="search_blocked_words">Search blocked words</string>
+    <string name="blocked_word_original">Blocked word</string>
+    <string name="edit_blocked_word">Edit blocked word</string>
+    <string name="delete_blocked_word_confirm">Delete the rule for “%1$s”?</string>
     <string name="add_blocked_word">Add blocked word</string>
     <string name="blocked_word_hint">Separate words with commas or new lines</string>
     <string name="blocked_file_hint">UTF-8 · Up to 1 MiB and 50,000 words. Separate a word and its replacement with a tab, or use CSV with a word,replacement header.</string>

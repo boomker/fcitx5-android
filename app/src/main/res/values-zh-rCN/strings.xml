@@ -644,6 +644,9 @@
     <string name="candidate_card_copied">已复制候选详细</string>
     <string name="candidate_blocked">已屏蔽“%1$s”</string>
     <string name="search_blocked_words">搜索屏蔽词</string>
+    <string name="blocked_word_original">屏蔽词</string>
+    <string name="edit_blocked_word">编辑屏蔽词</string>
+    <string name="delete_blocked_word_confirm">确定删除“%1$s”的屏蔽规则？</string>
     <string name="add_blocked_word">添加屏蔽词</string>
     <string name="blocked_word_hint">多个字词用英文逗号或换行分隔</string>
     <string name="blocked_file_hint">UTF-8 文本，最多 1 MiB、5 万个词。屏蔽词和替换词用 Tab 分隔，也可使用带「屏蔽词,替换词」表头的 CSV。</string>

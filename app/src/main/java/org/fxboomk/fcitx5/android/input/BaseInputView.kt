@@ -162,6 +162,15 @@ abstract class BaseInputView(
         clearMenuHighlight(view)
     }
 
+    internal fun dismissExpandedCandidateActions(list: ViewGroup) {
+        menuAnchor?.takeIf { it.parent === list }?.let { anchor ->
+            cancelCandidateActionRequest(anchor)
+            releaseMenuAnchor(anchor)
+            dismissCandidateCharacterPopup()
+        }
+        candidateInfoRequestAnchor?.takeIf { it.parent === list }?.let { dismissCandidateInfoPopup(it) }
+    }
+
     private fun loadCandidateActions(
         idx: Int,
         candidateText: String,

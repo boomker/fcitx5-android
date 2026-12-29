@@ -806,6 +806,9 @@
     <string name="candidate_card_copied">詳細をコピーしました</string>
     <string name="candidate_blocked">「%1$s」をブロックしました</string>
     <string name="search_blocked_words">ブロックした単語を検索</string>
+    <string name="blocked_word_original">ブロックする単語</string>
+    <string name="edit_blocked_word">ブロックする単語を編集</string>
+    <string name="delete_blocked_word_confirm">「%1$s」のブロックルールを削除しますか？</string>
     <string name="add_blocked_word">ブロックする単語を追加</string>
     <string name="blocked_word_hint">半角カンマまたは改行で単語を区切ります</string>
     <string name="blocked_file_hint">UTF-8、最大 1 MiB、5 万語。単語と置換語はタブで区切るか、見出しが word,replacement の CSV を使用します。</string>

@@ -183,6 +183,11 @@ interface FcitxAPI {
         words: List<String>,
         replacement: BlockedWordReplacement?,
     ): Boolean
+    /** Replace one rule with a nonempty set of words. Only the original may already exist. */
+    suspend fun editBlockedWord(
+        scheme: String, prediction: Boolean, original: String, words: List<String>,
+        replacement: BlockedWordReplacement?,
+    ): Boolean
     suspend fun addBlockedCandidate(scheme: String, prediction: Boolean, text: String): Boolean
     /** Atomically add to both selected lists. Only explicit replacements update existing rules. */
     suspend fun addBlockedCandidates(
