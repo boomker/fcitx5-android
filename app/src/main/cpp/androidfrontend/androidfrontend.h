@@ -33,7 +33,7 @@ public:
     bool prepareBlockedWordReplacement(const std::string &scheme, bool prediction,
                                        const std::string &replacement, bool inPhrases,
                                        BlockedCandidateUpdate &update);
-    bool usesCandidateViewportPolicy() const;
+    const CandidateWord *currentCandidateForAction(int idx) const;
     std::function<bool(const std::string &)> pinyinBlockFilter(
         InputContext *ic, uint64_t &version) const;
     std::optional<std::string> pinyinCandidateText(
@@ -72,7 +72,7 @@ public:
     std::vector<CandidateEntity> getExpandedCandidates(int offset, int limit, int firstHiddenIndex,
                                                        const std::vector<int> &excludedIndices = {},
                                                        const std::vector<int> &visibleIndices = {});
-    CandidateViewportEntity getCandidateViewportSnapshot(int limit);
+    CandidateViewportEntity getCandidateViewportSnapshot(int limit, bool eligibleOnly = false);
     bool setCandidateViewportIfCurrent(std::int64_t revision, int firstPageSize,
                                       const std::vector<int> &firstPageIndices, int firstSymbolIndex);
     std::vector<CandidateActionEntity> getCandidateActions(int idx);
@@ -113,7 +113,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getCandidateViewportSnapshot);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, getCandidateActions);
-    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, currentCandidateForAction);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, pinyinBlockFilter);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, pinyinCandidateText);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, candidateBlockScope);

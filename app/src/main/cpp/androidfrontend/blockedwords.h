@@ -4,12 +4,13 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -41,7 +42,7 @@ inline std::string blockScope(const std::string &scheme, bool prediction) {
 struct BlockedShard {
     BlockedCandidateUpdate::Selection hidden;
     BlockedCandidateUpdate::Replacements replacements;
-    std::set<size_t> phraseLengths;
+    bool hasPhrases = false;
     std::string encoded;
     size_t bytes = 0;
 
@@ -51,7 +52,14 @@ struct BlockedShard {
 struct BlockedList {
     static constexpr size_t shardCount = 128;
     std::array<std::shared_ptr<const BlockedShard>, shardCount> shards{};
-    std::set<size_t> phraseLengths;
+    // Sorted keys form contiguous ranges for each prefix. Views point into
+    // immutable shards, so a shard containing rules must rebuild this index.
+    struct PhraseKey {
+        std::string_view word;
+        size_t parent = std::string_view::npos;
+    };
+    using PhraseIndex = std::vector<PhraseKey>;
+    std::shared_ptr<const PhraseIndex> phrases;
     size_t hiddenCount = 0;
     size_t replacementCount = 0;
     size_t bytes = 0;
@@ -70,6 +78,26 @@ struct BlockedList {
         if (!part) return nullptr;
         const auto it = part->replacements.find(word);
         return it == part->replacements.end() ? nullptr : &it->second;
+    }
+
+    size_t longestPhrase(std::string_view input) const {
+        // Every matching key is either the lexicographic predecessor or
+        // one of its prefixes. Skip unrelated lengths and whole branches.
+        if (!phrases || input.empty()) return 0;
+        const auto boundary = [&](size_t length) {
+            return length == input.size() || (input[length] & 0xc0) != 0x80;
+        };
+        const auto next = std::ranges::upper_bound(*phrases, input, {}, &PhraseKey::word);
+        if (next == phrases->begin()) return 0;
+        const auto &key = *std::prev(next);
+        if (input.starts_with(key.word) && boundary(key.word.size())) return key.word.size();
+        if (key.parent == std::string_view::npos || key.word.front() != input.front()) return 0;
+        const auto common = std::ranges::mismatch(input, key.word).in1 - input.begin();
+        for (size_t i = key.parent; i != std::string_view::npos; i = (*phrases)[i].parent) {
+            const auto length = (*phrases)[i].word.size();
+            if (length <= static_cast<size_t>(common) && boundary(length)) return length;
+        }
+        return 0;
     }
 
     std::string replace(const std::string &text, bool display,

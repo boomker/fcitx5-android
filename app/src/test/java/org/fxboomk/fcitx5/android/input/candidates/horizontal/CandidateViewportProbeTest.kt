@@ -32,6 +32,31 @@ class CandidateViewportProbeTest {
     }, measureCandidateWidth = measure)
 
     @Test
+    fun exhaustedEligiblePrefixNeverFetchesTheDeferredTail() {
+        val empty = snapshot(total = 1000).copy(eligibleCount = 0)
+        val sparse = snapshot(word(37, "首"), word(907, "末"), total = 1000).copy(eligibleCount = 2)
+        assertFalse(probe(empty, 300).needsMoreCandidates)
+        val result = probe(sparse, 300)
+        assertFalse(result.needsMoreCandidates)
+        assertArrayEquals(intArrayOf(37, 907), result.firstPageIndices)
+        assertTrue(probe(sparse.copy(eligibleCount = 3), 300).needsMoreCandidates)
+        val next = nativeCandidateContinuation(0, result.candidates, emptySet())
+        val all = Array(1000) { word(it, "字$it") }
+        val rest = nativeCandidatesAfterConsumedFallbacks(all, next.nextOffset, next.excludedIndices, false)
+        assertEquals(all.indices.toList(), (result.candidates + rest).map { it.nativeIndex }.sorted())
+    }
+
+    @Test
+    fun aGapAfterASymbolDoesNotKeepGrowingAnAlreadyFullRow() {
+        val sparse = snapshot(
+            word(0, "叉"), word(1, "❌", 0, 2), word(37, "茶"), word(93, "末"), total = 1000,
+        ).copy(eligibleCount = 200)
+        val result = probe(sparse, width = 40)
+        assertArrayEquals(intArrayOf(0, 1), result.firstPageIndices)
+        assertFalse(result.needsMoreCandidates)
+    }
+
+    @Test
     fun keepsOneFoldedHeadAndFillsWithOrdinaryCandidates() {
         val result = probe(snapshot(
             word(0, "叉"), word(1, "❌", 0, 2), word(2, "茶"),

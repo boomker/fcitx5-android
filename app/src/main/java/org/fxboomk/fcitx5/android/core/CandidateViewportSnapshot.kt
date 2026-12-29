@@ -9,6 +9,8 @@ data class CandidateViewportSnapshot(
     val foldingEnabled: Boolean,
     val total: Int,
     val candidates: Array<CandidateWord>,
+    /** Number of candidates in the first-page plan. [total] still includes deferred entries. */
+    val eligibleCount: Int = total,
 ) {
     companion object {
         val Empty = CandidateViewportSnapshot(0, false, 0, emptyArray())

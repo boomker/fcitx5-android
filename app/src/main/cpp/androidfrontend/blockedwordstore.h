@@ -7,17 +7,21 @@
 #include "blockedwords.h"
 
 #include <fcitx-config/iniparser.h>
+#include <fcitx-utils/fdstreambuf.h>
 #include <fcitx-utils/fs.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/stringutils.h>
-#include <fstream>
+#include <fcntl.h>
+#include <functional>
+#include <istream>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace fcitx {
 
 inline void BlockedShard::encode(const std::string &scope, size_t shard) {
     encoded.clear();
-    phraseLengths.clear();
+    hasPhrases = false;
     bytes = 0;
     if (hidden.empty() && replacements.empty()) return;
     // Disjoint numbered keys allow independent sections in the existing INI.
@@ -37,7 +41,7 @@ inline void BlockedShard::encode(const std::string &scope, size_t shard) {
         encoded += "\n[" + scope + "/" + std::to_string(key) + "]\nReplacement=";
         encoded += stringutils::escapeForValue(rule.text) + "\n";
         if (rule.inPhrases) {
-            phraseLengths.insert(word.size());
+            hasPhrases = true;
             encoded += "InPhrases=True\n";
         }
         key += BlockedList::shardCount;
@@ -62,19 +66,41 @@ public:
     }
 
     void finish(const std::string &scope) {
-        list_.phraseLengths.clear();
+        bool rebuildPhrases = false;
         list_.bytes = list_.hiddenCount = list_.replacementCount = 0;
         for (size_t i = 0; i < dirty_.size(); ++i) {
             auto &part = list_.shards[i];
             if (dirty_[i]) {
                 dirty_[i]->encode(scope, i);
+                rebuildPhrases |= dirty_[i]->hasPhrases || (part && part->hasPhrases);
                 part = std::move(dirty_[i]);
             }
             if (!part) continue;
             list_.hiddenCount += part->hidden.size();
             list_.replacementCount += part->replacements.size();
             list_.bytes += part->bytes;
-            list_.phraseLengths.insert(part->phraseLengths.begin(), part->phraseLengths.end());
+        }
+        if (rebuildPhrases) {
+            auto phrases = std::make_shared<BlockedList::PhraseIndex>();
+            for (const auto &part : list_.shards) {
+                if (!part || !part->hasPhrases) continue;
+                for (const auto &[word, rule] : part->replacements) {
+                    if (rule.inPhrases && !word.empty()) phrases->push_back({word});
+                }
+            }
+            std::ranges::sort(*phrases, {}, &BlockedList::PhraseKey::word);
+            // Link each key to its longest proper prefix. Sorted descendants
+            // are contiguous, so only the preceding key's ancestors can match.
+            for (size_t i = 1; i < phrases->size(); ++i) {
+                auto &key = (*phrases)[i];
+                size_t parent = i - 1;
+                while (parent != std::string_view::npos &&
+                       !key.word.starts_with((*phrases)[parent].word)) {
+                    parent = (*phrases)[parent].parent;
+                }
+                key.parent = parent;
+            }
+            list_.phrases = std::move(phrases);
         }
     }
 
@@ -95,6 +121,10 @@ class BlockedWordStore {
         long changedNs;
         bool operator==(const Stamp &) const = default;
     };
+
+    static UnixFD openReadOnly(const std::string &path) {
+        return UnixFD::own(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
+    }
 
     std::optional<Stamp> stamp() const {
         struct stat info{};
@@ -117,7 +147,11 @@ class BlockedWordStore {
 public:
     // Called on IO before startup and before explicit reloads. Never borrow
     // addon pointers here: the frontend may not even exist yet.
-    void load(const std::string &configDir) {
+    void load(const std::string &configDir,
+              const std::function<UnixFD(const std::string &)> &openFile = openReadOnly) {
+        // A failed reload may leave a readable but stale snapshot. Invalidate
+        // its write permission even when the path has not changed.
+        loaded_ = false;
         const auto path = configDir + "/" + fileName;
         if (path != path_) {
             path_ = path;
@@ -126,14 +160,23 @@ public:
         }
         for (int attempt = 0; attempt < 2; ++attempt) {
             const auto before = stamp();
-            if (!before || before == stamp_) return;
+            if (!before) return;
+            if (before == stamp_) {
+                loaded_ = true;
+                return;
+            }
             auto next = std::make_shared<BlockedWords>();
             if (before->size) {
-                std::ifstream input(path_);
-                if (!input) return;
+                IFDStreamBuf buffer(openFile(path_));
+                if (!buffer.is_open()) return;
+                std::istream input(&buffer);
                 RawConfig config;
                 readFromIni(config, input);
-                if (input.bad()) return;
+                // IFDStreamBuf reports read errors through badbit. At EOF its
+                // buffer is drained, so the descriptor must also have reached
+                // the size from the pre-read stamp before we accept the INI.
+                if (input.bad() || !input.eof() ||
+                    ::lseek(buffer.fd(), 0, SEEK_CUR) != before->size) return;
                 for (const auto &scope : config.subItems()) {
                     const auto &section = config[scope];
                     BlockedEditor editor((*next)[scope]);
@@ -156,6 +199,7 @@ public:
             }
             if (before != stamp()) continue;
             stage(std::move(next), before);
+            loaded_ = true;
             return;
         }
     }
@@ -163,7 +207,7 @@ public:
     bool save(const BlockedCandidateUpdate &update,
               const BlockedCandidateUpdate::Replacements &imported,
               const std::string &renameFrom = {}) {
-        if (update.scopes.empty()) return false;
+        if (!loaded_ || update.scopes.empty()) return false;
         constexpr size_t maxBytes = 8 * 1024 * 1024;
         constexpr size_t maxWords = 250000;
         auto remaining = maxBytes / update.scopes.size();
@@ -269,6 +313,7 @@ private:
         previous_ = std::exchange(current_, std::move(next));
         stamp_ = version;
     }
+    bool loaded_ = false;
     std::string path_;
     std::optional<Stamp> stamp_;
     BlockedSnapshot current_ = std::make_shared<BlockedWords>();

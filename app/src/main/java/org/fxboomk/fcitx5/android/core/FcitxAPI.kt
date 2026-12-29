@@ -154,8 +154,8 @@ interface FcitxAPI {
         visibleIndices: IntArray = intArrayOf(),
     ): Array<CandidateWord> = getCandidates(offset, limit)
 
-    /** Probe a current native presentation without changing candidate order or selection. */
-    suspend fun getCandidateViewportSnapshot(limit: Int): CandidateViewportSnapshot =
+    /** [eligibleOnly] returns the measured order without deferred slots, retaining bulk indices. */
+    suspend fun getCandidateViewportSnapshot(limit: Int, eligibleOnly: Boolean = false): CandidateViewportSnapshot =
         CandidateViewportSnapshot.Empty
 
     /**

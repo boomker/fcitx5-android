@@ -1731,10 +1731,6 @@ class CandidateExpansionUiTest {
                 }
                 val expanded = session.expand()
                 val keyboard = session.expandedHolder(expanded, "keyboard")
-                await("visible expanded keyboard candidate") {
-                    keyboard.text == "keyboard" && keyboard.itemView.isShown &&
-                        keyboard.itemView.getLocalVisibleRect(Rect())
-                }
                 session.expectCommit("keyboard", keyboard.itemView)
 
                 session.connection.runImmediately {
@@ -2103,22 +2099,42 @@ class CandidateExpansionUiTest {
         }
 
         fun expandedHolder(window: BaseExpandedCandidateWindow<*>, text: String): CandidateViewHolder {
-            await("expanded $text item") { window.adapter.snapshot().items.any { it.text == text } }
             lateinit var recycler: RecyclerView
-            var position = -1
             onMain {
                 recycler = inputView.allViews.filterIsInstance<RecyclerView>().first { it.adapter === window.adapter }
-                position = window.adapter.snapshot().items.indexOfFirst { it.text == text }
                 recycler.scrollToPosition(0)
             }
-            instrumentation.waitForIdleSync()
-            onMain {
-                if (recycler.findViewHolderForAdapterPosition(position) == null) {
-                    recycler.scrollToPosition((position - 2).coerceAtLeast(0))
+            var scrollTarget = -1
+            lateinit var bound: CandidateViewHolder
+            await("bound expanded $text holder") {
+                // Paging may replace the snapshot and recycle its holders between
+                // frames. Resolve and capture the current item in one main-thread turn.
+                val items = window.adapter.snapshot().items
+                val position = items.indexOfFirst { it.text == text }
+                if (position < 0 || recycler.isComputingLayout || recycler.isLayoutRequested ||
+                    recycler.hasPendingAdapterUpdates()) return@await false
+                val holder = recycler.findViewHolderForAdapterPosition(position) as? CandidateViewHolder
+                if (holder == null) {
+                    if (scrollTarget != position) {
+                        recycler.scrollToPosition((position - 2).coerceAtLeast(0))
+                        scrollTarget = position
+                    }
+                    return@await false
                 }
+                if (holder.candidate != items[position]) return@await false
+                val bounds = Rect()
+                if (!holder.itemView.isShown || !holder.itemView.getLocalVisibleRect(bounds) ||
+                    bounds.left > 0 || bounds.top > 0 ||
+                    bounds.right < holder.itemView.width || bounds.bottom < holder.itemView.height
+                ) {
+                    recycler.scrollToPosition((position - 2).coerceAtLeast(0))
+                    scrollTarget = position
+                    return@await false
+                }
+                bound = holder
+                true
             }
-            await("bound $text holder") { recycler.findViewHolderForAdapterPosition(position) is CandidateViewHolder }
-            return recycler.findViewHolderForAdapterPosition(position) as CandidateViewHolder
+            return bound
         }
 
         fun popup(): CandidateCharacterPopup? =

@@ -693,8 +693,8 @@ public:
                 offset, limit, firstHiddenIndex, excludedIndices, visibleIndices);
     }
 
-    CandidateViewportEntity getCandidateViewportSnapshot(int limit) {
-        return p_frontend->call<fcitx::IAndroidFrontend::getCandidateViewportSnapshot>(limit);
+    CandidateViewportEntity getCandidateViewportSnapshot(int limit, bool eligibleOnly) {
+        return p_frontend->call<fcitx::IAndroidFrontend::getCandidateViewportSnapshot>(limit, eligibleOnly);
     }
 
     bool setCandidateViewportIfCurrent(std::int64_t revision, int firstPageSize,
@@ -794,19 +794,9 @@ public:
         const auto list = ic->inputPanel().candidateList();
         if (!list) return std::nullopt;
         try {
-            // A measured first row can reorder even small native indices.
-            // On later pages keep checking the page head to reject stale holds.
-            const auto *page = list->toPageable();
-            const bool measuredFirstPage = (!page || !page->hasPrev()) &&
-                p_frontend->call<fcitx::IAndroidFrontend::usesCandidateViewportPolicy>();
-            const fcitx::CandidateWord *candidate;
-            if (measuredFirstPage || idx >= list->size()) {
-                const auto *bulk = list->toBulk();
-                if (!bulk) return std::nullopt;
-                candidate = &bulk->candidateFromAll(idx);
-            } else {
-                candidate = &list->candidate(idx);
-            }
+            const auto *candidate =
+                p_frontend->call<fcitx::IAndroidFrontend::currentCandidateForAction>(idx);
+            if (!candidate) return std::nullopt;
             const auto original = p_instance->outputFilter(ic, candidate->text()).toString();
             const auto display = candidate->isPlaceHolder() || candidate->sourceCandidate()
                     ? original : p_frontend->call<fcitx::IAndroidFrontend::displayCandidateText>(original);
@@ -1657,9 +1647,9 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxCandidates(JNIEnv *env, jclas
 extern "C"
 JNIEXPORT jobject JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxCandidateViewportSnapshot(
-        JNIEnv *env, jclass clazz, jint limit) {
+        JNIEnv *env, jclass clazz, jint limit, jboolean eligibleOnly) {
     RETURN_VALUE_IF_NOT_RUNNING(nullptr)
-    return candidateViewportEntityToObject(env, Fcitx::Instance().getCandidateViewportSnapshot(limit));
+    return candidateViewportEntityToObject(env, Fcitx::Instance().getCandidateViewportSnapshot(limit, eligibleOnly));
 }
 
 extern "C"

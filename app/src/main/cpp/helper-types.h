@@ -153,6 +153,7 @@ public:
     std::int64_t revision = 0;
     bool foldingEnabled = false;
     int total = -1;
+    int eligibleCount = -1;
     std::vector<CandidateEntity> candidates;
 };
 

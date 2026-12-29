@@ -1076,6 +1076,36 @@ class CandidateActionGuardTest {
     }
 
     @Test
+    fun sparseSecondPageGuardsAndTriggersTheSmallBulkIndex() = withPinyin {
+        setImConfig(PINYIN, RawConfig().apply {
+            getOrCreate("SymbolsEnabled").value = "False"
+            getOrCreate("FirstPageSymbolQuota").value = "0"
+        })
+        typePinyin("shi")
+        val snapshot = getCandidateViewportSnapshot(6, eligibleOnly = true)
+        assertTrue(snapshot.foldingEnabled && snapshot.eligibleCount >= 6)
+        val page = snapshot.candidates.filterNot { it.nativeIndex == 1 }.take(5)
+        val held = getCandidates(1, 1).single()
+        assertEquals(0, page.first().nativeIndex)
+        assertEquals(5, page.size)
+        assertTrue(setCandidateViewportIfCurrent(snapshot.revision, page.size,
+            page.map { it.nativeIndex }.toIntArray(), -1))
+        offsetCandidatePage(1)
+        val action = requireNotNull(getCandidateActionsIfCurrent(1, held.text))
+            .single { it.icon == "block-candidate" }
+        assertNull(getCandidateActionsIfCurrent(1, "过期" + held.text))
+        offsetCandidatePage(1)
+        assertFalse(triggerCandidateActionIfCurrent(1, held.text, action.id, action.text, action.icon))
+        offsetCandidatePage(-1)
+        try {
+            assertTrue(triggerCandidateActionIfCurrent(1, held.text, action.id, action.text, action.icon))
+            assertTrue(held.text in getBlockedCandidates(PINYIN, false))
+        } finally {
+            unblockCandidate(PINYIN, false, held.text)
+        }
+    }
+
+    @Test
     fun pageChangeChecksTheCurrentPageHeadRatherThanTheGlobalBulkIndex() = withPinyin {
         val choice = foldedChoice("kaishi", "▶️", "🔛")
         assertTrue("The fixture must have a second page",

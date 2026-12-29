@@ -10,6 +10,7 @@
 
 // Build the real frontend in one translation unit, as testandroidfrontend does.
 #include "../../../main/cpp/androidfrontend/androidfrontend.cpp"
+#include "../../../main/cpp/androidfrontend/blockedwordstore.h"
 
 class TestCandidate : public fcitx::CandidateWord {
 public:
@@ -20,6 +21,8 @@ public:
         setSpaceBetweenComment(false);
     }
 
+    using CandidateWord::setDeferredFallback;
+
     void select(fcitx::InputContext *inputContext) const override {
         inputContext->commitString(text().toString());
     }
@@ -27,6 +30,54 @@ public:
 
 int main() {
     using namespace fcitx;
+    BlockedList rules;
+    BlockedEditor editor(rules);
+    editor.edit("字").replacements["字"] = {"替", true};
+    editor.edit("字🙂").replacements["字🙂"] = {"字", true};
+    editor.edit("字🙂甲").replacements["字🙂甲"] = {"精确", false};
+    editor.edit("字🙂丙").replacements["字🙂丙"] = {"长", true};
+    for (int i = 1; i <= 1000; ++i) {
+        const std::string key(i, 'a');
+        editor.edit(key).replacements[key] = {"X", true};
+    }
+    const std::string partial = std::string("🙂").substr(0, 2);
+    editor.edit(partial).replacements[partial] = {"invalid", true};
+    editor.edit("ab").replacements["ab"] = {"Y", true};
+    editor.edit("abc").replacements["abc"] = {"Z", true};
+    editor.finish("Candidate:pinyin");
+    // The closest lexicographic predecessor "abc" is not a prefix of "abd".
+    FCITX_ASSERT(rules.replace("abd", false) == "Yd");
+    FCITX_ASSERT(rules.replace("🙂🙂", true) == "🙂🙂");
+    auto edited = rules;
+    BlockedEditor removeRule(edited);
+    removeRule.edit("ab").replacements.erase("ab");
+    removeRule.finish("Candidate:pinyin");
+    FCITX_ASSERT(edited.replace("abd", false) == "Xbd");
+    FCITX_ASSERT(rules.replace("abd", false) == "Yd");
+    BlockedList similar;
+    BlockedEditor similarEditor(similar);
+    for (int i = 1; i <= 1000; ++i) {
+        const auto key = std::string(i, 'a') + 'b';
+        similarEditor.edit(key).replacements[key] = {"X", true};
+    }
+    similarEditor.finish("Candidate:pinyin");
+    const std::string sharedPrefix(4096, 'a');
+    FCITX_ASSERT(similar.replace(sharedPrefix, false) == sharedPrefix);
+    FCITX_ASSERT(similar.replace(sharedPrefix + 'b', false) == std::string(3096, 'a') + 'X');
+    std::optional<std::string> commit;
+    FCITX_ASSERT(rules.replace("𠀀字🙂甲字", true, &commit) == "𠀀字(字🙂)甲替(字)");
+    FCITX_ASSERT(commit == "𠀀字甲替");
+    FCITX_ASSERT(rules.replace("𠀀字🙂甲字", false) == *commit);
+    FCITX_ASSERT(rules.replace("字🙂甲", false) == "精确");
+    FCITX_ASSERT(rules.replace("字🙂丙字", false) == "长替");
+    const std::string miss(4096, 'b');
+    FCITX_ASSERT(rules.replace(miss, true) == miss);
+    FCITX_ASSERT(rules.replace(miss + std::string(1001, 'a'), false) == miss + "XX");
+    const std::string full = std::string(16376, 'b') + "字";
+    FCITX_ASSERT(rules.replace(full, true).size() == 16384);
+    commit.reset();
+    FCITX_ASSERT(rules.replace(full + "!", true, &commit) == full + "!" && !commit);
+    FCITX_ASSERT(rules.replace(full + "!", false) == full + "!");
     const std::string addonBuild = TEST_CHINESE_ADDONS_BINARY_DIR;
     setupTestingEnvironment(addonBuild, {"bin"},
                             {addonBuild + "/test", addonBuild + "/im",
@@ -192,6 +243,58 @@ int main() {
         }
         FCITX_ASSERT(symbols > 0);
 
+        // Exercise the actual presentation with a long deferred tail. Equal
+        // labels on page two must still resolve to distinct bulk identities.
+        auto *pinyin = instance.addonManager().addon("pinyin", true);
+        auto *items = realList->toModifiable();
+        std::vector<TestCandidate *> injected;
+        for (int i = 0; i < 1000; ++i) {
+            auto word = std::make_unique<TestCandidate>(i < 3 ? "相同" : std::to_string(i));
+            word->setDeferredFallback(true);
+            injected.push_back(word.get());
+            items->append(std::move(word));
+        }
+        const auto refresh = [&] {
+            const std::function<bool(const CandidateWord &)> filter = [](const CandidateWord &word) {
+                return dynamic_cast<const TestCandidate *>(&word) != nullptr;
+            };
+            FCITX_ASSERT(pinyin->call<IPinyinEngine::filterAndroidCandidates>(ic, filter));
+        };
+        refresh();
+        const auto empty = frontend.getCandidateViewportSnapshot(24, true);
+        FCITX_ASSERT(empty.foldingEnabled && empty.total == 1000 && empty.eligibleCount == 0);
+        FCITX_ASSERT(empty.candidates.empty());
+        FCITX_ASSERT(frontend.getExpandedCandidates(0, 1000, 0).size() == 1000);
+        for (int index : {0, 37, 907}) injected[index]->setDeferredFallback(false);
+        FCITX_ASSERT(!frontend.getCandidateViewportSnapshot(24, true).foldingEnabled);
+        refresh();
+        const auto sparse = frontend.getCandidateViewportSnapshot(24, true);
+        FCITX_ASSERT(sparse.revision != empty.revision && sparse.total == 1000);
+        FCITX_ASSERT(sparse.eligibleCount == 3 && sparse.candidates.size() == 3);
+        FCITX_ASSERT(sparse.candidates[0].nativeIndex == 0 &&
+                     sparse.candidates[1].nativeIndex == 37 &&
+                     sparse.candidates[2].nativeIndex == 907);
+        FCITX_ASSERT(!frontend.setCandidateViewportIfCurrent(empty.revision, 3, {0, 37, 907}, -1));
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(sparse.revision, 3, {0, 37, 907}, -1));
+        const auto remaining = frontend.getExpandedCandidates(1, 1000, 1, {37, 907}, {0, 37, 907});
+        FCITX_ASSERT(remaining.size() == 997 && remaining.front().nativeIndex == 1);
+        FCITX_ASSERT(frontend.selectCandidate(sparse.candidates[2].nativeIndex));
+        FCITX_ASSERT(commits.back() == "907");
+        frontend.setCandidatePagingMode(1);
+        realList->toPageable()->next();
+        FCITX_ASSERT(realList->size() == 3 && &realList->candidate(1) == injected[2]);
+        FCITX_ASSERT(frontend.currentCandidateForAction(1) == injected[1]);
+        FCITX_ASSERT(!frontend.currentCandidateForAction(0));
+        FCITX_ASSERT(!frontend.currentCandidateForAction(907));
+        realList->toPageable()->next();
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1));
+        realList->toPageable()->setPage(0);
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1));
+        frontend.setCandidatePagingMode(0);
+        FCITX_ASSERT(frontend.currentCandidateForAction(1) == injected[1]);
+        items->replace(1, std::make_unique<TestCandidate>("相同"));
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1));
+
         // A measured row can contain several folded groups. Each group has
         // one native head, and unfolding keeps all of its actions selectable.
         for (const auto *limit : {"-1", "0", "1", "2"}) {
@@ -202,6 +305,11 @@ int main() {
             for (const char key : std::string("cha"))
                 frontend.keyEvent(Key(static_cast<KeySym>(key)), false, 0);
             const auto snapshot = frontend.getCandidateViewportSnapshot(256);
+            const auto probe = frontend.getCandidateViewportSnapshot(24, true);
+            FCITX_ASSERT(probe.revision == snapshot.revision && probe.total == snapshot.total);
+            FCITX_ASSERT(probe.eligibleCount == std::ranges::count_if(
+                snapshot.candidates, [](const auto &c) { return !c.isDeferredFallback; }));
+            FCITX_ASSERT(probe.candidates.size() == 24);
             std::vector<int> page;
             std::unordered_set<int> sources;
             int firstSymbol = -1;
@@ -211,6 +319,10 @@ int main() {
                     if (firstSymbol < 0) firstSymbol = word.nativeIndex;
                     FCITX_ASSERT(sources.insert(word.symbolSourceId).second);
                 }
+                const auto &eligible = probe.candidates[page.size()];
+                FCITX_ASSERT(eligible.nativeIndex == word.nativeIndex && eligible.text == word.text);
+                FCITX_ASSERT(eligible.symbolSourceId == word.symbolSourceId &&
+                             eligible.symbolCount == word.symbolCount && !eligible.isDeferredFallback);
                 page.push_back(word.nativeIndex);
                 if (page.size() == 24) break;
             }
@@ -258,6 +370,16 @@ int main() {
         FCITX_ASSERT(visibleAlternative->selectionActionId == actions.front().id);
         FCITX_ASSERT(visibleAlternative->actionSourceText == visibleHead->text);
         FCITX_ASSERT(visibleAlternative->displayComment == "");
+        // The expanded window supplies the actual horizontal row. Even
+        // immediately following that row, the group is in a separate panel.
+        const auto acrossRows = frontend.getExpandedCandidates(1, 2, 1, {}, {0});
+        FCITX_ASSERT(acrossRows.size() == 2);
+        FCITX_ASSERT(acrossRows[0].text == "▶️" && acrossRows[1].text == "🔛");
+        for (const auto &item : acrossRows) {
+            FCITX_ASSERT(item.displayComment == "(开始)" && !item.spaceBetweenComment);
+            FCITX_ASSERT(item.nativeIndex == visibleHead->nativeIndex);
+        }
+        FCITX_ASSERT(acrossRows[1].selectionActionId == actions.front().id);
         const auto rawFolded = frontend.getCandidates(0, 1024);
         FCITX_ASSERT(rawFolded[visibleHead->nativeIndex].comment == "…");
         FCITX_ASSERT(!rawFolded[visibleHead->nativeIndex].displayComment);
@@ -291,6 +413,18 @@ int main() {
             FCITX_ASSERT(foldedPages[i].selectionActionId == sourceHidden[i].selectionActionId);
             FCITX_ASSERT(foldedPages[i].text == sourceHidden[i].text);
         }
+
+        const auto full = frontend.getCandidateViewportSnapshot(4);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(full.revision, 1, {0}, -1));
+        const auto deferred = frontend.getExpandedCandidates(1, 2, 1, {}, {0});
+        FCITX_ASSERT(deferred.size() == 2);
+        FCITX_ASSERT(deferred[0].text == "▶️" && deferred[1].text == "🔛");
+        for (int i = 0; i < 2; ++i) {
+            FCITX_ASSERT(deferred[i].displayComment == "(开始)" && !deferred[i].spaceBetweenComment);
+            FCITX_ASSERT(deferred[i].nativeIndex == i + 1 && deferred[i].selectionActionId < 0);
+        }
+        const auto measured = frontend.getCandidateViewportSnapshot(4);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(measured.revision, 0, {}, -2));
 
         // Another visible candidate can separate the source from its head.
         // The promoted group still needs an identifying display comment.

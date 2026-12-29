@@ -17,6 +17,7 @@
 #include "expandedcandidateorder.h"
 #include <algorithm>
 #include <atomic>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -26,6 +27,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportPolicyEnabled,
                              bool(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, preeditSyllableActions,
                              std::vector<fcitx::CandidateAction>(fcitx::InputContext *))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportState,
+                             std::optional<std::span<const int>>(fcitx::InputContext *, std::uint64_t &, bool &))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportOrder,
                              std::vector<int>(fcitx::InputContext *, bool &))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportGeneration,
@@ -93,6 +96,12 @@ class AndroidInputContext : public InputContextV2 {
     std::uint64_t viewportGeneration_ = 0;
     std::weak_ptr<CandidateList> viewportCandidateList_;
     int viewportCandidateTotal_ = -1;
+    struct SymbolGroup {
+        int source = -1;
+        int count = 0;
+    };
+    std::int64_t symbolRevision_ = 0;
+    std::unordered_map<const CandidateWord *, SymbolGroup> symbolGroups_;
 
 public:
     AndroidInputContext(AndroidFrontend *frontend,
@@ -318,7 +327,8 @@ public:
     void updateCandidatesBulk() {
         candidateRevision_ = ++candidateRevisionSequence;
         revisionCandidateList_ = inputPanel().candidateList();
-        viewportGeneration_ = currentViewportGeneration().value_or(0);
+        const auto viewport = currentViewport();
+        viewportGeneration_ = viewport.generation;
         std::vector<CandidateEntity> candidates;
         int total = 0;
         const auto &list = inputPanel().candidateList();
@@ -327,7 +337,7 @@ public:
             const auto &bulk = list->toBulk();
             if (bulk) {
                 total = bulk->totalSize();
-                if (usesCandidateViewportPolicy()) {
+                if (viewport.enabled) {
                     // The displayed page may be sparse. Keep bulk identities for
                     // clicks and for continuation through any skipped entries.
                     std::unordered_map<const CandidateWord *, int> indices;
@@ -368,7 +378,8 @@ public:
     void updateCandidatesPaged() {
         candidateRevision_ = ++candidateRevisionSequence;
         revisionCandidateList_ = inputPanel().candidateList();
-        viewportGeneration_ = currentViewportGeneration().value_or(0);
+        const auto viewport = currentViewport();
+        viewportGeneration_ = viewport.generation;
         const auto &list = inputPanel().candidateList();
         if (!list) {
             frontend_->updatePagedCandidate(PagedCandidateEntity::Empty);
@@ -385,7 +396,7 @@ public:
         }
         int size = list->size();
         std::unordered_map<const CandidateWord *, int> nativeIndices;
-        if (usesCandidateViewportPolicy()) {
+        if (viewport.enabled) {
             const auto *bulk = list->toBulk();
             const int total = bulk ? bulk->totalSize() : -1;
             for (int i = 0; i < total; ++i) {
@@ -505,37 +516,43 @@ public:
         return frontend_->instance()->addonManager().addon("pinyin", true);
     }
 
-    bool usesCandidateViewportPolicy() {
+    struct ViewportState {
+        std::uint64_t generation = 0;
+        bool enabled = false;
+        bool fold = true;
+        // Valid only until the next presentation change on this thread.
+        std::optional<std::span<const int>> order;
+    };
+
+    ViewportState currentViewport() {
+        ViewportState state;
         auto *addon = candidateViewportAddon();
-        if (!addon) return false;
+        if (!addon) return state;
         try {
-            return addon->call<IPinyinEngine::candidateViewportPolicyEnabled>(this) &&
-                   currentViewportGeneration().has_value();
+            state.order = addon->call<IPinyinEngine::candidateViewportState>(
+                this, state.generation, state.fold);
+            state.enabled = state.order.has_value();
+            return state;
         } catch (const std::runtime_error &error) {
-            // Older optional Pinyin addons do not expose this presentation API.
-            if (std::string_view(error.what()) == IPinyinEngine::candidateViewportPolicyEnabled::Name::data()) {
-                return false;
-            }
-            throw;
+            if (std::string_view(error.what()) != IPinyinEngine::candidateViewportState::Name::data())
+                throw;
         }
+        // Older optional addons expose the queries separately.
+        try {
+            state.generation = addon->call<IPinyinEngine::candidateViewportGeneration>(this);
+            state.enabled = addon->call<IPinyinEngine::candidateViewportPolicyEnabled>(this);
+        } catch (const std::runtime_error &error) {
+            const std::string_view name(error.what());
+            if (name != IPinyinEngine::candidateViewportGeneration::Name::data() &&
+                name != IPinyinEngine::candidateViewportPolicyEnabled::Name::data()) throw;
+        }
+        return state;
     }
 
-    std::optional<std::uint64_t> currentViewportGeneration() {
-        auto *addon = candidateViewportAddon();
-        if (!addon) return std::nullopt;
-        try {
-            return addon->call<IPinyinEngine::candidateViewportGeneration>(this);
-        } catch (const std::runtime_error &error) {
-            if (std::string_view(error.what()) == IPinyinEngine::candidateViewportGeneration::Name::data()) {
-                return std::nullopt;
-            }
-            throw;
-        }
-    }
+    bool usesCandidateViewportPolicy() { return currentViewport().enabled; }
 
-    void synchronizeCandidateRevision() {
+    void synchronizeCandidateRevision(std::uint64_t generation) {
         const auto list = inputPanel().candidateList();
-        const auto generation = currentViewportGeneration().value_or(0);
         if (candidateRevision_ == 0 || revisionCandidateList_.lock() != list ||
             viewportGeneration_ != generation) {
             candidateRevision_ = ++candidateRevisionSequence;
@@ -544,9 +561,43 @@ public:
         }
     }
 
-    CandidateViewportEntity getCandidateViewportSnapshot(int limit) {
+    // Build group metadata only when a requested item is a symbol. Keep it
+    // across increasing probe limits, but never across presentation revisions.
+    const SymbolGroup &symbolGroup(const CandidateList &list, const CandidateWord *source) {
+        if (symbolRevision_ != candidateRevision_) {
+            symbolGroups_.clear();
+            const auto *bulk = list.toBulk();
+            const int total = bulk->totalSize();
+            const auto *actionable = list.toActionable();
+            for (int i = 0; i < total; ++i) {
+                const auto &word = bulk->candidateFromAll(i);
+                const auto *origin = word.sourceCandidate();
+                if (!origin) continue;
+                auto &group = symbolGroups_[origin];
+                ++group.count;
+                if (actionable) {
+                    for (const auto &action : actionable->candidateActions(word)) {
+                        if (action.icon() == "folded-symbol") ++group.count;
+                    }
+                }
+            }
+            for (int i = 0; i < total; ++i) {
+                auto it = symbolGroups_.find(&bulk->candidateFromAll(i));
+                if (it != symbolGroups_.end()) it->second.source = i;
+            }
+            int orphan = total;
+            for (auto &[_, group] : symbolGroups_) {
+                if (group.source < 0) group.source = orphan++;
+            }
+            symbolRevision_ = candidateRevision_;
+        }
+        return symbolGroups_.at(source);
+    }
+
+    CandidateViewportEntity getCandidateViewportSnapshot(int limit, bool eligibleOnly) {
         CandidateViewportEntity snapshot;
-        synchronizeCandidateRevision();
+        auto viewport = currentViewport();
+        synchronizeCandidateRevision(viewport.generation);
         const auto list = inputPanel().candidateList();
         snapshot.revision = candidateRevision_;
         viewportCandidateList_ = list;
@@ -555,86 +606,69 @@ public:
         const auto *bulk = list->toBulk();
         snapshot.total = bulk ? bulk->totalSize() : list->size();
         viewportCandidateTotal_ = snapshot.total;
-        snapshot.foldingEnabled = bulk && snapshot.total >= 0 && usesCandidateViewportPolicy();
+        snapshot.foldingEnabled = bulk && snapshot.total >= 0 && viewport.enabled;
         if (!snapshot.foldingEnabled) {
-            snapshot.candidates = getCandidates(0, limit);
-            for (size_t i = 0; i < snapshot.candidates.size(); ++i) {
-                snapshot.candidates[i].nativeIndex = static_cast<int>(i);
-            }
+            if (!eligibleOnly) snapshot.candidates = getCandidates(0, limit);
             return snapshot;
         }
 
-        std::vector<const CandidateWord *> words;
-        std::unordered_map<const CandidateWord *, int> indices;
-        words.reserve(snapshot.total);
-        for (int i = 0; i < snapshot.total; ++i) {
-            const auto *word = &bulk->candidateFromAll(i);
-            words.push_back(word);
-            indices.emplace(word, i);
-        }
-        std::unordered_map<const CandidateWord *, int> sources;
-        std::unordered_map<const CandidateWord *, int> counts;
-        int orphanSource = snapshot.total;
-        const auto *actionable = list->toActionable();
-        for (const auto *word : words) {
-            const auto *source = word->sourceCandidate();
-            if (!source) continue;
-            if (!sources.contains(source)) {
-                const auto index = indices.find(source);
-                sources.emplace(source, index == indices.end() ? orphanSource++ : index->second);
-            }
-            counts[source]++;
-            if (actionable) {
-                for (const auto &action : actionable->candidateActions(*word)) {
-                    if (action.icon() == "folded-symbol") counts[source]++;
+        std::vector<int> legacyOrder;
+        if (!viewport.order) {
+            try {
+                legacyOrder = candidateViewportAddon()->call<IPinyinEngine::candidateViewportOrder>(
+                    this, viewport.fold);
+            } catch (const std::runtime_error &error) {
+                if (std::string_view(error.what()) != IPinyinEngine::candidateViewportOrder::Name::data())
+                    throw;
+                for (int i = 0; i < snapshot.total; ++i) {
+                    if (!bulk->candidateFromAll(i).isDeferredFallback()) legacyOrder.push_back(i);
                 }
             }
+            viewport.order = legacyOrder;
         }
-        bool fold = true;
-        std::vector<bool> eligible(snapshot.total, false);
-        std::vector<int> order;
-        try {
-            order = candidateViewportAddon()->call<IPinyinEngine::candidateViewportOrder>(this, fold);
-            for (int index : order) eligible.at(index) = true;
-        } catch (const std::runtime_error &error) {
-            if (std::string_view(error.what()) != IPinyinEngine::candidateViewportOrder::Name::data())
-                throw;
-            // Older addons only expose per-candidate deferral.
-            for (int i = 0; i < snapshot.total; ++i) {
-                if (words[i]->isDeferredFallback()) continue;
-                eligible[i] = true;
-                order.push_back(i);
-            }
-        }
-        const int end = std::min(limit, snapshot.total);
+        const auto order = *viewport.order;
+        snapshot.eligibleCount = static_cast<int>(order.size());
+        const int end = std::min(limit, eligibleOnly ? snapshot.eligibleCount : snapshot.total);
         snapshot.candidates.reserve(end);
         const auto *rules = frontend_->activeReplacements();
-        size_t next = 0;
-        for (int i = 0; i < end; ++i) {
-            const int index = eligible[i] ? order[next++] : i;
-            auto candidate = candidateEntity(*words[index], rules);
+        const auto append = [&](int index, bool deferred) {
+            const auto &word = bulk->candidateFromAll(index);
+            auto candidate = candidateEntity(word, rules);
             candidate.nativeIndex = index;
-            candidate.isDeferredFallback = !eligible[i];
-            if (const auto *source = words[index]->sourceCandidate()) {
-                candidate.symbolSourceId = sources.at(source);
-                // Each unfolded symbol is a separate unit for measurement.
-                candidate.symbolCount = fold ? counts.at(source) : 1;
+            candidate.isDeferredFallback = deferred;
+            if (const auto *source = word.sourceCandidate()) {
+                const auto &group = symbolGroup(*list, source);
+                candidate.symbolSourceId = group.source;
+                candidate.symbolCount = viewport.fold ? group.count : 1;
             }
             snapshot.candidates.push_back(std::move(candidate));
+        };
+        if (eligibleOnly || snapshot.eligibleCount == snapshot.total) {
+            for (int index : order.first(end)) append(index, false);
+        } else {
+            // Full snapshots preserve deferred slots for non-probe clients.
+            std::vector<bool> eligible(end, false);
+            for (int index : order) {
+                if (index < end) eligible.at(index) = true;
+            }
+            size_t next = 0;
+            for (int i = 0; i < end; ++i)
+                append(eligible[i] ? order[next++] : i, !eligible[i]);
         }
         return snapshot;
     }
 
     bool setCandidateViewportIfCurrent(std::int64_t revision, int firstPageSize,
                                       const std::vector<int> &firstPageIndices, int firstSymbolIndex) {
-        synchronizeCandidateRevision();
+        const auto viewport = currentViewport();
+        synchronizeCandidateRevision(viewport.generation);
         const auto list = inputPanel().candidateList();
         const auto snapshotList = viewportCandidateList_.lock();
         const auto *bulk = list ? list->toBulk() : nullptr;
         auto *addon = candidateViewportAddon();
         if (revision != candidateRevision_ || !snapshotList || snapshotList != list ||
             !bulk || bulk->totalSize() != viewportCandidateTotal_ || !addon ||
-            !usesCandidateViewportPolicy()) return false;
+            !viewport.enabled) return false;
         const int total = bulk->totalSize();
         const bool automatic = firstPageSize == 0;
         if (automatic) {
@@ -662,7 +696,7 @@ public:
         }
         const bool accepted = addon->call<IPinyinEngine::setCandidateViewport>(
                 this, firstPageSize, firstPage, symbolSource, automatic);
-        synchronizeCandidateRevision();
+        synchronizeCandidateRevision(currentViewport().generation);
         return accepted;
     }
 
@@ -701,7 +735,6 @@ public:
                 sources, firstHiddenIndex, excludedIndices, visibleIndices,
                 [&](int index) { return isLuaCandidate(*words[index]); });
         const size_t start = static_cast<size_t>(offset - firstHiddenIndex);
-        const int lastVisibleIndex = visibleIndices.empty() ? firstHiddenIndex - 1 : visibleIndices.back();
         // Count folded alternatives before slicing. Only materialize the
         // requested rows, including a page that starts inside a symbol group.
         std::vector<CandidateEntity> candidates;
@@ -730,11 +763,13 @@ public:
                 const bool sourceExcluded =
                         std::find(excludedIndices.begin(), excludedIndices.end(), source) != excludedIndices.end();
                 const bool sourceHidden = source >= firstHiddenIndex && !sourceExcluded;
+                // An explicit row is a separate UI surface. Even the first
+                // expanded symbol needs its source label across that boundary.
+                const bool adjacent = visibleIndices.empty() && first == 0 && source == firstHiddenIndex - 1;
                 if (!foldedActions.empty()) candidate.displayComment = "";
                 if (sourceHidden && (candidate.comment != "…" || !foldedActions.empty())) {
                     candidate.displayComment = "";
-                } else if (!sourceHidden && (candidate.comment.empty() || !foldedActions.empty()) &&
-                           (first != 0 || source != lastVisibleIndex)) {
+                } else if (!sourceHidden && !adjacent && (candidate.comment.empty() || !foldedActions.empty())) {
                     candidate.displayComment = "(" + filterString(words[source]->text()) + ")";
                     candidate.spaceBetweenComment = false;
                 }
@@ -752,31 +787,41 @@ public:
         return candidates;
     }
 
+    const CandidateWord *candidateForAction(int index, bool checkPage) {
+        const auto &list = inputPanel().candidateList();
+        if (!list || index < 0) return nullptr;
+        const auto viewport = currentViewport();
+        // A dirty presentation no longer has valid page identities. Do not
+        // reinterpret its bulk index as a position in a different page.
+        if (!viewport.enabled && viewport.generation && checkPage) return nullptr;
+        if (!viewport.enabled && index < list->size()) return &list->candidate(index);
+        const auto *bulk = list->toBulk();
+        if (!bulk || (bulk->totalSize() >= 0 && index >= bulk->totalSize())) return nullptr;
+        const auto *word = &bulk->candidateFromAll(index);
+        const auto *page = list->toPageable();
+        // Expansion needs off-page bulk identities while the initial row is
+        // active. Floating rows and later pages must still contain the word.
+        if (viewport.enabled && checkPage && (frontend_->pagingMode_ || (page && page->hasPrev()))) {
+            for (int i = 0; i < list->size(); ++i) {
+                if (&list->candidate(i) == word) return word;
+            }
+            return nullptr;
+        }
+        return word;
+    }
+
     std::vector<CandidateActionEntity> getCandidateAction(const int idx) {
         std::vector<CandidateActionEntity> actions;
         const auto &list = inputPanel().candidateList();
-        if (list) {
-            const auto &actionable = list->toActionable();
-            if (actionable) {
-                if (usesCandidateViewportPolicy() || idx >= list->size()) {
-                    const auto &bulk = list->toBulk();
-                    if (bulk) {
-                        try {
-                            const auto &c = bulk->candidateFromAll(idx);
-                            for (const auto &a: actionable->candidateActions(c)) {
-                                actions.emplace_back(a);
-                            }
-                        } catch (const std::exception &e) {
-                            FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
-                        }
-                    }
-                } else {
-                    const auto &c = list->candidate(idx);
-                    for (const auto &a: actionable->candidateActions(c)) {
-                        actions.emplace_back(a);
-                    }
-                }
+        if (!list || !list->toActionable()) return actions;
+        try {
+            const auto *word = candidateForAction(idx, false);
+            if (word) {
+                for (const auto &action : list->toActionable()->candidateActions(*word))
+                    actions.emplace_back(action);
             }
+        } catch (const std::exception &e) {
+            FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
         }
         return actions;
     }
@@ -797,19 +842,11 @@ public:
                 actionable->triggerAction(candidate, actionIdx);
             }
         };
-        if (usesCandidateViewportPolicy() || idx >= list->size()) {
-            const auto &bulk = list->toBulk();
-            if (bulk) {
-                try {
-                    const auto &c = bulk->candidateFromAll(idx);
-                    trigger(c);
-                } catch (const std::exception &e) {
-                    FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
-                }
-            }
-        } else {
-            const auto &c = list->candidate(idx);
-            trigger(c);
+        try {
+            if (const auto *word = candidateForAction(idx, false))
+                trigger(*word);
+        } catch (const std::exception &e) {
+            FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
         }
     }
 
@@ -1027,8 +1064,8 @@ void AndroidFrontend::publishBlockedWords(const BlockedSnapshot &snapshot) {
     activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
 }
 
-bool AndroidFrontend::usesCandidateViewportPolicy() const {
-    return activeIC_ && activeIC_->usesCandidateViewportPolicy();
+const CandidateWord *AndroidFrontend::currentCandidateForAction(int idx) const {
+    return activeIC_ ? activeIC_->candidateForAction(idx, true) : nullptr;
 }
 
 // Borrowed only during a synchronous Pinyin callback on the engine thread.
@@ -1110,7 +1147,7 @@ std::string BlockedList::replace(
         if (commit) *commit = value;
         return display ? value + "(" + text + ")" : value;
     }
-    if (phraseLengths.empty() || text.size() > maxOutput) return text;
+    if (!phrases || phrases->empty() || text.size() > maxOutput) return text;
     std::string output;
     size_t displaySize = text.size();
     // Match the longest original at each UTF-8 boundary. Never scan inserted
@@ -1120,17 +1157,8 @@ std::string BlockedList::replace(
     size_t copied = 0;
     for (size_t offset = 0; offset < text.size();) {
         const auto tail = input.substr(offset);
-        auto length = phraseLengths.upper_bound(tail.size());
-        const BlockedCandidateUpdate::Replacement *match = nullptr;
-        size_t matched = 0;
-        while (length != phraseLengths.begin()) {
-            matched = *--length;
-            const auto *rule = lookup(tail.substr(0, matched));
-            if (rule && rule->inPhrases) {
-                match = rule;
-                break;
-            }
-        }
+        const auto matched = longestPhrase(tail);
+        const auto *match = matched ? lookup(tail.substr(0, matched)) : nullptr;
         if (!match) {
             do { ++offset; } while (offset < text.size() && (text[offset] & 0xc0) == 0x80);
             continue;
@@ -1427,9 +1455,9 @@ std::vector<CandidateEntity> AndroidFrontend::getExpandedCandidates(
     return activeIC_->getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices);
 }
 
-CandidateViewportEntity AndroidFrontend::getCandidateViewportSnapshot(int limit) {
+CandidateViewportEntity AndroidFrontend::getCandidateViewportSnapshot(int limit, bool eligibleOnly) {
     if (!activeIC_) return {};
-    return activeIC_->getCandidateViewportSnapshot(limit);
+    return activeIC_->getCandidateViewportSnapshot(limit, eligibleOnly);
 }
 
 bool AndroidFrontend::setCandidateViewportIfCurrent(

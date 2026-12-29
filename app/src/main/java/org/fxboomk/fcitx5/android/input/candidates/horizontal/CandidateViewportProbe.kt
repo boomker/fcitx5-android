@@ -29,8 +29,7 @@ internal fun probeCandidateViewport(
         return CandidateViewportProbe(normalizeRow(words.toTypedArray()), -1, false)
     }
 
-    // Native policy marks every ineligible item, even when it falls inside
-    // the fetched prefix. Never count a rejected item against measured width.
+    // Also accept full snapshots, which include deferred slots.
     val eligible = words.filterNot { it.isDeferredFallback }
     val folded = HashSet<Int>()
     val proposal = ArrayList<CandidateWord>()
@@ -48,10 +47,16 @@ internal fun probeCandidateViewport(
     }
     val row = normalizeRow(proposal.toTypedArray())
     val firstSymbolIndex = row.firstOrNull { it.symbolSourceId >= 0 }?.nativeIndex ?: -1
-    val incomplete = snapshot.total < 0 || words.size < snapshot.total
-    var prefixLength = 0
-    while (prefixLength < words.size && words[prefixLength].nativeIndex == prefixLength) prefixLength++
-    val boundary = words.getOrNull(prefixLength - 1)
+    val incomplete = snapshot.eligibleCount < 0 || eligible.size < snapshot.eligibleCount
+    // In a compact probe a gap is a deferred slot, not the end of the
+    // requested prefix. Legacy snapshots may append a distant abbreviation.
+    val boundary = if (snapshot.eligibleCount in 0 until snapshot.total) {
+        eligible.lastOrNull()
+    } else {
+        var prefixLength = 0
+        while (prefixLength < words.size && words[prefixLength].nativeIndex == prefixLength) prefixLength++
+        words.getOrNull(prefixLength - 1)
+    }
     return CandidateViewportProbe(
         row,
         firstSymbolIndex,

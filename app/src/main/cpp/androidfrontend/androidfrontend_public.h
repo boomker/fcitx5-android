@@ -70,7 +70,7 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getExpandedCandidates,
                                                           const std::vector<int> &))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateViewportSnapshot,
-                             CandidateViewportEntity(int))
+                             CandidateViewportEntity(int, bool))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent,
                              bool(std::int64_t, int, const std::vector<int> &, int))
@@ -78,7 +78,8 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidateViewportIfCurrent,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
                              std::vector<CandidateActionEntity>(const int))
 
-FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, usesCandidateViewportPolicy, bool())
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, currentCandidateForAction,
+                             const fcitx::CandidateWord *(int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinBlockFilter,
                              std::function<bool(const std::string &)>(fcitx::InputContext *, uint64_t &))

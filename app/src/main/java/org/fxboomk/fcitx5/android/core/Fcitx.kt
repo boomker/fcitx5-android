@@ -319,9 +319,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         getFcitxExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices) ?: emptyArray()
     }
 
-    override suspend fun getCandidateViewportSnapshot(limit: Int): CandidateViewportSnapshot =
+    override suspend fun getCandidateViewportSnapshot(limit: Int, eligibleOnly: Boolean): CandidateViewportSnapshot =
         withFcitxContext {
-            getFcitxCandidateViewportSnapshot(limit) ?: CandidateViewportSnapshot.Empty
+            getFcitxCandidateViewportSnapshot(limit, eligibleOnly) ?: CandidateViewportSnapshot.Empty
         }
 
     override suspend fun setCandidateViewportIfCurrent(
@@ -737,7 +737,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         ): Array<CandidateWord>?
 
         @JvmStatic
-        external fun getFcitxCandidateViewportSnapshot(limit: Int): CandidateViewportSnapshot?
+        external fun getFcitxCandidateViewportSnapshot(limit: Int, eligibleOnly: Boolean): CandidateViewportSnapshot?
 
         @JvmStatic
         external fun setFcitxCandidateViewportIfCurrent(

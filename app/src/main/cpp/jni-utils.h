@@ -200,7 +200,7 @@ public:
         CandidateInit = env->GetMethodID(Candidate, "<init>", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZILjava/lang/String;ILjava/lang/String;IIZZZZZZLjava/lang/String;)V");
 
         CandidateViewportSnapshot = reinterpret_cast<jclass>(env->NewGlobalRef(env->FindClass("org/fxboomk/fcitx5/android/core/CandidateViewportSnapshot")));
-        CandidateViewportSnapshotInit = env->GetMethodID(CandidateViewportSnapshot, "<init>", "(JZI[Lorg/fxboomk/fcitx5/android/core/CandidateWord;)V");
+        CandidateViewportSnapshotInit = env->GetMethodID(CandidateViewportSnapshot, "<init>", "(JZI[Lorg/fxboomk/fcitx5/android/core/CandidateWord;I)V");
     }
 
     [[nodiscard]] JEnv AttachEnv() const { return JEnv(jvm); }

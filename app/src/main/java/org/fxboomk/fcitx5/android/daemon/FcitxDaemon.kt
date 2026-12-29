@@ -80,8 +80,8 @@ object FcitxDaemon {
                 visibleIndices: IntArray,
             ) = realFcitx.getExpandedCandidates(offset, limit, firstHiddenIndex, excludedIndices, visibleIndices)
 
-            override suspend fun getCandidateViewportSnapshot(limit: Int) =
-                realFcitx.getCandidateViewportSnapshot(limit)
+            override suspend fun getCandidateViewportSnapshot(limit: Int, eligibleOnly: Boolean) =
+                realFcitx.getCandidateViewportSnapshot(limit, eligibleOnly)
 
             override suspend fun setCandidateViewportIfCurrent(
                 revision: Long,

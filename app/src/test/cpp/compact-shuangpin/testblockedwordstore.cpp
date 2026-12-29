@@ -22,8 +22,80 @@ int main() {
     fsys::create_directories(file.parent_path());
     std::ofstream(file) << "[Candidate:pinyin]\n0=保留\n";
     const auto scope = blockScope("pinyin", false);
+    // A transient startup failure must still prevent saving after the path
+    // becomes writable again. Only a successful read may re-enable writes.
+    BlockedCandidateUpdate add;
+    add.scopes = {scope};
+    add.add = true;
+    add.selection = {"追加"};
+    BlockedWordStore recovering;
+    const auto failLoad = [&] {
+        fsys::rename(file, dir / "backup");
+        fsys::create_directory(file);
+        recovering.load(path);
+        fsys::remove(file);
+        fsys::rename(dir / "backup", file);
+    };
+    failLoad();
+    FCITX_ASSERT(!recovering.save(add, {}));
+    recovering.load(path);
+    FCITX_ASSERT(recovering.snapshot()->at(scope).hidden("保留"));
+    FCITX_ASSERT(recovering.save(add, {}));
+    const auto good = recovering.snapshot();
+    std::ofstream(file) << "[Candidate:pinyin]\n0=保留\n1=外部\n";
+    failLoad();
+    FCITX_ASSERT(recovering.snapshot() == good);
+    add.selection = {"重载"};
+    FCITX_ASSERT(!recovering.save(add, {}));
+    recovering.load(path);
+    FCITX_ASSERT(recovering.save(add, {}));
+    // Keep the real file and its stat stamp unchanged throughout the failed
+    // read. The injected descriptor ends cleanly after one valid INI entry.
+    const auto lastLoaded = recovering.snapshot();
+    const std::string prefix = "[Candidate:pinyin]\n0=保留\n";
+    const auto complete = prefix + "1=外部\n2=重载\n3=不能丢失\n";
+    std::ofstream(file) << complete;
+    const auto shortFile = dir / "short.conf";
+    std::ofstream(shortFile) << prefix;
+    const auto modified = fsys::last_write_time(file);
+    // A directory opens successfully but fails the first read (EISDIR).
+    // The monitored config path still points to the complete regular file.
+    BlockedWordStore cold;
+    cold.load(path, [&](const std::string &) {
+        auto fd = UnixFD::own(::open(dir.c_str(), O_RDONLY | O_DIRECTORY));
+        FCITX_ASSERT(fd.isValid());
+        return fd;
+    });
+    FCITX_ASSERT(cold.snapshot()->empty());
+    add.selection = {"恢复后写入"};
+    FCITX_ASSERT(!cold.save(add, {}));
+    cold.load(path);
+    FCITX_ASSERT(cold.snapshot()->at(scope).hidden("不能丢失"));
+
+    bool opened = false;
+    recovering.load(path, [&](const std::string &target) {
+        FCITX_ASSERT(target == file.string());
+        opened = true;
+        auto fd = UnixFD::own(::open(shortFile.c_str(), O_RDONLY));
+        FCITX_ASSERT(fd.isValid());
+        return fd;
+    });
+    FCITX_ASSERT(opened);
+    FCITX_ASSERT(recovering.snapshot() == lastLoaded);
+    FCITX_ASSERT(!recovering.save(add, {}));
+    FCITX_ASSERT(fsys::last_write_time(file) == modified);
+    std::ifstream unchanged(file);
+    FCITX_ASSERT(std::string(std::istreambuf_iterator<char>(unchanged), {}) == complete);
+    recovering.load(path);
+    FCITX_ASSERT(recovering.snapshot()->at(scope).hidden("不能丢失"));
+    FCITX_ASSERT(recovering.save(add, {}));
     BlockedWordStore store;
     store.load(path);
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("不能丢失"));
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("恢复后写入"));
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("外部"));
+    FCITX_ASSERT(store.snapshot()->at(scope).hidden("重载"));
+    FCITX_ASSERT(!store.snapshot()->at(scope).hidden("追加"));
     BlockedCandidateUpdate update;
     update.scopes = {scope};
     update.add = true;

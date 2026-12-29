@@ -219,7 +219,7 @@ jobject candidateViewportEntityToObject(JNIEnv *env, const CandidateViewportEnti
     }
     return env->NewObject(GlobalRef->CandidateViewportSnapshot, GlobalRef->CandidateViewportSnapshotInit,
                           static_cast<jlong>(snapshot.revision), snapshot.foldingEnabled,
-                          snapshot.total, *candidates);
+                          snapshot.total, *candidates, snapshot.eligibleCount);
 }
 
 #endif //FCITX5_ANDROID_OBJECT_CONVERSION_H

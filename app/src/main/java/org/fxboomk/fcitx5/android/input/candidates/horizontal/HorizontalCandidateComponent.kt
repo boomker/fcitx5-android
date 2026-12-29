@@ -798,7 +798,7 @@ class HorizontalCandidateComponent :
             }
             try {
                 var limit = candidateFetchBatchSize()
-                var snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(limit) }
+                var snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(limit, eligibleOnly = true) }
                 viewportPolicyActive = snapshot.foldingEnabled
                 if (!snapshot.foldingEnabled) {
                     rememberCompletedProbe()
@@ -809,7 +809,7 @@ class HorizontalCandidateComponent :
                     fcitx.runOnReady {
                         setCandidateViewportIfCurrent(snapshot.revision, 0, intArrayOf(), -2)
                     }
-                    snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(limit) }
+                    snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(limit, eligibleOnly = true) }
                 }
                 while (isActive && version == viewportProbeVersion) {
                     if (!ownsInitialViewport() || nativeCandidateSnapshot !== source ||
@@ -821,10 +821,10 @@ class HorizontalCandidateComponent :
                         normalizeRow = { normalizedNativeRow(it, 0, emptySet(), true) },
                         measureCandidateWidth = { measuredCandidateWidth(it, minWidth) },
                     )
-                    if (probe.needsMoreCandidates && snapshot.total > snapshot.candidates.size) {
-                        val nextLimit = minOf(snapshot.total.toLong(), limit.toLong() * 2).toInt()
+                    if (probe.needsMoreCandidates && snapshot.eligibleCount > snapshot.candidates.size) {
+                        val nextLimit = minOf(snapshot.eligibleCount.toLong(), limit.toLong() * 2).toInt()
                         if (nextLimit > limit) {
-                            val expanded = fcitx.runOnReady { getCandidateViewportSnapshot(nextLimit) }
+                            val expanded = fcitx.runOnReady { getCandidateViewportSnapshot(nextLimit, eligibleOnly = true) }
                             if (expanded.revision != snapshot.revision) return@launch
                             limit = nextLimit
                             snapshot = expanded
@@ -847,7 +847,7 @@ class HorizontalCandidateComponent :
                     if (accepted) {
                         rememberCompletedProbe()
                     } else {
-                        val current = fcitx.runOnReady { getCandidateViewportSnapshot(1) }
+                        val current = fcitx.runOnReady { getCandidateViewportSnapshot(1, eligibleOnly = true) }
                         // A same-revision rejection cannot be fixed by repeatedly applying this layout.
                         if (current.revision == snapshot.revision) rememberCompletedProbe()
                     }
