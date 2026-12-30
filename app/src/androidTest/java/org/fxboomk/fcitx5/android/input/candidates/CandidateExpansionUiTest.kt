@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.CandidateAction
 import org.fxboomk.fcitx5.android.core.CandidateWord
 import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
@@ -48,6 +49,7 @@ import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.KeySym
 import org.fxboomk.fcitx5.android.core.RawConfig
+import org.fxboomk.fcitx5.android.core.reloadPinyinCustomPhrase
 import org.fxboomk.fcitx5.android.daemon.FcitxConnection
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
@@ -788,6 +790,236 @@ class CandidateExpansionUiTest {
     @Test
     fun expandedLongPressKeepsMenuAndHighlightInFlexbox() = checkExpandedLongPress(ExpandedCandidateStyle.Flexbox)
 
+    private fun touch(down: Long, action: Int, x: Int, y: Int) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
+        try {
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun tapMenuAction(details: String) {
+        val automation = instrumentation.uiAutomation
+        // The editor can remain the active accessibility window while the IME menu is visible.
+        val bounds = Rect()
+        val settings = requireNotNull(automation.serviceInfo)
+        val flags = settings.flags
+        try {
+            settings.flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo = settings
+            val deadline = SystemClock.uptimeMillis() + 5000
+            while (bounds.isEmpty && SystemClock.uptimeMillis() < deadline) {
+                sequenceOf(automation.rootInActiveWindow)
+                    .plus(automation.windows.asSequence().map { it.root })
+                    .filterNotNull()
+                    .flatMap { it.findAccessibilityNodeInfosByText(details).asSequence() }
+                    .firstOrNull { it.isVisibleToUser && it.text?.toString() == details }
+                    ?.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) SystemClock.sleep(50)
+            }
+        } finally {
+            settings.flags = flags
+            automation.serviceInfo = settings
+        }
+        assertFalse("Missing menu action $details", bounds.isEmpty)
+        val tap = SystemClock.uptimeMillis()
+        touch(tap, MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY())
+        touch(tap, MotionEvent.ACTION_UP, bounds.centerX(), bounds.centerY())
+    }
+
+    @Test
+    fun compactLongPressPinsAndDeletesCandidateAfterRelease() = checkCandidatePin(compact = true)
+
+    @Test
+    fun ordinaryLongPressPinsAndUnpinsWithoutEditingCustomPhrases() = checkCandidatePin(compact = false)
+
+    private fun checkCandidatePin(compact: Boolean) {
+        val ime = "shuangpin-xiaohe"
+        val prefs = AppPrefs.getInstance()
+        val mode = prefs.candidates.mode
+        val previousMode = mode.getValue()
+        val storage = context.createDeviceProtectedStorageContext()
+        val root = File(storage.getExternalFilesDir(null) ?: storage.filesDir, "data/pinyin")
+        val pins = File(root, if (compact) "compact-pins" else "candidate-pins")
+        val phrases = File(root, "customphrase")
+        val originals = (if (compact) listOf(pins) else listOf(pins, phrases))
+            .associateWith { it.takeIf(File::isFile)?.readBytes() }
+        val fixture = "ma,1=马\nma,3=保留词组\nma,-1=禁用词组\n"
+        try {
+            onMain { mode.setValue(FloatingCandidatesMode.Disabled) }
+            withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", prepare = { connection ->
+                connection.runImmediately {
+                    val enabled = enabledIme().map { it.uniqueName }
+                    if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                    activateIme(ime)
+                    setImConfig(ime, RawConfig().apply {
+                        getOrCreate("Prediction").value = "False"
+                        getOrCreate("SpellEnabled").value = "False"
+                        getOrCreate("SymbolsEnabled").value = "False"
+                    })
+                }
+                await("Xiaohe input method") {
+                    connection.runImmediately { inputMethodEntryCached.uniqueName } == ime
+                }
+            }) { session ->
+                fun typeCode(code: String = "ni") {
+                    session.type(code) { text ->
+                        val layout = Shuangpin18Keys.modeAction(compact)
+                        sendKey(layout.sym, layout.states)
+                        sendKey(layout.sym, layout.states, up = true)
+                        if (!compact) {
+                            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+                            return@type
+                        }
+                        val groups = Shuangpin18Keys.groups
+                        val actions = Shuangpin18Keys.configurationActions(groups) +
+                            text.map { letter -> Shuangpin18Keys.action(groups.single { letter in it }) }
+                        actions.forEach { action ->
+                            sendKey(action.sym, action.states)
+                            sendKey(action.sym, action.states, up = true)
+                        }
+                    }
+                    await("settled row for $code (compact=$compact)", diagnostics = { session.rowDiagnostics() }) {
+                        session.isLuaRowReady() && session.visibleHolders().size >= 2
+                    }
+                }
+                fun pressAndTap(word: String, label: String) {
+                    val point = IntArray(2)
+                    await("visible candidate $word", diagnostics = { session.rowDiagnostics() }) {
+                        if (!session.isLuaRowReady() || session.row.isAnimating) return@await false
+                        val view = session.visibleHolders().firstOrNull { it.text == word }?.itemView
+                            ?: return@await false
+                        view.getLocationOnScreen(point)
+                        point[0] += view.width / 2
+                        point[1] += view.height / 2
+                        view.isLongClickable && view.isShown
+                    }
+                    val down = SystemClock.uptimeMillis()
+                    touch(down, MotionEvent.ACTION_DOWN, point[0], point[1])
+                    try {
+                        SystemClock.sleep(prefs.keyboard.longPressDelay.getValue().toLong() + 350)
+                    } finally {
+                        touch(down, MotionEvent.ACTION_UP, point[0], point[1])
+                    }
+                    await("released menu for $word with $label") {
+                        val menu = session.ordinaryMenu()?.menu ?: return@await false
+                        val labels = (0 until menu.size()).map { menu.getItem(it).title.toString() }
+                        labels.first() == word && label in labels &&
+                            labels.any { it.isCandidateFrequencyResetActionText() } &&
+                            session.inputView.context.getString(R.string.block_candidate) in labels
+                    }
+                    tapMenuAction(label)
+                    await("closed $label menu") { session.ordinaryMenu() == null }
+                }
+                try {
+                    if (pins.exists()) assertTrue(pins.delete())
+                    if (!compact) {
+                        root.mkdirs()
+                        phrases.writeText(fixture)
+                    }
+                    session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                    typeCode()
+                    lateinit var first: String
+                    lateinit var word: String
+                    onMain {
+                        val visible = session.visibleHolders()
+                        first = visible.first().text
+                        word = visible.drop(1).first { holder ->
+                            session.connection.runImmediately {
+                                getCandidateActionsIfCurrent(holder.idx, holder.text)?.any { it.id == 1 } == true
+                            }
+                        }.text
+                    }
+                    pressAndTap(word, session.inputView.context.getString(R.string.pin_candidate))
+                    await("pinned $word and persisted selection") {
+                        session.isLuaRowReady() && session.visibleTexts().first() == word &&
+                            pins.isFile && pins.length() > 0
+                    }
+                    session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                    typeCode()
+                    lateinit var target: CandidateViewHolder
+                    onMain {
+                        target = session.visibleHolders().first()
+                        assertEquals(word, target.text)
+                    }
+                    val unpin = session.inputView.context.getString(R.string.unpin_candidate)
+                    pressAndTap(word, unpin)
+                    await("restored original order after unpinning $word") {
+                        session.isLuaRowReady() && session.visibleTexts().first() == first && pins.length() == 0L
+                    }
+                    session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                    typeCode()
+                    onMain {
+                        assertEquals(first, session.visibleTexts().first())
+                        target = session.visibleHolders().first { it.text == word }
+                    }
+                    session.expectCommit(word, target.itemView)
+                    if (!compact) {
+                        assertEquals(fixture, phrases.readText())
+                        fun currentMa(first: Boolean): Pair<Int, Array<CandidateAction>> {
+                            typeCode("ma")
+                            var details = ""
+                            lateinit var result: Pair<Int, Array<CandidateAction>>
+                            await("current 马 actions (first=$first)", diagnostics = {
+                                "${session.rowDiagnostics()}, $details"
+                            }) {
+                                if (!session.isLuaRowReady() || session.row.isAnimating) return@await false
+                                val visible = session.visibleHolders()
+                                details = "visible=${visible.map { it.idx to it.text }}"
+                                val holder = visible.firstOrNull { it.text == "马" } ?: return@await false
+                                if (first && holder !== visible.first()) return@await false
+                                assertEquals(holder.candidate.nativeIndex, holder.idx)
+                                val index = holder.idx
+                                val text = holder.text
+                                val actions = session.connection.runImmediately {
+                                    getCandidateActionsIfCurrent(index, text)
+                                } ?: return@await false
+                                result = index to actions
+                                true
+                            }
+                            if (first) onMain { assertEquals("马", session.visibleTexts().first()) }
+                            return result
+                        }
+                        val (original, originalActions) = currentMa(first = true)
+                        val held = originalActions.single { it.id == 2 && it.icon == "unpin-candidate" }
+                        // Same text, index and action, but a new composition.
+                        val (retyped, freshActions) = currentMa(first = true)
+                        assertEquals(original, retyped)
+                        assertTrue(freshActions.any { it.id == held.id && it.icon == held.icon })
+                        assertFalse(session.connection.runImmediately {
+                            triggerCandidateActionIfCurrent(original, "马", held.id, held.text, held.icon)
+                        })
+                        pressAndTap("马", unpin)
+                        await("saved custom phrase override") {
+                            session.isLuaRowReady() && pins.isFile && pins.readText().contains(",-1=@马")
+                        }
+                        session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                        val (natural, actions) = currentMa(first = false)
+                        assertTrue("马 index=$natural actions=${actions.toList()}",
+                            actions.any { it.id == 1 && it.icon == "pin-candidate" } && actions.none { it.id == 2 })
+                        assertEquals(fixture, phrases.readText())
+                    }
+                } finally {
+                    session.connection.runImmediately {
+                        reset()
+                        val layout = Shuangpin18Keys.modeAction(false)
+                        sendKey(layout.sym, layout.states)
+                        sendKey(layout.sym, layout.states, up = true)
+                        originals.forEach { (file, bytes) ->
+                            if (bytes != null) file.writeBytes(bytes)
+                            else if (file.exists()) assertTrue(file.delete())
+                        }
+                        reloadPinyinCustomPhrase()
+                    }
+                }
+            }
+        } finally {
+            onMain { mode.setValue(previousMode) }
+        }
+    }
+
     private fun checkExpandedLongPress(style: ExpandedCandidateStyle) {
         val prefs = AppPrefs.getInstance()
         val layout = prefs.keyboard.expandedCandidateStyle
@@ -829,15 +1061,6 @@ class CandidateExpansionUiTest {
                 point[1] += target.itemView.height / 2
                 val highlight = CandidateItemUi::class.java.getDeclaredField("menuHighlight").apply { isAccessible = true }
                 val automation = instrumentation.uiAutomation
-                fun touch(down: Long, action: Int, x: Int, y: Int) {
-                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
-                    try {
-                        event.source = InputDevice.SOURCE_TOUCHSCREEN
-                        assertTrue(automation.injectInputEvent(event, true))
-                    } finally {
-                        event.recycle()
-                    }
-                }
                 val word = target.text
                 fun checkHighlight() {
                     assertTrue("$style lost the pressed item $word", target.itemView.isAttachedToWindow)
@@ -862,31 +1085,7 @@ class CandidateExpansionUiTest {
                     details = session.inputView.context.getString(R.string.candidate_card_details)
                     assertEquals(details, session.ordinaryMenu()?.menu?.getItem(1)?.title?.toString())
                 }
-                // The editor can remain the active accessibility window while the IME menu is visible.
-                val bounds = Rect()
-                val settings = requireNotNull(automation.serviceInfo)
-                val flags = settings.flags
-                try {
-                    settings.flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                    automation.serviceInfo = settings
-                    val deadline = SystemClock.uptimeMillis() + 5000
-                    while (bounds.isEmpty && SystemClock.uptimeMillis() < deadline) {
-                        sequenceOf(automation.rootInActiveWindow)
-                            .plus(automation.windows.asSequence().map { it.root })
-                            .filterNotNull()
-                            .flatMap { it.findAccessibilityNodeInfosByText(details).asSequence() }
-                            .firstOrNull { it.isVisibleToUser && it.text?.toString() == details }
-                            ?.getBoundsInScreen(bounds)
-                        if (bounds.isEmpty) SystemClock.sleep(50)
-                    }
-                } finally {
-                    settings.flags = flags
-                    automation.serviceInfo = settings
-                }
-                assertFalse("Missing $style details action: $details", bounds.isEmpty)
-                val tap = SystemClock.uptimeMillis()
-                touch(tap, MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY())
-                touch(tap, MotionEvent.ACTION_UP, bounds.centerX(), bounds.centerY())
+                tapMenuAction(details)
                 val info = BaseInputView::class.java.getDeclaredField("candidateInfoPopup").apply { isAccessible = true }
                 await("opened $style details and restored highlight") {
                     session.ordinaryMenu() == null && highlight.get(target.ui) == null &&

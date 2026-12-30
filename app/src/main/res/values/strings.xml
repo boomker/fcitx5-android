@@ -868,6 +868,7 @@
     <string name="block_candidate">Block candidate</string>
     <string name="block_prediction">Block prediction</string>
     <string name="pin_candidate">Pin candidate</string>
+    <string name="unpin_candidate">Unpin candidate</string>
     <string name="candidate_card_character_reading">%1$s  %2$s</string>
     <string name="candidate_card_pinyin">Pinyin %1$s</string>
     <string name="candidate_card_wubi_code">Wubi code %1$s</string>

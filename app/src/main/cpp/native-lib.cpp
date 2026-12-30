@@ -816,7 +816,16 @@ public:
             std::vector<CandidateActionEntity> actions;
             if (const auto *actionable = list->toActionable()) {
                 for (const auto &action : actionable->candidateActions(*candidate)) {
-                    actions.emplace_back(action);
+                    auto &entity = actions.emplace_back(action);
+                    if (entity.icon == "pin-candidate" || entity.icon == "unpin-candidate") {
+                        // The same text and index can represent another code, reading or
+                        // scheme. Android supplies the label and returns this token on tap.
+                        if (pinActionList_.lock() != list) {
+                            pinActionList_ = list;
+                            ++pinActionRevision_;
+                        }
+                        entity.text = std::to_string(pinActionRevision_);
+                    }
                 }
             }
             // A decorated replacement is already managed. Never save its display label as a word.
@@ -918,6 +927,8 @@ public:
     }
 
 private:
+    std::weak_ptr<fcitx::CandidateList> pinActionList_;
+    uint64_t pinActionRevision_ = 0;
     BlockedCandidateUpdate blockedUpdate_;
     fcitx::BlockedWordStore blockedStore_;
     fcitx::BlockedSnapshot publishedBlocks_;

@@ -13,6 +13,7 @@
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <getopt.h>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -92,10 +93,179 @@ static void runTest(bool reload) {
       FCITX_ASSERT(english == std::vector<std::string>{expected})
           << "Expected " << expected << ", observed " << english;
     };
+    // Save an exact-swipe pin in one engine and remove it after a real
+    // restart. The ordinary phrase editor must never see the protocol bytes.
+    const auto checkExactPin = [&] {
+      frontend.resetInputContext();
+      instance.setCurrentInputMethod(ic, "shuangpin", true);
+      RawConfig config;
+      config.setValueByPath("ShuangpinProfile", "Xiaohe");
+      config.setValueByPath("Prediction", "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), config);
+      press(static_cast<KeySym>(0x0200e101));
+      for (char letter : std::string_view("ni"))
+        press(static_cast<KeySym>(0x0200e500 + letter - 'a'));
+      const auto words = frontend.getCandidates(0, 512);
+      const auto found = std::ranges::find(words, "泥", &CandidateEntity::text);
+      FCITX_ASSERT(found != words.end());
+      FCITX_ASSERT((found == words.begin()) == reload);
+      const auto actions = frontend.getCandidateActions(found->nativeIndex);
+      const int actionId = reload ? 2 : 1;
+      FCITX_ASSERT(std::ranges::any_of(actions, [actionId](const auto &action) {
+        return action.id == actionId;
+      }));
+      frontend.triggerCandidateAction(found->nativeIndex, actionId, -1);
+      const auto updated = frontend.getCandidates(0, 1);
+      FCITX_ASSERT(!updated.empty() && (updated.front().text == "泥") != reload);
+      frontend.resetInputContext();
+    };
+    // The ordinary 26-key path uses the same candidate action IDs while
+    // persisting in a separate file from compact-pins and customphrase.
+    const auto checkOrdinaryPin = [&] {
+      frontend.resetInputContext();
+      instance.setCurrentInputMethod(ic, "shuangpin", true);
+      RawConfig config;
+      config.setValueByPath("ShuangpinProfile", "Xiaohe");
+      config.setValueByPath("Prediction", "False");
+      instance.inputMethodEngine(ic)->setConfigForInputMethod(
+          *instance.inputMethodEntry(ic), config);
+      press(static_cast<KeySym>(0x0200e100));
+      type("ni");
+      const auto words = frontend.getCandidates(0, 512);
+      const auto found = std::ranges::find(words, "泥", &CandidateEntity::text);
+      FCITX_ASSERT(found != words.end());
+      FCITX_ASSERT((found == words.begin()) == reload);
+      const auto actions = frontend.getCandidateActions(found->nativeIndex);
+      const int actionId = reload ? 2 : 1;
+      FCITX_ASSERT(std::ranges::any_of(actions, [actionId](const auto &action) {
+        return action.id == actionId;
+      }));
+      if (reload) {
+        FCITX_ASSERT(std::ranges::any_of(
+            actions, [](const auto &action) {
+              return action.id == 2 && action.icon == "unpin-candidate";
+            }));
+      }
+      frontend.triggerCandidateAction(found->nativeIndex, actionId, -1);
+      const auto updated = frontend.getCandidates(0, 1);
+      FCITX_ASSERT(!updated.empty() && (updated.front().text == "泥") != reload);
+      frontend.resetInputContext();
+    };
+    const auto checkImportedPins = [&] {
+      frontend.resetInputContext();
+      instance.setCurrentInputMethod(ic, "pinyin", true);
+      const auto compose = [&](const std::string &code) {
+        frontend.resetInputContext();
+        type(code);
+        const auto words = frontend.getCandidates(0, 512);
+        FCITX_ASSERT(!words.empty());
+        return words;
+      };
+      const auto action = [&](const std::string &word, int id, bool trigger = false) {
+        const auto words = frontend.getCandidates(0, 512);
+        const auto found = std::ranges::find(words, word, &CandidateEntity::text);
+        FCITX_ASSERT(found != words.end()) << word;
+        const auto actions = frontend.getCandidateActions(found->nativeIndex);
+        const auto match = std::ranges::find_if(actions, [id](const auto &item) {
+          return item.id == id && item.icon == (id == 1 ? "pin-candidate" : "unpin-candidate");
+        });
+        if (trigger) {
+          FCITX_ASSERT(match != actions.end()) << word << " action " << id;
+          frontend.triggerCandidateAction(found->nativeIndex, id, -1);
+        }
+        return match != actions.end();
+      };
+      const auto checkHidden = [&] {
+        const auto words = compose("ma");
+        FCITX_ASSERT(std::ranges::none_of(words, [](const auto &item) {
+          return item.text == "用户短语" || item.text == "已禁用";
+        }));
+        FCITX_ASSERT(action("码", 1) && !action("码", 2));
+        FCITX_ASSERT(action("保留短语", 1) && action("保留短语", 2));
+      };
+      const auto userPhrases = StandardPaths::global().userDirectory(
+                                   StandardPathsType::PkgData) /
+                               "pinyin/customphrase";
+      auto *pinyin = instance.addonManager().addon("pinyin");
+      if (!reload) {
+        FCITX_ASSERT(compose("ma").front().text == "码");
+        action("码", 2, true);
+        FCITX_ASSERT(action("码", 1) && !action("码", 2));
+        action("码", 1, true);
+        FCITX_ASSERT(frontend.getCandidates(0, 1).front().text == "码");
+        // Re-pin the dynamic source itself. Disabling it in settings must
+        // leave only the unpinned natural candidate, even before a save.
+        std::filesystem::create_directories(userPhrases.parent_path());
+        FCITX_ASSERT(!std::filesystem::exists(userPhrases));
+        std::ofstream(userPhrases) << "ma,-1=#码\n";
+        pinyin->setSubConfig("customphrase", {});
+        compose("ma");
+        FCITX_ASSERT(action("码", 1) && !action("码", 2));
+        FCITX_ASSERT(std::filesystem::remove(userPhrases));
+        pinyin->setSubConfig("customphrase", {});
+        FCITX_ASSERT(compose("ma").front().text == "码");
+        action("码", 2, true);
+        action("用户短语", 1, true);
+        FCITX_ASSERT(frontend.getCandidates(0, 1).front().text == "用户短语");
+        action("用户短语", 2, true);
+      }
+      // A later import may name an existing decoder or literal pin. One
+      // unpin must clear both contributions, even if the source is dynamic.
+      const std::pair<const char *, const char *> duplicates[] = {
+          {"ni", "泥"}, {"mi", "米"}, {"orange", "orange"}};
+      if (!reload) {
+        for (const auto &[code, word] : duplicates) {
+          compose(code);
+          action(word, 1, true);
+          FCITX_ASSERT(frontend.getCandidates(0, 1).front().text == word);
+        }
+      }
+      const std::string imported = "# preserve order and disabled entries\n"
+                                   "ni,1=泥\nni,3=其他词组\nni,-1=禁用词组\n"
+                                   "mi,1=#米\norange,1=#orange\nba,1=泥\n";
+      FCITX_ASSERT(!std::filesystem::exists(userPhrases));
+      std::ofstream(userPhrases) << imported;
+      pinyin->setSubConfig("customphrase", {});
+      for (const auto &[code, word] : duplicates) {
+        const auto words = compose(code);
+        if (!reload) {
+          FCITX_ASSERT(words.front().text == word) << code;
+          action(word, 2, true);
+        }
+        FCITX_ASSERT(action(word, 1) && !action(word, 2)) << code;
+        if (std::string_view(code) == "ni") {
+          FCITX_ASSERT(action("其他词组", 2));
+        }
+      }
+      FCITX_ASSERT(compose("ba").front().text == "泥" && action("泥", 2));
+      if (!reload) {
+        pinyin->save();
+      }
+      {
+        std::ifstream input(userPhrases);
+        const std::string bytes(std::istreambuf_iterator<char>{input}, {});
+        FCITX_ASSERT(bytes == imported);
+      }
+      FCITX_ASSERT(std::filesystem::remove(userPhrases));
+      // The second instance still has pending unpins at reload and exit.
+      pinyin->setSubConfig("customphrase", {});
+      checkHidden();
+      FCITX_ASSERT(compose("ba").front().text == "用户短语");
+      frontend.resetInputContext();
+      instance.setCurrentInputMethod(ic, "shuangpin", true);
+      press(static_cast<KeySym>(0x0200e100));
+      FCITX_ASSERT(compose("ma").front().text == "码");
+      FCITX_ASSERT(action("用户短语", 2));
+      frontend.resetInputContext();
+    };
     if (reload) {
       ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
       typeBwar();
       assertMixedHomepageEnglish("beat");
+      checkExactPin();
+      checkOrdinaryPin();
+      checkImportedPins();
       delete ic;
       instance.exit();
       return;
@@ -982,6 +1152,20 @@ static void runTest(bool reload) {
         flags |= CapabilityFlag::Sensitive;
       ic->setCapabilityFlags(flags);
     };
+    // English choices use the normal user model. Neither the spell candidate
+    // nor the standalone pinned candidate belongs to Chinese pair ranking.
+    const auto selectionHistory = [&] {
+      instance.addonManager().addon("pinyin")->save();
+      const auto file = StandardPaths::global().userDirectory(
+                            StandardPathsType::PkgData) /
+                        "pinyin/shuangpin.history";
+      std::ifstream input(file, std::ios::binary);
+      FCITX_ASSERT(input.good());
+      std::string bytes(std::istreambuf_iterator<char>{input}, {});
+      FCITX_ASSERT(!bytes.empty());
+      return bytes;
+    };
+    const auto beforeEnglish = selectionHistory();
     setLearning(true, false);
     typeBwar();
     assertMixedHomepageEnglish("near");
@@ -997,6 +1181,25 @@ static void runTest(bool reload) {
     }
     selectExpandedWord("beat");
     typeBwar();
+    assertMixedHomepageEnglish("beat");
+
+    FCITX_ASSERT(selectionHistory() == beforeEnglish);
+    const auto pinEnglish = [&](int actionId) {
+      const auto words = frontend.getCandidates(0, 256);
+      const auto found = std::ranges::find(words, "beat", &CandidateEntity::text);
+      FCITX_ASSERT(found != words.end());
+      const auto actions = frontend.getCandidateActions(found->nativeIndex);
+      FCITX_ASSERT(std::ranges::any_of(actions, [actionId](const auto &action) {
+        return action.id == actionId;
+      }));
+      frontend.triggerCandidateAction(found->nativeIndex, actionId, -1);
+    };
+    pinEnglish(1);
+    FCITX_ASSERT(frontend.getCandidates(0, 1).front().text == "beat");
+    selectExpandedWord("beat");
+    FCITX_ASSERT(selectionHistory() == beforeEnglish);
+    typeBwar();
+    pinEnglish(2);
     assertMixedHomepageEnglish("beat");
 
     config.setValueByPath("PageSize", "3");
@@ -1183,6 +1386,9 @@ static void runTest(bool reload) {
     FCITX_ASSERT(forwarded == std::vector<KeySym>{FcitxKey_asterisk});
     FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
 
+    checkExactPin();
+    checkOrdinaryPin();
+    checkImportedPins();
     instance.save();
     delete ic;
     instance.exit();
@@ -1199,6 +1405,10 @@ int main() {
                                               .time_since_epoch()
                                               .count()));
   std::filesystem::create_directories(phraseRoot / "pinyin");
+  // Both instances expect punctuation keys to reach the client unchanged.
+  const auto punctuation = phraseRoot / "punctuation/punc.mb.zh_CN";
+  std::filesystem::create_directory(punctuation.parent_path());
+  std::ofstream(punctuation).close();
   std::filesystem::create_directories(phraseRoot / "spell");
   std::filesystem::copy_file(TEST_ENGLISH_DICTIONARY,
                              phraseRoot / "spell/en_dict.fscd");
@@ -1209,7 +1419,12 @@ int main() {
                "DNS,2=DNS 服务器\n"
                "DNA,1=DNA\n"
                "jiance,1=检测\n"
-               "DNS,-1=禁用的短语\n";
+               "DNS,-1=禁用的短语\n"
+               "ma,1=#码\n"
+               "ma,3=用户短语\n"
+               "ma,4=保留短语\n"
+               "ma,-1=已禁用\n"
+               "ba,1=用户短语\n";
   }
   // Keep the fixture's addon and data paths while allowing isolated user saves.
   const auto addonDirs = addonBuild + "/bin:" +
@@ -1239,7 +1454,17 @@ int main() {
                phraseRoot / "pinyin/customphrase");
   FCITX_ASSERT(paths.locate(StandardPathsType::PkgData, "spell/en_dict.fscd") ==
                phraseRoot / "spell/en_dict.fscd");
+  FCITX_ASSERT(paths.locate(StandardPathsType::PkgData,
+                            "punctuation/punc.mb.zh_CN") ==
+               punctuation);
   runTest(false);
+  const auto pins = phraseRoot / "FCITX_DATA_HOME/pinyin/compact-pins";
+  const auto candidatePins =
+      phraseRoot / "FCITX_DATA_HOME/pinyin/candidate-pins";
+  FCITX_ASSERT(std::filesystem::file_size(pins) > 0);
+  FCITX_ASSERT(std::filesystem::file_size(candidatePins) > 0);
+  FCITX_ASSERT(!std::filesystem::exists(
+      phraseRoot / "FCITX_DATA_HOME/pinyin/customphrase"));
   FCITX_ASSERT(std::filesystem::is_regular_file(
       phraseRoot / "FCITX_DATA_HOME/pinyin/user.history"));
   // A fresh Instance parses the addon arguments again.
@@ -1250,6 +1475,22 @@ int main() {
   optind = 0;
 #endif
   runTest(true);
+  FCITX_ASSERT(std::filesystem::file_size(pins) == 0);
+  {
+    std::ifstream in(candidatePins);
+    const std::string serialized{std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>()};
+    FCITX_ASSERT(serialized.find(",-1=@#码") != std::string::npos);
+    FCITX_ASSERT(serialized.find(",-1=@用户短语") != std::string::npos);
+    FCITX_ASSERT(serialized.find(",1=ni:泥") == std::string::npos);
+    FCITX_ASSERT(serialized.find(",-1=@泥") != std::string::npos);
+    FCITX_ASSERT(serialized.find(",-1=@#米") != std::string::npos);
+    FCITX_ASSERT(serialized.find(",-1=@#orange") != std::string::npos);
+    FCITX_ASSERT(serialized.find(",1=:orange") == std::string::npos);
+    FCITX_ASSERT(serialized.find("已禁用") == std::string::npos);
+    FCITX_ASSERT(!std::filesystem::exists(
+        phraseRoot / "FCITX_DATA_HOME/pinyin/customphrase"));
+  }
   std::filesystem::remove_all(phraseRoot);
   return 0;
 }

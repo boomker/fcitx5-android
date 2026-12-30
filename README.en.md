@@ -49,6 +49,9 @@ This update covers 21 non-merge commits from December 11 through December 16, 20
 
 - Edit keys, key widths, gestures, and popups, then share multiple layouts and presets through QR codes, JSON, or ZIP files.
 - The [18-key guide](./SHUANGPIN_18_KEYS.md) covers its layout and input behavior.
+- In 18-key Shuangpin, long-press a candidate and release to pin it or remove its pin. Pins apply only to the same scheme, key groups, and input sequence.
+- In 26-key full Pinyin and Shuangpin, long-press a candidate and choose “Pin candidate” or “Unpin candidate”. Pins are saved separately for each scheme and input code, independently of 18-key pins.
+- Unpinning an existing or imported custom phrase hides its entry only for that scheme and code. The same text can still appear as a regular candidate. The original phrases and their order stay intact. Use the custom phrase settings to edit or delete an entry.
 
 ### 5. Toolbar and UI customization
 

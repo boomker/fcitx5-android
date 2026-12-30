@@ -631,20 +631,30 @@ abstract class BaseInputView(
                     return@forEach
                 }
                 val reset = action.text.isCandidateFrequencyResetActionText()
-                val (label, icon) = when (action.text) {
-                    "Pin to top as custom phrase", "以自定义词组的方式置顶", "作為自訂字詞置頂",
-                    "Закрепить вверху как пользовательскую фразу" ->
-                        context.getString(R.string.pin_candidate) to R.drawable.ic_baseline_push_pin_24
-                    "Delete from custom phrase", "从自定义词组中删除", "從自訂字詞中刪除",
-                    "Удалить из пользовательской фразы" -> action.text to R.drawable.ic_baseline_delete_24
+                val marker = action.icon.ifEmpty {
+                    when (action.text) {
+                        "Pin to top as custom phrase", "以自定义词组的方式置顶", "作為自訂字詞置頂",
+                        "Закрепить вверху как пользовательскую фразу" -> "pin-candidate"
+                        "Delete from custom phrase", "从自定义词组中删除", "從自訂字詞中刪除",
+                        "Удалить из пользовательской фразы" -> "unpin-candidate"
+                        else -> ""
+                    }
+                }
+                val (label, icon) = when (marker) {
+                    "pin-candidate" -> context.getString(R.string.pin_candidate) to R.drawable.ic_baseline_push_pin_24
+                    "unpin-candidate" -> context.getString(R.string.unpin_candidate) to R.drawable.ic_baseline_push_pin_off_24
                     else -> action.text to if (reset) R.drawable.ic_baseline_settings_backup_restore_24
                         else R.drawable.ic_baseline_more_horiz_24
                 }
                 menu.item(label, icon, iconTint) {
-                    val isOnFirstPage = if (reset) {
-                        service.inputView?.wasCandidateOnFirstPage(idx)
-                    } else null
-                    triggerCandidateAction(idx, action.id, isOnFirstPage)
+                    if (marker == "pin-candidate" || marker == "unpin-candidate") {
+                        fcitx.runIfReady {
+                            triggerCandidateActionIfCurrent(idx, text, action.id, action.text, action.icon)
+                        }
+                    } else {
+                        val isOnFirstPage = if (reset) service.inputView?.wasCandidateOnFirstPage(idx) else null
+                        triggerCandidateAction(idx, action.id, isOnFirstPage)
+                    }
                 }
             }
             setOnDismissListener {

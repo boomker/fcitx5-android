@@ -485,6 +485,10 @@ class CandidateSymbolPopupTest {
                     assertTrue(ColorUtils.calculateContrast(color.foregroundColor, background) >= 4.5)
                     assertEquals(8, menu.size())
                     for (i in 0 until menu.size()) assertNotNull(menu.getItem(i).icon)
+                    val labels = (0 until menu.size()).map { menu.getItem(it).title.toString() }
+                    assertTrue(session.anchor.context.getString(R.string.pin_candidate) in labels)
+                    assertTrue(session.anchor.context.getString(R.string.unpin_candidate) in labels)
+                    assertFalse("Delete from custom phrase" in labels)
                     popup.dismiss()
                     assertEquals(selected, initial.text.currentTextColor)
                     assertEquals(normal, target.text.currentTextColor)

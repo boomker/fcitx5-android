@@ -404,6 +404,7 @@
     <string name="block_candidate">Заблокировать кандидата</string>
     <string name="block_prediction">Заблокировать подсказку</string>
     <string name="pin_candidate">Закрепить кандидата</string>
+    <string name="unpin_candidate">Открепить кандидата</string>
     <string name="candidate_card_character_reading">%1$s  %2$s</string>
     <string name="candidate_card_pinyin">Пиньинь %1$s</string>
     <string name="candidate_card_wubi_code">Код Уби %1$s</string>

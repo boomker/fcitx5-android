@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <fcitx-utils/eventdispatcher.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/testing.h>
@@ -58,18 +59,28 @@ int main() {
   migrateAbbreviationConfig(implicitDisabled);
   FCITX_ASSERT(implicitDisabled.get("PartialSpLength")->value() == "4");
   const std::string addonBuild = TEST_CHINESE_ADDONS_BINARY_DIR;
+  auto temp =
+      (std::filesystem::temp_directory_path() / "fcitx-compact-XXXXXX").string();
+  const auto *created = mkdtemp(temp.data());
+  FCITX_ASSERT(created);
+  const std::filesystem::path root(temp);
+  // This test expects punctuation keys to reach the client unchanged.
+  const auto punctuation = root / "punctuation/punc.mb.zh_CN";
+  std::filesystem::create_directory(punctuation.parent_path());
+  std::ofstream(punctuation).close();
   setupTestingEnvironment(addonBuild, {"bin"},
-                          {addonBuild + "/test", addonBuild + "/im",
+                          {temp, addonBuild + "/test", addonBuild + "/im",
                            addonBuild + "/modules",
                            StandardPaths::fcitxPath("pkgdatadir")});
-  // Use the isolated test data root, never the user's QuickPhrase files.
-  const auto fixture = std::filesystem::path(addonBuild) /
-                       "test/data/quickphrase.d/test-compact.mb";
+  FCITX_ASSERT(StandardPaths::global().locate(StandardPathsType::PkgData,
+                                             "punctuation/punc.mb.zh_CN") ==
+               punctuation);
+  const auto fixture = root / "data/quickphrase.d/test-compact.mb";
   std::filesystem::create_directories(fixture.parent_path());
-  const auto spellDir = std::filesystem::path(addonBuild) / "test/spell";
+  const auto spellDir = root / "spell";
   std::filesystem::create_directories(spellDir);
-  std::filesystem::copy_file(TEST_ENGLISH_DICTIONARY, spellDir / "en_dict.fscd",
-                             std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::copy_file(TEST_ENGLISH_DICTIONARY,
+                             spellDir / "en_dict.fscd");
   std::ofstream(fixture) << "qw 左词\nqe 右词\nqw 共用\nqe 共用\n"
                          << "qet 连续右词\nqet! 带符号\nat 英文后置\n"
                          << "wi 左左探针\nwo 左右探针\nei 右左探针\neo 右右探针\n"
@@ -1484,6 +1495,6 @@ int main() {
     instance.exit();
   });
   instance.exec();
-  std::filesystem::remove(fixture);
+  std::filesystem::remove_all(root);
   return 0;
 }

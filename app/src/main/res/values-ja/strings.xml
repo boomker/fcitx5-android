@@ -838,6 +838,7 @@
     <string name="block_candidate">候補をブロック</string>
     <string name="block_prediction">予測候補をブロック</string>
     <string name="pin_candidate">候補を固定</string>
+    <string name="unpin_candidate">候補の固定を解除</string>
     <string name="candidate_card_character_reading">%1$s  %2$s</string>
     <string name="candidate_card_pinyin">ピンイン %1$s</string>
     <string name="candidate_card_wubi_code">五筆コード %1$s</string>
