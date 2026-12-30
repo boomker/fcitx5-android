@@ -238,6 +238,39 @@ class Shuangpin18DeviceTest {
     }
 
     @Test
+    fun quickPhraseOrdersSpellingAndPhrasesAcrossTwoGroups() = withIme("shuangpin-xiaohe") {
+        withQuickPhraseFixture {
+            val original = getAddonConfig("quickphrase")["cfg"]
+            try {
+                setAddonConfig("quickphrase", getAddonConfig("quickphrase")["cfg"].apply {
+                    getOrCreate("Spell").value = "True"
+                    getOrCreate("FallbackSpellLanguage").value = "en"
+                })
+                configure(GROUPS)
+                // Derive the expected spelling list from the installed dictionary.
+                triggerQuickPhrase()
+                press("w")
+                press("o")
+                val wo = getCandidates(0, CANDIDATE_LIMIT).map { it.text }.filter { it.startsWith("wo") }
+                assertTrue("Missing English wo completions", wo.isNotEmpty())
+                press("Escape")
+
+                triggerQuickPhrase()
+                customGrouped("wi", GROUPS) // we, io
+                checkQuickPreedit("wi")
+                val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+                val ei = words.indexOf("快输右左")
+                assertTrue("Expected wo completions before ei in $words",
+                    ei >= 0 && wo.all { words.indexOf(it) in 0 until ei })
+                selectWord("快输右左")
+                assertTrue(isEmpty())
+            } finally {
+                withContext(NonCancellable) { setAddonConfig("quickphrase", original) }
+            }
+        }
+    }
+
+    @Test
     fun quickPhraseKeepsExactBranchBeforeAlternativesAndClearsOnReentry() = withIme("shuangpin-ms") {
         withQuickPhraseFixture {
             configure(GROUPS)
@@ -296,7 +329,7 @@ class Shuangpin18DeviceTest {
         try {
             file.writeText(
                 "rec 快输回归\nqw 快输左词\nqe 快输右词\nqw 快输共用\nqe 快输共用\n" +
-                    "qet! 快输符号\nat 快输英文对照\n"
+                    "qet! 快输符号\nat 快输英文对照\nei 快输右左\n"
             )
             reloadQuickPhrase()
             body()

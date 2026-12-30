@@ -3,6 +3,8 @@
  */
 package org.fxboomk.fcitx5.android.input.keyboard
 
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.NonCancellable
@@ -353,6 +355,60 @@ class PinyinAbbreviationDeviceTest {
         val config = getImConfig(XIAOHE)["cfg"]
         assertEquals("False", config["Fuzzy"]["NG_GN"].value)
         assertEquals("True", config["CompactTypoDefaultApplied"].value)
+    }
+
+    @Test
+    fun compactInitialFuzzyReportsPhysicalDeviceKeyLatency() = withIme(XIAOHE, fresh = true) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val args = InstrumentationRegistry.getArguments()
+        val rounds = args.getString("latencyRounds")?.toInt() ?: 1
+        val order = args.getString("latencyOrder") ?: "0110"
+        val codes = listOf("xw", "bihx", "szxs", "sxsx", "zsbj")
+        val actions = codes.associateWith { code ->
+            code.map { letter -> Shuangpin18Keys.action(Shuangpin18Keys.groups.single { letter in it }) }
+        }
+        fun report(line: String) {
+            instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\n$line\n") })
+        }
+        report("READY")
+        configureMatching(XIAOHE)
+        setOptions(XIAOHE, "PartialSpLength" to "2",
+            "Fuzzy/C_CH" to "False", "Fuzzy/S_SH" to "False", "Fuzzy/Z_ZH" to "False")
+        for ((block, flag) in order.withIndex()) {
+            val value = if (flag == '1') "True" else "False"
+            setOptions(XIAOHE, "ShuangpinInitialFuzzy" to value)
+            reloadConfig()
+            mode(true)
+            val config = getImConfig(XIAOHE)["cfg"]
+            assertEquals(XIAOHE, currentIme().uniqueName)
+            assertEquals(value, config["ShuangpinInitialFuzzy"].value)
+            assertEquals("2", config["PartialSpLength"].value)
+            for (mapping in listOf("Z_ZH", "C_CH", "S_SH")) {
+                assertEquals("False", config["Fuzzy"][mapping].value)
+            }
+            report("CONFIG $block $flag")
+            for (round in -1 until rounds) {
+                for (index in codes.indices) {
+                    val code = codes[(index + round + 1) % codes.size]
+                    val keys = actions.getValue(code)
+                    reset()
+                    val elapsed = LongArray(keys.size)
+                    keys.forEachIndexed { pos, key ->
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        sendKey(key.sym, key.states)
+                        sendKey(key.sym, key.states, up = true)
+                        elapsed[pos] = SystemClock.elapsedRealtimeNanos() - start
+                    }
+                    val snapshot = getCandidateViewportSnapshot(16)
+                    assertTrue("$code with fuzzy=$value has no candidates", snapshot.candidates.isNotEmpty())
+                    if (code == "xw") {
+                        assertEquals("xw did not reflect the saved switch", flag == '1',
+                            getCandidates(0, 256).any { it.text == "成为" })
+                    }
+                    report("KEY_NS $block $flag $round $code ${snapshot.total} ${elapsed.joinToString(",")}")
+                }
+            }
+        }
     }
 
     private suspend fun FcitxAPI.configureMatching(name: String) {

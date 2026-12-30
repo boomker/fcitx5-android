@@ -72,6 +72,7 @@ int main() {
                              std::filesystem::copy_options::overwrite_existing);
   std::ofstream(fixture) << "qw 左词\nqe 右词\nqw 共用\nqe 共用\n"
                          << "qet 连续右词\nqet! 带符号\nat 英文后置\n"
+                         << "wi 左左探针\nwo 左右探针\nei 右左探针\neo 右右探针\n"
                          << "q" << std::string(27, 'e') << " 长串右词\n";
   char arg0[] = "testandroidfrontend";
   char arg1[] = "--disable=all";
@@ -1032,6 +1033,61 @@ int main() {
     auto tap = [&sendCompact](char ch) {
       sendCompact(static_cast<KeySym>(0x0200e300 + ch - 'a'));
     };
+    std::vector<std::string> branchExpected;
+    for (const std::string_view code : {"wi", "wo", "ei"}) {
+      quickPhrase();
+      for (char ch : code) exactLetter(ch);
+      const auto branch = frontend.getCandidates(0, 512);
+      FCITX_ASSERT(std::any_of(branch.begin(), branch.end(), [&](const auto &item) {
+        return item.text.starts_with(code);
+      }));
+      for (const auto &item : branch) {
+        if (std::find(branchExpected.begin(), branchExpected.end(), item.text) ==
+            branchExpected.end()) {
+          branchExpected.push_back(item.text);
+        }
+      }
+      frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
+    }
+    // eo changes two positions: its dictionary hit follows ei, but it
+    // must not trigger another English spell lookup.
+    branchExpected.push_back("右右探针");
+    quickPhrase();
+    tap('w');
+    tap('i');
+    const auto orderedBranches = frontend.getCandidates(0, 512);
+    std::vector<std::string> actualBranches;
+    for (const auto &item : orderedBranches) actualBranches.push_back(item.text);
+    FCITX_ASSERT(actualBranches == branchExpected)
+        << actualBranches << " expected " << branchExpected;
+    FCITX_ASSERT(frontend.selectCandidate(rankQuick("右左探针")));
+    expectedCommits.push_back("右左探针");
+    FCITX_ASSERT(commits == expectedCommits);
+    // A short dictionary entry ("wo") cannot supply "wor" completions.
+    // The single-substitution branch must survive that prefix miss for spell.
+    quickPhrase();
+    tap('w');
+    tap('i');
+    exactLetter('r');
+    const auto spellOnly = frontend.getCandidates(0, 512);
+    FCITX_ASSERT(std::any_of(spellOnly.begin(), spellOnly.end(), [](const auto &item) {
+      return item.text.starts_with("wor");
+    }));
+    frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
+    // URL punctuation suppresses every spell branch, only for this refresh.
+    quickPhrase();
+    tap('w');
+    tap('i');
+    for (const char ch : std::string_view(".@/+%")) {
+      auto *qp = instance.addonManager().addon("quickphrase");
+      FCITX_ASSERT(qp->call<IQuickPhrase::typeInput>(ic, std::string(1, ch), false));
+      FCITX_ASSERT(frontend.getCandidates(0, 512).empty());
+      frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+      const auto restored = frontend.getCandidates(0, 512);
+      FCITX_ASSERT(std::equal(restored.begin(), restored.end(), branchExpected.begin(),
+          branchExpected.end(), [](const auto &item, const auto &text) { return item.text == text; }));
+    }
+    frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
     quickPhrase();
     tap('a');
     exactLetter('r');
