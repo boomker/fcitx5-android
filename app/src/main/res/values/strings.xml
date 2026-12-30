@@ -1584,12 +1584,12 @@
     <string name="shuangpin_group_letters_invalid">Use only letters a-z and semicolon (;).</string>
     <string name="shuangpin_group_letters_repeated">Each character may appear only once in a group.</string>
     <string name="pinyin_config_quota_unlimited">Unlimited</string>
-    <string name="pinyin_config_first_page_quotas">First-page candidate quotas</string>
+    <string name="pinyin_config_first_page_quotas">First-page candidate quotas by type</string>
     <string name="pinyin_config_first_page_quota_summary">Maximum number of matching candidates shown on the first page. -1 means Unlimited. 0 moves all matching candidates to later pages. Deferred candidates remain available when browsing.</string>
-    <string name="pinyin_config_symbol_quota">Emoji and symbols</string>
-    <string name="pinyin_config_mixed_english_quota">Mixed-Pinyin English</string>
-    <string name="pinyin_config_abbreviation_quota">Shuangpin abbreviations</string>
-    <string name="pinyin_config_correction_quota">Shuangpin corrections</string>
-    <string name="pinyin_config_two_key_word_quota">Two-key Shuangpin Chinese words</string>
+    <string name="pinyin_config_symbol_quota">Emoji candidates</string>
+    <string name="pinyin_config_mixed_english_quota">English candidates</string>
+    <string name="pinyin_config_abbreviation_quota">Abbreviated Pinyin candidates</string>
+    <string name="pinyin_config_correction_quota">Correction candidates</string>
+    <string name="pinyin_config_two_key_word_quota">Two-key abbreviated Pinyin candidates</string>
     <string name="pinyin_config_restore_quota_defaults">Restore quota defaults</string>
 </resources>

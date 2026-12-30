@@ -40,7 +40,7 @@ class AddonConfigLayoutsTest {
     fun quotaOptionsAreIndependentOfAutomaticCompletionLimits() {
         assertEquals(listOf(
             "FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
-            "FirstPageAbbreviationQuota", "FirstPageCorrectionQuota", "FirstPageTwoKeyWordQuota"
+            "FirstPageCorrectionQuota", "FirstPageAbbreviationQuota", "FirstPageTwoKeyWordQuota"
         ), AddonConfigLayouts.firstPageQuotaNames())
     }
 }

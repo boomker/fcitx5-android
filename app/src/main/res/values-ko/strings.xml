@@ -1582,12 +1582,12 @@
     <string name="rime_data_directory_operation_failed">Rime 데이터 디렉터리를 업데이트할 수 없습니다.</string>
     <string name="rime_data_directory_duplicate_name">같은 이름의 디렉터리가 이미 있습니다.</string>
     <string name="pinyin_config_quota_unlimited">제한 없음</string>
-    <string name="pinyin_config_first_page_quotas">첫 페이지 후보 수 제한</string>
+    <string name="pinyin_config_first_page_quotas">첫 페이지 유형별 후보 수 제한</string>
     <string name="pinyin_config_first_page_quota_summary">첫 페이지에 표시할 해당 후보의 최대 개수입니다. -1은 제한 없음을, 0은 모두 다음 페이지로 미룸을 뜻합니다. 미룬 후보는 페이지를 넘겨 선택할 수 있습니다.</string>
-    <string name="pinyin_config_symbol_quota">이모지와 기호</string>
-    <string name="pinyin_config_mixed_english_quota">병음 혼합 영어</string>
-    <string name="pinyin_config_abbreviation_quota">쌍핀 약어</string>
-    <string name="pinyin_config_correction_quota">쌍핀 교정</string>
-    <string name="pinyin_config_two_key_word_quota">두 키 쌍핀 중국어 단어</string>
+    <string name="pinyin_config_symbol_quota">이모지 후보</string>
+    <string name="pinyin_config_mixed_english_quota">영어 후보</string>
+    <string name="pinyin_config_abbreviation_quota">축약 병음 후보</string>
+    <string name="pinyin_config_correction_quota">교정 후보</string>
+    <string name="pinyin_config_two_key_word_quota">두 키 축약 병음 후보</string>
     <string name="pinyin_config_restore_quota_defaults">할당량 기본값 복원</string>
 </resources>

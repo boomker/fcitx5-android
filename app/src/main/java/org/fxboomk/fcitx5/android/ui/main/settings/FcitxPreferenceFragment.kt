@@ -14,9 +14,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.preference.isEmpty
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.RawConfig
@@ -69,6 +71,9 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
 
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(supervisorJob)
+    private var lastSave: Job? = null
+    private var quotaNavigation: Job? = null
+    private var hasQuotaSettings = false
 
     private val viewModel: MainViewModel by activityViewModels()
 
@@ -77,14 +82,16 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
 
     private fun save() {
         if (!configLoaded) return
-        // launch "saveConfig" job under supervisorJob scope
-        scope.launch {
+        val previous = lastSave
+        val job = scope.launch {
+            previous?.join()
             fcitx.runOnReady {
                 saveConfig(this, raw["cfg"])
                 PreeditStyleResolver.applyActive(this)
                 CandidateBarHeightSettings.refresh(this)
             }
         }
+        if (hasQuotaSettings) lastSave = job
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,7 +100,10 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
             .addCallback(this, object : OnBackPressedCallback(true) {
                 // prevent "back" from navigating away from this Fragment when it's still saving
                 override fun handleOnBackPressed() {
+                    quotaNavigation?.cancel()
                     lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
+                        // Preference changes post their save after the data store update.
+                        if (hasQuotaSettings) yield()
                         // complete the parent job and wait all "saveConfig" jobs to finish
                         supervisorJob.complete()
                         supervisorJob.join()
@@ -136,17 +146,34 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                 val layout = getConfigLayout(context)?.copy(
                     preeditStyleScope = getPreeditStyleScope()
                 )
+                val section = getConfigSection()
+                hasQuotaSettings = layout != null && layout.firstPageQuotas.isNotEmpty() &&
+                    section != null && (section == layout.quotaSectionIndex ||
+                    layout.sections.getOrNull(section)?.options?.contains("PageSize") == true)
                 PreferenceScreenFactory.create(
                     preferenceManager,
                     preferenceFragmentManager,
                     raw,
                     ::save,
                     layout,
-                    getConfigSection(),
+                    section,
                     { index ->
                         getConfigSectionRoute(context, index)?.let { route ->
-                            preferenceFragmentManager.primaryNavigationFragment
-                                ?.navigateWithAnim(route)
+                            val host = preferenceFragmentManager.primaryNavigationFragment ?: return@let
+                            if (!hasQuotaSettings || index != layout?.quotaSectionIndex) {
+                                host.navigateWithAnim(route)
+                            } else if (quotaNavigation?.isActive != true) {
+                                val controller = host.findNavController()
+                                val entry = controller.currentBackStackEntry
+                                quotaNavigation = viewLifecycleOwner.lifecycleScope.launch {
+                                    // Let the posted PageSize change reach the store before loading the child.
+                                    yield()
+                                    lastSave?.join()
+                                    if (controller.currentBackStackEntry === entry &&
+                                        preferenceFragmentManager.primaryNavigationFragment === host
+                                    ) host.navigateWithAnim(route)
+                                }
+                            }
                         }
                     }
                 ).apply {

@@ -194,6 +194,7 @@ object PreferenceScreenFactory {
             screen.addPreference(Preference(context).apply {
                 key = "first_page_quotas"
                 setTitle(R.string.pinyin_config_first_page_quotas)
+                isSingleLineTitle = false
                 isIconSpaceReserved = false
                 setOnPreferenceClickListener {
                     onSectionClick?.invoke(layout.quotaSectionIndex)
@@ -207,10 +208,23 @@ object PreferenceScreenFactory {
             isIconSpaceReserved = false
             isSelectable = false
         })
+        val pageSize = cfg.findByName("PageSize")?.value?.toIntOrNull()?.takeIf { it > 0 }
+            ?: (descriptors.firstOrNull { it.name == "PageSize" } as? ConfigInt)?.defaultValue
+        var adjusted = false
         quotas.forEach { descriptor ->
-            general(context, fragmentManager, cfg.findByName(descriptor.name), screen,
-                descriptor, store, save, layout)
+            val option = cfg.findByName(descriptor.name) ?: return@forEach
+            val bounded = if (descriptor is ConfigInt && pageSize != null) {
+                val max = minOf(pageSize, descriptor.intMax ?: pageSize)
+                val value = option.value.toIntOrNull()?.coerceIn(-1, max) ?: -1
+                if (option.value != value.toString()) {
+                    option.value = value.toString()
+                    adjusted = true
+                }
+                descriptor.copy(intMax = max)
+            } else descriptor
+            general(context, fragmentManager, option, screen, bounded, store, save, layout)
         }
+        if (adjusted) save()
         screen.addPreference(Preference(context).apply {
             key = "restore_first_page_quotas"
             setTitle(R.string.pinyin_config_restore_quota_defaults)

@@ -80,4 +80,19 @@ class SettingsSearchIndexTest {
 
         assertEquals(listOf(titleMatch, pathMatch, summaryMatch), sorted)
     }
+
+    @Test
+    fun quotaSearchUsesTypeOrderAndKeepsOtherTitlesAlphabetical() {
+        val keys = listOf("FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
+            "FirstPageCorrectionQuota", "FirstPageAbbreviationQuota", "FirstPageTwoKeyWordQuota")
+        val labels = listOf("表情候选", "英文候选", "纠错候选", "简拼候选", "两键简拼候选")
+        val quotas = keys.zip(labels).map { (key, label) ->
+            SettingsSearchResult(label, listOf("首页各类型候选配额"), preferenceKey = key)
+        }
+        val others = listOf("Alpha", "Zulu").map {
+            SettingsSearchResult(it, listOf("首页各类型候选配额"), preferenceKey = it)
+        }
+        assertEquals(quotas + others,
+            (quotas + others).reversed().sortedForSettingsSearch("首页各类型候选配额"))
+    }
 }

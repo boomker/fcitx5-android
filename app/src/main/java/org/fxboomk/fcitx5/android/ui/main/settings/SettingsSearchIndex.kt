@@ -78,6 +78,10 @@ fun List<SettingsSearchResult>.sortedForSettingsSearch(query: String): List<Sett
     sortedWith(
         compareBy<SettingsSearchResult> { if (it.titleContainsSearchTerm(query)) 0 else 1 }
             .thenBy { it.path.joinToString("/") }
+            .thenBy {
+                AddonConfigLayouts.firstPageQuotaNames().indexOf(it.preferenceKey)
+                    .takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
+            }
             .thenBy { it.title }
     )
 

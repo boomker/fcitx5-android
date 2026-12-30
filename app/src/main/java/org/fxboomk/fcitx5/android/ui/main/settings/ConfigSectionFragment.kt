@@ -76,6 +76,8 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
     }
 
     private var quotaSection: Int? = null
+    private var candidateSection: Int? = null
+    private var savedValues: Map<String, String> = emptyMap()
 
     override fun getConfigLayout(context: Context): ConfigLayout? {
         val layout = if (args.isAddon) {
@@ -84,6 +86,7 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
             AddonConfigLayouts.getForInputMethod(context, args.uniqueName)
         }
         quotaSection = layout?.takeIf { it.firstPageQuotas.isNotEmpty() }?.quotaSectionIndex
+        candidateSection = layout?.sections?.indexOfFirst { "PageSize" in it.options }
         return layout
     }
 
@@ -100,9 +103,14 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
     override fun getConfigSectionRoute(context: Context, sectionIndex: Int): SettingsRoute =
         args.copy(sectionIndex = sectionIndex, sectionTitle = context.getString(R.string.pinyin_config_first_page_quotas))
 
-    override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig =
+    private suspend fun readConfig(fcitx: FcitxAPI): RawConfig =
         if (args.isAddon) fcitx.getAddonConfig(args.uniqueName)
         else fcitx.getImConfig(args.uniqueName)
+
+    override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig =
+        readConfig(fcitx).also { raw ->
+            savedValues = raw.findByName("cfg")?.subItems.orEmpty().associate { it.name to it.value }
+        }
 
     override suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig) {
         // Parent and child fragments retain separate snapshots on the back
@@ -110,11 +118,29 @@ class ConfigSectionFragment : FcitxPreferenceFragment() {
         val config = quotaSection?.let { index ->
             val quotaPage = args.sectionIndex == index
             val names = AddonConfigLayouts.firstPageQuotaNames()
-            newConfig.copy(subItems = newConfig.subItems?.filter {
-                (it.name in names) == quotaPage
-            }?.toTypedArray())
+            val candidates = args.sectionIndex == candidateSection
+            val changes = newConfig.subItems.orEmpty().filter {
+                (it.name in names) == quotaPage &&
+                    (!(quotaPage || candidates) || it.value != savedValues[it.name])
+            }.map { it.copy() }.toMutableList()
+            if (changes.isEmpty()) return
+            if (candidates) {
+                // The parent snapshot predates any edits made in the quota child.
+                val pageSize = changes.firstOrNull { it.name == "PageSize" }?.value?.toIntOrNull()
+                if (pageSize != null) {
+                    val latest = readConfig(fcitx)["cfg"]
+                    for (name in names) {
+                        val value = latest.findByName(name)?.value?.toIntOrNull() ?: continue
+                        if (value > pageSize) changes.add(RawConfig(name, pageSize.toString()))
+                    }
+                }
+            }
+            newConfig.copy(subItems = changes.toTypedArray())
         } ?: newConfig
         if (args.isAddon) fcitx.setAddonConfig(args.uniqueName, config)
         else fcitx.setImConfig(args.uniqueName, config)
+        if (quotaSection != null) {
+            savedValues = savedValues + config.subItems.orEmpty().associate { it.name to it.value }
+        }
     }
 }

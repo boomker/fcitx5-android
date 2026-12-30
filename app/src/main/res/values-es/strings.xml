@@ -1581,12 +1581,12 @@
     <string name="rime_data_directory_operation_failed">No se pudo actualizar el directorio de datos de Rime.</string>
     <string name="rime_data_directory_duplicate_name">Ya existe un directorio con este nombre.</string>
     <string name="pinyin_config_quota_unlimited">Sin límite</string>
-    <string name="pinyin_config_first_page_quotas">Límites de candidatos de la primera página</string>
+    <string name="pinyin_config_first_page_quotas">Límites de candidatos por tipo en la primera página</string>
     <string name="pinyin_config_first_page_quota_summary">Máximo de candidatos coincidentes en la primera página. -1 significa Ilimitado. 0 pasa todos los candidatos coincidentes a páginas posteriores. Siguen disponibles al navegar.</string>
-    <string name="pinyin_config_symbol_quota">Emojis y símbolos</string>
-    <string name="pinyin_config_mixed_english_quota">Inglés mixto con Pinyin</string>
-    <string name="pinyin_config_abbreviation_quota">Abreviaturas Shuangpin</string>
-    <string name="pinyin_config_correction_quota">Correcciones Shuangpin</string>
-    <string name="pinyin_config_two_key_word_quota">Palabras chinas con Shuangpin de dos teclas</string>
+    <string name="pinyin_config_symbol_quota">Candidatos de emojis</string>
+    <string name="pinyin_config_mixed_english_quota">Candidatos en inglés</string>
+    <string name="pinyin_config_abbreviation_quota">Candidatos de pinyin abreviado</string>
+    <string name="pinyin_config_correction_quota">Candidatos de corrección</string>
+    <string name="pinyin_config_two_key_word_quota">Candidatos de pinyin abreviado de dos teclas</string>
     <string name="pinyin_config_restore_quota_defaults">Restablecer valores predeterminados</string>
 </resources>

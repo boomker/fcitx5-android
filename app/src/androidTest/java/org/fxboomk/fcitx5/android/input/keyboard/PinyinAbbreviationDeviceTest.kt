@@ -93,8 +93,8 @@ class PinyinAbbreviationDeviceTest {
         val quotaNames = listOf(
             "FirstPageSymbolQuota",
             "FirstPageMixedEnglishQuota",
-            "FirstPageAbbreviationQuota",
             "FirstPageCorrectionQuota",
+            "FirstPageAbbreviationQuota",
             "FirstPageTwoKeyWordQuota"
         )
         assertEquals(quotaNames, layout.firstPageQuotas)

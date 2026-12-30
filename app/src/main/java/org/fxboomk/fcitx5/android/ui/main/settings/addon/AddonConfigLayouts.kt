@@ -103,7 +103,7 @@ private object PinyinConfigLayout {
     // when the user disables "Hide hotkey configurations".
     val quotas = listOf(
         "FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
-        "FirstPageAbbreviationQuota", "FirstPageCorrectionQuota",
+        "FirstPageCorrectionQuota", "FirstPageAbbreviationQuota",
         "FirstPageTwoKeyWordQuota"
     )
 
@@ -329,8 +329,8 @@ private object PinyinConfigLayout {
                     "EnglishWildcardEnabled" to R.string.english_wildcard,
                     "FirstPageSymbolQuota" to R.string.pinyin_config_symbol_quota,
                     "FirstPageMixedEnglishQuota" to R.string.pinyin_config_mixed_english_quota,
-                    "FirstPageAbbreviationQuota" to R.string.pinyin_config_abbreviation_quota,
                     "FirstPageCorrectionQuota" to R.string.pinyin_config_correction_quota,
+                    "FirstPageAbbreviationQuota" to R.string.pinyin_config_abbreviation_quota,
                     "FirstPageTwoKeyWordQuota" to R.string.pinyin_config_two_key_word_quota
                 ),
             summaryOverrides = mapOf(

@@ -5,6 +5,7 @@ package org.fxboomk.fcitx5.android.ui.main.settings
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -33,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
@@ -53,6 +55,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import splitties.resources.styledColor
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -421,6 +424,203 @@ class SettingsSearchNavigationTest {
             }
         } finally {
             if (original != null) file.writeBytes(original) else if (file.exists()) assertTrue(file.delete())
+            fcitxConnection.runImmediately { reloadConfig() }
+        }
+    }
+
+    private val quotaNames = listOf("FirstPageSymbolQuota", "FirstPageMixedEnglishQuota",
+        "FirstPageCorrectionQuota", "FirstPageAbbreviationQuota", "FirstPageTwoKeyWordQuota")
+    private val quotaIme = "shuangpin-xiaohe"
+    private val otherIme = "shuangpin-ms"
+
+    @Test
+    fun parentAndChildUseFreshBoundsAndPreserveIndependentChanges() = withQuotaConfigs {
+        fcitxConnection.runImmediately {
+            setImConfig(quotaIme, RawConfig().apply {
+                getOrCreate("PageSize").value = "9"
+                getOrCreate("EnglishLongWordCandidateLimit").value = "13"
+                quotaNames.zip(listOf(-1, 0, 9, 8, 7)).forEach { (name, value) ->
+                    getOrCreate(name).value = value.toString()
+                }
+            })
+        }
+        withActivity { activity ->
+            val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, quotaIme))
+            fun page() = requireNotNull(navHost(activity)).childFragmentManager.primaryNavigationFragment as? ConfigSectionFragment
+            fun row(key: String) = page()?.findPreference<Preference>(key)
+            fun control(key: String) = requireNotNull(row(key) as? DialogSeekBarPreference)
+            fun awaitRow(key: String) = assertTrue(waitUntil { onMain { row(key) != null } })
+            fun backTo(key: String) {
+                onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                awaitRow(key)
+            }
+            onMain {
+                requireNotNull(navHost(activity)).navController.navigateWithAnim(SettingsRoute.ConfigSection(
+                    "Xiaohe", quotaIme, false,
+                    layout.sections.indexOfFirst { "PageSize" in it.options },
+                    activity.getString(R.string.pinyin_config_section_candidates)))
+            }
+            awaitRow("PageSize")
+            onMain {
+                control("PageSize").setValue(5)
+                requireNotNull(row("first_page_quotas")).performClick()
+                requireNotNull(row("first_page_quotas")).performClick()
+            }
+            awaitRow("restore_first_page_quotas")
+            onMain {
+                quotaNames.forEach { assertEquals(it, 5, control(it).max) }
+                assertEquals(listOf(-1, 0, 5, 5, 5), quotaNames.map { control(it).value })
+                control(quotaNames[0]).setValue(3)
+                control(quotaNames[1]).setValue(0)
+                control(quotaNames[2]).setValue(-1)
+                // Back in the same main-thread turn, before posted save callbacks run.
+                activity.onBackPressedDispatcher.onBackPressed()
+            }
+            awaitRow("first_page_quotas")
+            fcitxConnection.runImmediately {
+                setImConfig(quotaIme, RawConfig().apply {
+                    getOrCreate("EnglishLongWordCandidateLimit").value = "17"
+                })
+            }
+            onMain {
+                requireNotNull(row("FoldSymbolCandidates")).performClick()
+                control("PageSize").setValue(3)
+                requireNotNull(row("first_page_quotas")).performClick()
+            }
+            awaitRow("restore_first_page_quotas")
+            onMain {
+                quotaNames.forEach { assertEquals(it, 3, control(it).max) }
+                assertEquals(listOf(3, 0, -1, 3, 3), quotaNames.map { control(it).value })
+            }
+            fcitxConnection.runImmediately {
+                reloadConfig()
+                val cfg = getImConfig(quotaIme)["cfg"]
+                assertEquals("17", cfg["EnglishLongWordCandidateLimit"].value)
+                assertEquals("3", cfg["PageSize"].value)
+                assertEquals(listOf("3", "0", "-1", "3", "3"), quotaNames.map { cfg[it].value })
+            }
+            backTo("first_page_quotas")
+            onMain {
+                control("PageSize").setValue(7)
+                requireNotNull(row("first_page_quotas")).performClick()
+            }
+            awaitRow("restore_first_page_quotas")
+            onMain {
+                quotaNames.forEach { assertEquals(it, 7, control(it).max) }
+                assertEquals(listOf(3, 0, -1, 3, 3), quotaNames.map { control(it).value })
+            }
+            onMain {
+                requireNotNull(row("restore_first_page_quotas")).performClick()
+                activity.onBackPressedDispatcher.onBackPressed()
+            }
+            awaitRow("first_page_quotas")
+            onMain { requireNotNull(row("first_page_quotas")).performClick() }
+            awaitRow("restore_first_page_quotas")
+            onMain { quotaNames.forEach { assertEquals(-1, control(it).value) } }
+            backTo("first_page_quotas")
+            onMain {
+                requireNotNull(row("first_page_quotas")).performClick()
+                activity.onBackPressedDispatcher.onBackPressed()
+            }
+            assertTrue(waitUntil { onMain { page() == null } })
+        }
+        fcitxConnection.runImmediately {
+            reloadConfig()
+            val cfg = getImConfig(quotaIme)["cfg"]
+            quotaNames.forEach { assertEquals(it, "-1", cfg[it].value) }
+            assertEquals("17", cfg["EnglishLongWordCandidateLimit"].value)
+            assertEquals("7", cfg["PageSize"].value)
+        }
+    }
+
+    @Test
+    fun boundsBelongToConfiguredSchemeAndSearchUsesTheSameNames() = withQuotaConfigs {
+        fcitxConnection.runImmediately {
+            setEnabledIme((enabledIme().map { it.uniqueName } + listOf(quotaIme, otherIme, "pinyin")).distinct().toTypedArray())
+            for ((scheme, size) in listOf(quotaIme to 3, otherIme to 9, "pinyin" to 5)) {
+                setImConfig(scheme, RawConfig().apply {
+                    getOrCreate("PageSize").value = size.toString()
+                    quotaNames.forEach { getOrCreate(it).value = "99" }
+                })
+            }
+            activateIme(otherIme)
+        }
+        val chinese = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            setLocale(Locale.SIMPLIFIED_CHINESE)
+        })
+        val results = fcitxConnection.runImmediately { SettingsSearchIndex.fcitxItems(chinese, this) }
+        val labels = listOf("表情候选", "英文候选", "纠错候选", "简拼候选", "两键简拼候选")
+        withActivity { activity ->
+            for ((scheme, size, visible) in listOf(Triple(quotaIme, 3, quotaNames), Triple(otherIme, 9, quotaNames),
+                Triple("pinyin", 5, quotaNames.take(2)))) {
+                val entries = results.filter {
+                    val route = it.route as? SettingsRoute.ConfigSection
+                    route?.uniqueName == scheme && !route.isAddon && it.preferenceKey in quotaNames
+                }
+                assertEquals(visible, entries.sortedForSettingsSearch("首页各类型候选配额").map { it.preferenceKey })
+                visible.forEach { name ->
+                    val result = entries.single { it.preferenceKey == name }
+                    assertEquals(labels[quotaNames.indexOf(name)], result.title)
+                    assertEquals("首页各类型候选配额", result.path.last())
+                    assertEquals("首页各类型候选配额", (result.route as SettingsRoute.ConfigSection).sectionTitle)
+                    assertTrue(result.matches("首页各类型候选配额"))
+                }
+                for ((index, parentKey) in listOf("SymbolsEnabled", "SpellEnabled").withIndex()) {
+                    val parent = results.single {
+                        val route = it.route as? SettingsRoute.ConfigSection
+                        route?.uniqueName == scheme && !route.isAddon && it.preferenceKey == parentKey
+                    }
+                    val child = entries.single { it.preferenceKey == quotaNames[index] }
+                    assertEquals(parent.title, child.title)
+                    assertFalse(parent.route == child.route)
+                }
+                val destination = entries.first().route as SettingsRoute.ConfigSection
+                onMain { requireNotNull(navHost(activity)).navController.navigateWithAnim(destination) }
+                assertTrue(waitUntil { onMain {
+                    (requireNotNull(navHost(activity)).childFragmentManager.primaryNavigationFragment as? ConfigSectionFragment)
+                        ?.findPreference<Preference>("restore_first_page_quotas") != null
+                } })
+                onMain {
+                    val fragment = requireNotNull(navHost(activity)).childFragmentManager.primaryNavigationFragment as ConfigSectionFragment
+                    assertEquals(visible, (0 until fragment.preferenceScreen.preferenceCount)
+                        .mapNotNull { fragment.preferenceScreen.getPreference(it).key }.filter { it in quotaNames })
+                    visible.forEach {
+                        val control = requireNotNull(fragment.findPreference<DialogSeekBarPreference>(it))
+                        assertEquals(it, size, control.max)
+                        assertEquals(it, size, control.value)
+                    }
+                }
+                onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                assertTrue(waitUntil { onMain {
+                    navHost(activity)?.childFragmentManager?.primaryNavigationFragment !is ConfigSectionFragment
+                } })
+                fcitxConnection.runImmediately {
+                    reloadConfig()
+                    val cfg = getImConfig(scheme)["cfg"]
+                    visible.forEach { assertEquals(it, size.toString(), cfg[it].value) }
+                }
+            }
+        }
+    }
+
+    private fun withQuotaConfigs(block: () -> Unit) {
+        val storage = context.createDeviceProtectedStorageContext()
+        val root = File(storage.getExternalFilesDir(null) ?: storage.filesDir, "config")
+        val files = listOf("conf/pinyin.conf", "conf/pinyin/$quotaIme.conf", "conf/pinyin/$otherIme.conf", "conf/pinyin/pinyin.conf", "profile")
+            .map { File(root, it) }.associateWith { it.takeIf(File::exists)?.readBytes() }
+        val active = fcitxConnection.runImmediately { currentIme().uniqueName }
+        val enabled = fcitxConnection.runImmediately { enabledIme().map { it.uniqueName }.toTypedArray() }
+        try {
+            block()
+        } finally {
+            fcitxConnection.runImmediately {
+                setEnabledIme(enabled)
+                if (active in enabled) activateIme(active)
+            }
+            files.forEach { (file, original) ->
+                if (original == null) { if (file.exists()) assertTrue(file.delete()) }
+                else { file.parentFile?.mkdirs(); file.writeBytes(original) }
+            }
             fcitxConnection.runImmediately { reloadConfig() }
         }
     }

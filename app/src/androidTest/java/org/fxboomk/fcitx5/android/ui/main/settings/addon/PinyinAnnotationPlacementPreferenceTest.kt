@@ -274,12 +274,15 @@ class PinyinAnnotationPlacementPreferenceTest {
     @Test
     fun quotaControlsRestoreUnlimitedInBothDisplayAndStorage() = withHost { activity ->
         onMain {
-            val context = ContextThemeWrapper(activity, androidx.appcompat.R.style.Theme_AppCompat)
+            val chinese = activity.createConfigurationContext(
+                Configuration(activity.resources.configuration).apply { setLocale(Locale.SIMPLIFIED_CHINESE) }
+            )
+            val context = ContextThemeWrapper(chinese, androidx.appcompat.R.style.Theme_AppCompat)
             val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, "shuangpin-xiaohe"))
             val names = layout.firstPageQuotas
             val config = RawConfig("cfg", subItems = names.mapIndexed { index, name ->
                 RawConfig(name, index.toString())
-            }.toTypedArray())
+            }.toTypedArray() + RawConfig("PageSize", "3"))
             val desc = RawConfig("PinyinEngineConfig", subItems = names.map { name ->
                 RawConfig(name, subItems = arrayOf(
                     RawConfig("Type", "Integer"), RawConfig("Description", name),
@@ -296,10 +299,16 @@ class PinyinAnnotationPlacementPreferenceTest {
             assertNull(candidates.findPreference<Preference>(names.first()))
             val link = requireNotNull(candidates.findPreference<Preference>("first_page_quotas"))
             assertEquals(context.getString(R.string.pinyin_config_first_page_quotas), link.title)
+            assertEquals("首页各类型候选配额", link.title)
             assertTrue(bind(link).performClick())
             val screen = page(requireNotNull(destination))
             val controls = names.map { requireNotNull(screen.findPreference<DialogSeekBarPreference>(it)) }
             val group = requireNotNull(controls.first().parent)
+            assertEquals(listOf("表情候选", "英文候选", "纠错候选", "简拼候选", "两键简拼候选"),
+                (1..5).map { group.getPreference(it).title.toString() })
+            controls.forEach { assertEquals(3, it.max) }
+            assertEquals(listOf(0, 1, 2, 3, 3), controls.map { it.value })
+            assertEquals("3", config[names.last()].value)
             assertEquals(context.getString(R.string.pinyin_config_first_page_quota_summary),
                 group.getPreference(0).summary)
             assertEquals("0", controls.first().summary)

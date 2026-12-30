@@ -1581,12 +1581,12 @@
     <string name="rime_data_directory_operation_failed">Не удалось обновить каталог данных Rime.</string>
     <string name="rime_data_directory_duplicate_name">Каталог с таким именем уже существует.</string>
     <string name="pinyin_config_quota_unlimited">Без ограничений</string>
-    <string name="pinyin_config_first_page_quotas">Лимиты кандидатов первой страницы</string>
+    <string name="pinyin_config_first_page_quotas">Лимиты кандидатов по типам на первой странице</string>
     <string name="pinyin_config_first_page_quota_summary">Максимум подходящих кандидатов на первой странице. -1 означает без ограничений, 0 переносит все подходящие варианты на следующие страницы. Отложенные варианты остаются доступны при перелистывании.</string>
-    <string name="pinyin_config_symbol_quota">Эмодзи и символы</string>
-    <string name="pinyin_config_mixed_english_quota">Английские со смешанным пиньинем</string>
-    <string name="pinyin_config_abbreviation_quota">Сокращения шuangpin</string>
-    <string name="pinyin_config_correction_quota">Исправления shuangpin</string>
-    <string name="pinyin_config_two_key_word_quota">Китайские слова для двух клавиш shuangpin</string>
+    <string name="pinyin_config_symbol_quota">Эмодзи</string>
+    <string name="pinyin_config_mixed_english_quota">Английские варианты</string>
+    <string name="pinyin_config_abbreviation_quota">Варианты сокращённого пиньиня</string>
+    <string name="pinyin_config_correction_quota">Варианты исправления</string>
+    <string name="pinyin_config_two_key_word_quota">Варианты сокращённого пиньиня по двум клавишам</string>
     <string name="pinyin_config_restore_quota_defaults">Восстановить значения лимитов</string>
 </resources>

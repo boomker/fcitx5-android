@@ -1585,12 +1585,12 @@
     <string name="llm_thinking_effort_max">极致</string>
 
     <string name="pinyin_config_quota_unlimited">不限</string>
-    <string name="pinyin_config_first_page_quotas">首页候选配额</string>
+    <string name="pinyin_config_first_page_quotas">首页各类型候选配额</string>
     <string name="pinyin_config_first_page_quota_summary">首页显示的匹配候选数量上限。-1 表示不限，0 表示全部延后到后续页。延后的候选仍可翻页选择。</string>
-    <string name="pinyin_config_symbol_quota">表情与符号候选</string>
-    <string name="pinyin_config_mixed_english_quota">拼音混输英文候选</string>
-    <string name="pinyin_config_abbreviation_quota">双拼纯简拼候选</string>
-    <string name="pinyin_config_correction_quota">双拼纠错候选</string>
-    <string name="pinyin_config_two_key_word_quota">双拼两键中文词候选</string>
+    <string name="pinyin_config_symbol_quota">表情候选</string>
+    <string name="pinyin_config_mixed_english_quota">英文候选</string>
+    <string name="pinyin_config_abbreviation_quota">简拼候选</string>
+    <string name="pinyin_config_correction_quota">纠错候选</string>
+    <string name="pinyin_config_two_key_word_quota">两键简拼候选</string>
     <string name="pinyin_config_restore_quota_defaults">恢复配额默认值</string>
 </resources>

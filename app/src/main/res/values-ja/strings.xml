@@ -1581,12 +1581,12 @@
     <string name="rime_data_directory_operation_failed">Rime データディレクトリを更新できませんでした。</string>
     <string name="rime_data_directory_duplicate_name">同じ名前のディレクトリがすでに存在します。</string>
     <string name="pinyin_config_quota_unlimited">無制限</string>
-    <string name="pinyin_config_first_page_quotas">先頭ページの候補数上限</string>
+    <string name="pinyin_config_first_page_quotas">先頭ページの種類別候補数上限</string>
     <string name="pinyin_config_first_page_quota_summary">先頭ページに表示する該当候補の最大数。-1 は無制限、0 はすべて後続ページに表示します。候補はページを切り替えて選択できます。</string>
-    <string name="pinyin_config_symbol_quota">絵文字と記号</string>
-    <string name="pinyin_config_mixed_english_quota">Pinyin 混在英語</string>
-    <string name="pinyin_config_abbreviation_quota">双拼略語</string>
-    <string name="pinyin_config_correction_quota">双拼訂正</string>
-    <string name="pinyin_config_two_key_word_quota">2キー双拼の中国語単語</string>
+    <string name="pinyin_config_symbol_quota">絵文字候補</string>
+    <string name="pinyin_config_mixed_english_quota">英語候補</string>
+    <string name="pinyin_config_abbreviation_quota">簡拼候補</string>
+    <string name="pinyin_config_correction_quota">訂正候補</string>
+    <string name="pinyin_config_two_key_word_quota">2キー簡拼候補</string>
     <string name="pinyin_config_restore_quota_defaults">配額を初期値に戻す</string>
 </resources>
