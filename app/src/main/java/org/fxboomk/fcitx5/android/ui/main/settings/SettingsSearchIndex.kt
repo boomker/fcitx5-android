@@ -1039,6 +1039,7 @@ object SettingsSearchIndex {
             }
         } else {
             val descriptorTab = when (descriptor.name) {
+                "ShuangpinInitialFuzzy" -> 0
                 "Punctuation", "Chttrans" ->
                     PinyinTextConfigFragment.tabForOption(descriptor.name)
                 else -> tab
@@ -1050,7 +1051,9 @@ object SettingsSearchIndex {
                     path = path,
                     route = route,
                     preferenceKey = descriptor.name,
-                    summary = descriptor.tooltip,
+                    summary = if (descriptor.name == "ShuangpinInitialFuzzy") {
+                        layout?.summaryOverride(context, descriptor.name) ?: descriptor.tooltip
+                    } else descriptor.tooltip,
                     keywords = listOf(descriptor.name, ConfigType.pretty(descriptor.ty)),
                     tab = descriptorTab
                 )

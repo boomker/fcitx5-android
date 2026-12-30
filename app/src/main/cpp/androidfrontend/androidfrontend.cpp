@@ -12,6 +12,7 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx-utils/event.h>
+#include <quickphrase_public.h>
 
 #include "androidfrontend.h"
 #include "expandedcandidateorder.h"
@@ -23,6 +24,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, compactKeyGroup,
+                             std::string(fcitx::InputContext *, uint32_t))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportPolicyEnabled,
                              bool(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, preeditSyllableActions,
@@ -1232,7 +1235,9 @@ void AndroidFrontend::keyEvent(const Key &key, bool isRelease, const int timesta
                             sym == 0x0200e100 || sym == 0x0200e101 ||
                             (sym >= 0x0200e200 && sym <= 0x0200e2ff) ||
                             (sym >= 0x0200e300 && sym <= 0x0200e31a) ||
+                            (sym >= 0x0200e400 && sym <= 0x0200e433) ||
                             (sym >= 0x0200e500 && sym <= 0x0200e519);
+    Key dispatchedKey = key;
     if (compactKey) {
         // Check the actual native IM, since Kotlin's IM update can be queued
         // behind a key. Protocol keys never fall through as application input.
@@ -1252,8 +1257,30 @@ void AndroidFrontend::keyEvent(const Key &key, bool isRelease, const int timesta
             }
             return;
         }
+        // Temporary modes run before Pinyin can interpret the grouped protocol.
+        // Use the engine's validated partition, including custom group order.
+        auto *quickphrase = instance_->addonManager().addon("quickphrase");
+        if (quickphrase && quickphrase->call<IQuickPhrase::isActive>(activeIC_)) {
+            if (isRelease || key.hasModifier() ||
+                sym == 0x0200e100 || sym == 0x0200e101) return;
+            if (sym < 0x0200e400) {
+                auto *engine = instance_->inputMethodEngine(activeIC_);
+                if (!engine) return;
+                const auto group = engine->call<IPinyinEngine::compactKeyGroup>(activeIC_, sym);
+                if (!group.empty()) quickphrase->call<IQuickPhrase::typeInput>(activeIC_, group, true);
+                return;
+            }
+            char letter;
+            if (sym >= 0x0200e400 && sym <= 0x0200e433) {
+                const auto offset = sym - 0x0200e400;
+                letter = offset < 26 ? 'a' + offset : 'A' + offset - 26;
+            } else {
+                letter = 'a' + sym - 0x0200e500;
+            }
+            dispatchedKey = Key(static_cast<KeySym>(letter), key.states(), key.code());
+        }
     }
-    KeyEvent keyEvent(activeIC_, key, isRelease);
+    KeyEvent keyEvent(activeIC_, dispatchedKey, isRelease);
     // A Return key (optionally with Ctrl/Shift) can make the active engine commit
     // the preedit as-is; flag commits emitted during that key so the Kotlin layer
     // pads Chinese/English just like it does for a candidate selection.

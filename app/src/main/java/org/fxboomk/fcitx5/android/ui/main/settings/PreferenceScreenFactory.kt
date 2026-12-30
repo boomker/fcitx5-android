@@ -74,6 +74,12 @@ object PreferenceScreenFactory {
         val topLevelDesc = ConfigDescriptor.parseTopLevel(desc).getOrElse { throw it }
         screen.title = topLevelDesc.name
         if (layout?.focusedCustomName != null) {
+            // A focused tab may also own explicitly listed root options.
+            for (name in layout.sections.flatMap { it.options }) {
+                val descriptor = topLevelDesc.values.firstOrNull { it.name == name } ?: continue
+                general(context, fragmentManager, cfg.findByName(name), screen,
+                    descriptor, store, refreshAndSave, layout)
+            }
             val custom = topLevelDesc.values.firstOrNull { it.name == layout.focusedCustomName }
             if (custom is ConfigCustom) {
                 val customConfig = cfg.findByName(custom.name) ?: return screen

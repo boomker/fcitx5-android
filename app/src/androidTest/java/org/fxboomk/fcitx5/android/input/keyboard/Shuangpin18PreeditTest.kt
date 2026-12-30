@@ -71,22 +71,46 @@ class Shuangpin18PreeditTest {
 
     @Test
     fun groupedPreeditFollowsHighlightedCandidateSegmentation() = withIme(XIAOHE) {
+        checkGroupedCandidateSegmentation(initialFuzzy = false)
+    }
+
+    @Test
+    fun groupedPreeditFollowsHighlightedCandidateSegmentationWithInitialFuzzy() = withIme(XIAOHE) {
+        checkGroupedCandidateSegmentation(initialFuzzy = true)
+    }
+
+    private suspend fun FcitxAPI.checkGroupedCandidateSegmentation(initialFuzzy: Boolean) {
         val config = getImConfig(XIAOHE)["cfg"].deepCopy().apply {
             getOrCreate("PartialSpLength").value = "2"
+            getOrCreate("ShuangpinInitialFuzzy").value = if (initialFuzzy) "True" else "False"
+            val fuzzy = getOrCreate("Fuzzy")
+            for (mapping in listOf("Z_ZH", "C_CH", "S_SH")) {
+                fuzzy.getOrCreate(mapping).value = "False"
+            }
         }
         setImConfig(XIAOHE, config)
         grouped("ce") // xc, we
         val words = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+        assertEquals("Only initial fuzzy matching should add 成为", initialFuzzy, "成为" in words)
         val first = words.first()
         val expected = when (first) {
             "测", "侧", "册", "策" -> "ce"
-            "希望" -> "x w"
+            "希望", "成为" -> "x w"
             else -> error("Unexpected first candidate for xc, we: $first")
         }
         awaitClient("first candidate $first with preedit $expected") {
             it.toString() == expected && it.cursor == expected.length
         }
-        for ((word, code) in listOf("测" to "ce", "希望" to "x w", "测" to "ce")) {
+        val highlights = buildList {
+            add("测" to "ce")
+            add("希望" to "x w")
+            add("测" to "ce")
+            if (initialFuzzy) {
+                add("成为" to "x w")
+                add("测" to "ce")
+            }
+        }
+        for ((word, code) in highlights) {
             val index = words.indexOf(word)
             assertTrue("Missing $word in ${words.take(12)}", index >= 0)
             assertTrue("Could not highlight $word", setCandidateCursor(index))

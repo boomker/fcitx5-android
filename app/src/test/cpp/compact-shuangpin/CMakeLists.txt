@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18)
 project(test_android_frontend_compact_shuangpin LANGUAGES CXX)
 
 find_package(Fcitx5Core REQUIRED CONFIG)
-find_package(Fcitx5Module REQUIRED COMPONENTS Spell)
+find_package(Fcitx5Module REQUIRED COMPONENTS Spell QuickPhrase)
 
 set(CHINESE_ADDONS_BINARY_DIR "" CACHE PATH "Host build containing the Pinyin addon and test fixtures")
 if(NOT EXISTS "${CHINESE_ADDONS_BINARY_DIR}/test/inputmethod/shuangpin.conf")
@@ -16,7 +16,7 @@ target_compile_definitions(testuppercaseenglishfrontend PRIVATE
     FCITX_GETTEXT_DOMAIN="fcitx5-android"
     TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}"
     TEST_ENGLISH_DICTIONARY="${CMAKE_CURRENT_SOURCE_DIR}/../../../../../lib/fcitx5/src/main/cpp/prebuilt/spell-dict/en_dict.fscd")
-target_link_libraries(testuppercaseenglishfrontend PRIVATE Fcitx5::Core)
+target_link_libraries(testuppercaseenglishfrontend PRIVATE Fcitx5::Core Fcitx5::Module::QuickPhrase)
 add_executable(testblockedwordstore testblockedwordstore.cpp)
 target_compile_features(testblockedwordstore PRIVATE cxx_std_20)
 target_link_libraries(testblockedwordstore PRIVATE Fcitx5::Config)
@@ -39,14 +39,15 @@ target_compile_definitions(testexpandedcandidatefrontend PRIVATE
     FCITX_GETTEXT_DOMAIN="fcitx5-android"
     TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}"
     TEST_CHINESE_ADDONS_SOURCE_DIR="${CHINESE_ADDONS_TEST_SOURCE_DIR}")
-target_link_libraries(testexpandedcandidatefrontend PRIVATE Fcitx5::Core)
+target_link_libraries(testexpandedcandidatefrontend PRIVATE Fcitx5::Core Fcitx5::Module::QuickPhrase)
 target_compile_definitions(testuppercaseenglishfrontend PRIVATE
     TEST_CHINESE_ADDONS_SOURCE_DIR="${CHINESE_ADDONS_TEST_SOURCE_DIR}")
 target_compile_features(testandroidfrontend PRIVATE cxx_std_20)
 target_compile_definitions(testandroidfrontend PRIVATE
     FCITX_GETTEXT_DOMAIN="fcitx5-android"
+    TEST_ENGLISH_DICTIONARY="${CMAKE_CURRENT_SOURCE_DIR}/../../../../../lib/fcitx5/src/main/cpp/prebuilt/spell-dict/en_dict.fscd"
     TEST_CHINESE_ADDONS_BINARY_DIR="${CHINESE_ADDONS_BINARY_DIR}")
-target_link_libraries(testandroidfrontend PRIVATE Fcitx5::Core)
+target_link_libraries(testandroidfrontend PRIVATE Fcitx5::Core Fcitx5::Module::QuickPhrase)
 
 enable_testing()
 add_test(NAME testandroidfrontend COMMAND testandroidfrontend)

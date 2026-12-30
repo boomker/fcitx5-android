@@ -347,6 +347,10 @@ class CommonKeyActionListener :
                         action.text.removePrefix("\u0000")
                     } else action.text
 
+                    if (inputPanelCached.quickPhraseActive && typeQuickPhraseText(actionText)) {
+                        return@postFcitxJob
+                    }
+
                     // Raw and follow-mode swipes normally bypass the engine.
                     if (action.swipeSymbol && actionText == "*" && acceptsWildcardSwipe()) {
                         sendKey("*", states = KeyStates.Virtual.states)
@@ -369,7 +373,7 @@ class CommonKeyActionListener :
                     service.lifecycleScope.launch { service.commitText(text) }
                 }
                 is QuickPhraseAction -> service.postFcitxJob {
-                    commitAndReset()
+                    if (!inputPanelCached.quickPhraseActive) commitAndReset()
                     triggerQuickPhrase()
                 }
                 is UnicodeAction -> service.postFcitxJob {

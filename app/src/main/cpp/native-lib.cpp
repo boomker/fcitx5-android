@@ -472,6 +472,18 @@ public:
         reloadConfig();
     }
 
+    bool quickPhraseActive() {
+        if (!p_quickphrase) return false;
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        return ic && p_quickphrase->call<fcitx::IQuickPhrase::isActive>(ic);
+    }
+
+    bool typeQuickPhraseText(const std::string &text) {
+        if (!p_quickphrase) return false;
+        auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
+        return ic && p_quickphrase->call<fcitx::IQuickPhrase::typeInput>(ic, text, false);
+    }
+
     void triggerQuickPhrase() {
         if (!p_quickphrase) return;
         auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
@@ -1089,7 +1101,13 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_startupFcitx(
     };
     auto inputPanelCallback = [](const fcitx::Text &preedit, const fcitx::Text &auxUp, const fcitx::Text &auxDown, const std::vector<CandidateActionEntity> &tabs, const std::optional<std::vector<CandidateActionEntity>> &syllables) {
         auto env = GlobalRef->AttachEnv();
-        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(5, GlobalRef->Object, nullptr));
+        // Only QuickPhrase panels need the extra field. The prompt itself is localized.
+        const bool quickPhrase = !auxUp.empty() && Fcitx::Instance().quickPhraseActive();
+        auto vararg = JRef<jobjectArray>(env, env->NewObjectArray(quickPhrase ? 6 : 5, GlobalRef->Object, nullptr));
+        if (quickPhrase) {
+            auto active = JRef(env, env->NewObject(GlobalRef->Boolean, GlobalRef->BooleanInit, true));
+            env->SetObjectArrayElement(vararg, 5, active);
+        }
         env->SetObjectArrayElement(vararg, 0, fcitxTextToJObject(env, preedit));
         env->SetObjectArrayElement(vararg, 1, fcitxTextToJObject(env, auxUp));
         env->SetObjectArrayElement(vararg, 2, fcitxTextToJObject(env, auxDown));
@@ -1724,6 +1742,14 @@ std::string utf8FromByteArray(JNIEnv *env, jbyteArray bytes) {
 }
 
 } // namespace
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_core_Fcitx_typeQuickPhraseInput(
+        JNIEnv *env, jclass, jbyteArray text) {
+    RETURN_VALUE_IF_NOT_RUNNING(false)
+    return Fcitx::Instance().typeQuickPhraseText(utf8FromByteArray(env, text));
+}
 
 extern "C"
 JNIEXPORT jobjectArray JNICALL

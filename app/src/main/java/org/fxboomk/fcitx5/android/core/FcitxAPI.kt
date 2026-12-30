@@ -115,6 +115,8 @@ interface FcitxAPI {
     suspend fun setAddonState(name: Array<String>, state: BooleanArray)
 
     suspend fun triggerQuickPhrase()
+    /** Consume literal keyboard text only while QuickPhrase owns this context. */
+    suspend fun typeQuickPhraseText(text: String): Boolean
     suspend fun triggerUnicode()
 
     suspend fun focus(focus: Boolean = true)

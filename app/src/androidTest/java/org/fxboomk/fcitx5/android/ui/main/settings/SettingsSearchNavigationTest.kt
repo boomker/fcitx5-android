@@ -41,6 +41,8 @@ import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.config.UserConfigFiles
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.addon.AddonConfigLayouts
+import org.fxboomk.fcitx5.android.ui.main.settings.addon.FuzzyConfigFragment
+import org.fxboomk.fcitx5.android.ui.main.settings.addon.FuzzyConfigTabFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinFragment
 import org.fxboomk.fcitx5.android.ui.main.settings.im.CustomShuangpinMappingFragment
 import org.fxboomk.fcitx5.android.utils.CollapsiblePreferenceCategory
@@ -626,53 +628,108 @@ class SettingsSearchNavigationTest {
     }
 
     @Test
-    fun shuangpinInitialFuzzyRowDisablesForItsOwnCompactLayout() {
+    fun shuangpinInitialFuzzyRowStaysEditableForItsOwnCompactLayout() {
         val inputMethod = "shuangpin-xiaohe"
         val otherInputMethod = "shuangpin-ms"
         val layouts = AppPrefs.getInstance().internal.compactShuangpinInputMethods
         val original = layouts.getValue()
         val hadSavedLayouts = layouts.sharedPreferences.contains(layouts.key)
+        val originalConfig = runBlocking {
+            fcitxConnection.runOnReady { getImConfig(inputMethod)["cfg"] }
+        }
+        val option = "ShuangpinInitialFuzzy"
+        val (enabled, otherValue) = runBlocking {
+            fcitxConnection.runOnReady {
+                enabledIme().map { it.uniqueName } to getImConfig(otherInputMethod)["cfg"][option].value
+            }
+        }
         try {
+            val result = runBlocking {
+                fcitxConnection.runOnReady {
+                    if (inputMethod !in enabled) setEnabledIme((enabled + inputMethod).toTypedArray())
+                    SettingsSearchIndex.fcitxItems(context, this).single {
+                        val route = it.route as? SettingsRoute.FuzzyConfig
+                        it.preferenceKey == option && route?.uniqueName == inputMethod && !route.isAddon
+                    }
+                }
+            }
+            assertEquals(0, result.tab)
+            assertEquals(context.getString(R.string.pinyin_config_shuangpin_initial_fuzzy_summary),
+                result.summary)
             val fullLayout = original - inputMethod + otherInputMethod
             onMain { layouts.setValue(fullLayout) }
             withActivity { activity ->
                 val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, inputMethod))
-                val section = layout.sections.indexOfFirst { it.title == R.string.pinyin_config_section_input }
-                val option = "ShuangpinInitialFuzzy"
+                assertTrue(layout.sections.single { it.title == R.string.pinyin_config_fuzzy }
+                    .options.contains(option))
                 onMain {
-                    requireNotNull(navHost(activity)).navController.navigateWithAnim(
-                        SettingsRoute.ConfigSection("Xiaohe", inputMethod, false, section,
-                            context.getString(R.string.pinyin_config_section_input))
-                    )
+                    activity.viewModel.requestPreferenceScroll(option, result.tab)
+                    requireNotNull(navHost(activity)).navController.navigateWithAnim(requireNotNull(result.route))
                 }
-                fun fragment() = navHost(activity)?.childFragmentManager
-                    ?.primaryNavigationFragment as? ConfigSectionFragment
-                fun rowTitle(): View? {
+                fun fragment() = (navHost(activity)?.childFragmentManager
+                    ?.primaryNavigationFragment as? FuzzyConfigFragment)
+                    ?.childFragmentManager?.fragments?.filterIsInstance<FuzzyConfigTabFragment>()
+                    ?.firstOrNull { it.view != null && it.findPreference<Preference>(option) != null }
+                fun rowView(): View? {
                     val list = fragment()?.listView ?: return null
                     val position = (list.adapter as? PreferenceGroup.PreferencePositionCallback)
                         ?.getPreferenceAdapterPosition(option) ?: return null
                     return list.findViewHolderForAdapterPosition(position)?.itemView
-                        ?.findViewById(android.R.id.title)
                 }
+                fun rowTitle(): View? = rowView()?.findViewById(android.R.id.title)
                 assertTrue("A different scheme's 18-key layout must leave the row enabled", waitUntil {
-                    onMain { rowTitle()?.isEnabled == true }
+                    onMain {
+                        rowTitle()?.isEnabled == true && activity.viewModel.peekPendingPreferenceScrollKey() == null
+                    }
                 })
                 val checked = onMain { requireNotNull(fragment()?.findPreference<SwitchPreference>(option)).isChecked }
+                onMain {
+                    assertEquals(context.getString(R.string.pinyin_config_shuangpin_initial_fuzzy_summary),
+                        fragment()?.findPreference<Preference>(option)?.summary?.toString())
+                }
 
                 onMain { layouts.setValue(fullLayout + inputMethod) }
-                assertTrue("The 18-key layout must disable the visible row", waitUntil {
+                assertTrue("The 18-key layout must keep the visible row enabled", waitUntil {
                     onMain {
-                        fragment()?.findPreference<SwitchPreference>(option)?.isEnabled == false &&
-                            rowTitle()?.isEnabled == false
+                        fragment()?.findPreference<SwitchPreference>(option)?.isEnabled == true &&
+                            rowTitle()?.isEnabled == true
+                    }
+                })
+                onMain {
+                    assertEquals(checked, fragment()?.findPreference<SwitchPreference>(option)?.isChecked)
+                    assertTrue(requireNotNull(rowView()).performClick())
+                }
+                assertTrue("Changing the switch on 18 keys must persist to the engine", waitUntil {
+                    runBlocking {
+                        fcitxConnection.runOnReady {
+                            getImConfig(inputMethod)["cfg"][option].value == if (checked) "False" else "True"
+                        }
                     }
                 })
                 onMain { layouts.setValue(fullLayout) }
-                assertTrue("The 26-key layout must re-enable the row", waitUntil {
+                assertTrue("The 26-key layout must keep the row enabled", waitUntil {
                     onMain { rowTitle()?.isEnabled == true }
                 })
-                onMain { assertEquals(checked, fragment()?.findPreference<SwitchPreference>(option)?.isChecked) }
+                onMain { assertEquals(!checked, fragment()?.findPreference<SwitchPreference>(option)?.isChecked) }
+                onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                assertTrue("Back must leave the fuzzy page", waitUntil {
+                    onMain { navHost(activity)?.childFragmentManager?.primaryNavigationFragment !is FuzzyConfigFragment }
+                })
+                runBlocking {
+                    fcitxConnection.runOnReady {
+                        reloadConfig()
+                        assertEquals(if (checked) "False" else "True", getImConfig(inputMethod)["cfg"][option].value)
+                        assertEquals(otherValue, getImConfig(otherInputMethod)["cfg"][option].value)
+                    }
+                }
             }
         } finally {
+            runBlocking {
+                fcitxConnection.runOnReady {
+                    setImConfig(inputMethod, originalConfig)
+                    if (inputMethod !in enabled) setEnabledIme(enabled.toTypedArray())
+                }
+            }
             onMain {
                 if (hadSavedLayouts) layouts.setValue(original)
                 else layouts.sharedPreferences.edit().remove(layouts.key).apply()

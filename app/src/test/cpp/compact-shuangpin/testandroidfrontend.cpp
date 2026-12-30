@@ -12,6 +12,8 @@
 #include <fcitx/inputmethodgroup.h>
 #include <fcitx/inputmethodmanager.h>
 #include <optional>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +62,17 @@ int main() {
                           {addonBuild + "/test", addonBuild + "/im",
                            addonBuild + "/modules",
                            StandardPaths::fcitxPath("pkgdatadir")});
+  // Use the isolated test data root, never the user's QuickPhrase files.
+  const auto fixture = std::filesystem::path(addonBuild) /
+                       "test/data/quickphrase.d/test-compact.mb";
+  std::filesystem::create_directories(fixture.parent_path());
+  const auto spellDir = std::filesystem::path(addonBuild) / "test/spell";
+  std::filesystem::create_directories(spellDir);
+  std::filesystem::copy_file(TEST_ENGLISH_DICTIONARY, spellDir / "en_dict.fscd",
+                             std::filesystem::copy_options::overwrite_existing);
+  std::ofstream(fixture) << "qw 左词\nqe 右词\nqw 共用\nqe 共用\n"
+                         << "qet 连续右词\nqet! 带符号\nat 英文后置\n"
+                         << "q" << std::string(27, 'e') << " 长串右词\n";
   char arg0[] = "testandroidfrontend";
   char arg1[] = "--disable=all";
   char arg2[] = "--enable=pinyin,pinyinhelper,punctuation,spell,quickphrase,testim";
@@ -869,6 +882,9 @@ int main() {
     frontend.resetInputContext();
 
     std::vector<KeySym> compactProtocol;
+    for (int index = 0; index < 52; ++index) {
+      compactProtocol.push_back(static_cast<KeySym>(0x0200e400 + index));
+    }
     for (int index = 0; index < 26; ++index) {
       compactProtocol.push_back(static_cast<KeySym>(0x0200e500 + index));
     }
@@ -940,12 +956,14 @@ int main() {
         Key(FcitxKey_semicolon, KeyStates(KeyState::Ctrl) | KeyState::Virtual),
         false, 0);
     frontend.keyEvent(Key(FcitxKey_x, KeyState::Virtual), false, 0);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "x");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "x");
     const std::vector<std::string> factoryGroups = {
         "q", "we", "rt", "y", "u", "io", "p", "a", "sd", "fg", "h", "jk",
         "l;", "z", "xc", "v", "bn", "m"};
     configureGroups(factoryGroups);
-    FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "x");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "x");
     frontend.keyEvent(Key(FcitxKey_Return, KeyState::Virtual), false, 0);
     expectedCommits.push_back("x");
     FCITX_ASSERT(commits == expectedCommits);
@@ -953,6 +971,161 @@ int main() {
     frontend.keyEvent(Key(FcitxKey_Return, KeyState::Virtual), false, 0);
     expectedCommits.push_back("w");
     FCITX_ASSERT(commits == expectedCommits) << commits;
+
+    // With QuickPhrase owning the key pipeline, taps type the first letter,
+    // and swipes and popup choices can enter the second letter of a group.
+    const auto quickPhrase = [&frontend]() {
+      frontend.keyEvent(
+          Key(FcitxKey_semicolon, KeyStates(KeyState::Ctrl) | KeyState::Virtual),
+          false, 0);
+    };
+    sendCompact(static_cast<KeySym>(0x0200e101));
+    quickPhrase();
+    sendCompact(static_cast<KeySym>(0x0200e300 + 'r' - 'a'));
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "r");
+    configureGroups(factoryGroups);
+    for (const auto sym : compactProtocol) {
+      frontend.keyEvent(Key(sym), false, 0);
+      frontend.keyEvent(Key(sym, KeyStates(KeyState::Virtual) | KeyState::Ctrl),
+                        false, 0);
+      frontend.keyEvent(Key(sym, KeyState::Virtual), true, 0);
+    }
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "r");
+    sendCompact(static_cast<KeySym>(0x0200e001)); // WE
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "rw");
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    exactLetter('e');
+    sendCompact(static_cast<KeySym>(0x0200e400 + 'c' - 'a'));
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "rec");
+    const auto quickCandidates = frontend.getCandidates(0, 128);
+    const auto record = std::find_if(quickCandidates.begin(), quickCandidates.end(),
+        [](const CandidateEntity &candidate) { return candidate.text == "●REC"; });
+    FCITX_ASSERT(record != quickCandidates.end());
+    FCITX_ASSERT(frontend.selectCandidate(
+        static_cast<int>(std::distance(quickCandidates.begin(), record))));
+    expectedCommits.push_back("●REC");
+    FCITX_ASSERT(commits == expectedCommits);
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    quickPhrase();
+    sendCompact(static_cast<KeySym>(0x0200e400 + 26 + 'E' - 'A'));
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "E");
+    frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
+    typeNiHao();
+    const auto resumed = frontend.getCandidates(0, 128);
+    FCITX_ASSERT(std::any_of(resumed.begin(), resumed.end(),
+        [](const CandidateEntity &candidate) { return candidate.text == "你好"; }));
+    frontend.resetInputContext();
+    FCITX_ASSERT(commits == expectedCommits);
+    FCITX_ASSERT(forwardedKeys == 0);
+
+    const auto rankQuick = [&frontend](const std::string &word) {
+      const auto list = frontend.getCandidates(0, 512);
+      const auto found = std::find_if(list.begin(), list.end(),
+          [&](const auto &candidate) { return candidate.text == word; });
+      return found == list.end() ? -1 : static_cast<int>(found - list.begin());
+    };
+    auto tap = [&sendCompact](char ch) {
+      sendCompact(static_cast<KeySym>(0x0200e300 + ch - 'a'));
+    };
+    quickPhrase();
+    tap('a');
+    exactLetter('r');
+    const auto primary = frontend.getCandidates(0, 512);
+    FCITX_ASSERT(std::any_of(primary.begin(), primary.end(), [](const auto &item) {
+      return item.text.starts_with("ar");
+    }));
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    tap('r');
+    const auto combined = frontend.getCandidates(0, 512);
+    FCITX_ASSERT(rankQuick("英文后置") >= static_cast<int>(primary.size()));
+    FCITX_ASSERT(std::equal(primary.begin(), primary.end(), combined.begin(),
+        [](const auto &a, const auto &b) { return a.text == b.text; }));
+    FCITX_ASSERT(frontend.selectCandidate(rankQuick("英文后置")));
+    expectedCommits.push_back("英文后置");
+    FCITX_ASSERT(commits == expectedCommits);
+    {
+      auto *qp = instance.addonManager().addon("quickphrase");
+      bool ranAlternative = false;
+      auto provider = qp->call<IQuickPhrase::addProvider>(
+          [&](InputContext *, const std::string &input,
+              const QuickPhraseAddCandidateCallback &add) {
+            if (input == "qe") {
+              ranAlternative = true;
+              add("不得执行", "不得执行", QuickPhraseAction::AutoCommit);
+            }
+            if (input != "qw") return true;
+            add("主串回调", "主串回调", QuickPhraseAction::Commit);
+            return false;
+          });
+      quickPhrase();
+      tap('q');
+      tap('w');
+      FCITX_ASSERT(!ranAlternative && rankQuick("主串回调") == 0);
+      FCITX_ASSERT(rankQuick("左词") < 0 && rankQuick("右词") > 0);
+      tap('r');
+      FCITX_ASSERT(frontend.selectCandidate(rankQuick("连续右词")));
+      expectedCommits.push_back("连续右词");
+      FCITX_ASSERT(commits == expectedCommits);
+    }
+    quickPhrase();
+    tap('q');
+    tap('w');
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "qw");
+    FCITX_ASSERT(!ic->inputPanel().auxUp().empty());
+    FCITX_ASSERT(rankQuick("左词") >= 0);
+    FCITX_ASSERT(rankQuick("右词") > rankQuick("左词"));
+    frontend.keyEvent(Key(FcitxKey_Left, KeyState::Virtual), false, 0);
+    auto *quickAddon = instance.addonManager().addon("quickphrase");
+    FCITX_ASSERT(quickAddon->call<IQuickPhrase::typeInput>(ic, "。🙂", false));
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "q。🙂w");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    frontend.keyEvent(Key(FcitxKey_Left, KeyState::Virtual), false, 0);
+    frontend.keyEvent(Key(FcitxKey_Delete, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(rankQuick("右词") > rankQuick("左词"));
+    frontend.keyEvent(Key(FcitxKey_End, KeyState::Virtual), false, 0);
+    const auto both = frontend.getCandidates(0, 512);
+    FCITX_ASSERT(std::count_if(both.begin(), both.end(), [](const auto &item) {
+      return item.text == "共用";
+    }) == 1);
+    tap('r');
+    FCITX_ASSERT(rankQuick("连续右词") >= 0 && rankQuick("左词") < 0);
+    frontend.keyEvent(Key(FcitxKey_exclam, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "qwr!");
+    FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+    FCITX_ASSERT(rankQuick("带符号") >= 0);
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(rankQuick("右词") > rankQuick("左词"));
+    FCITX_ASSERT(frontend.selectCandidate(rankQuick("右词")));
+    expectedCommits.push_back("右词");
+    FCITX_ASSERT(commits == expectedCommits);
+    FCITX_ASSERT(ic->inputPanel().empty());
+    quickPhrase();
+    tap('q');
+    exactLetter('w');
+    FCITX_ASSERT(rankQuick("左词") >= 0 && rankQuick("右词") < 0);
+    frontend.keyEvent(Key(FcitxKey_BackSpace, KeyState::Virtual), false, 0);
+    sendCompact(static_cast<KeySym>(0x0200e400 + 'e' - 'a'));
+    FCITX_ASSERT(rankQuick("右词") >= 0 && rankQuick("左词") < 0);
+    frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
+    quickPhrase();
+    tap('q');
+    for (int i = 0; i < 27; ++i) tap('w');
+    FCITX_ASSERT(rankQuick("长串右词") >= 0);
+    for (int i = 0; i < 5; ++i) tap('w');
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "q" + std::string(29, 'w'));
+    FCITX_ASSERT(quickAddon->call<IQuickPhrase::typeInput>(ic, "!", false));
+    FCITX_ASSERT(ic->inputPanel().preedit().toString() == "q" + std::string(29, 'w'));
+    frontend.keyEvent(Key(FcitxKey_Escape, KeyState::Virtual), false, 0);
+    FCITX_ASSERT(!quickAddon->call<IQuickPhrase::typeInput>(ic, "!", false));
+    FCITX_ASSERT(ic->inputPanel().empty() && commits == expectedCommits);
 
     // A queued layout update must not send compact keys to a different IM.
     for (const std::string ime : {"pinyin", "keyboard-us"}) {
@@ -1255,5 +1428,6 @@ int main() {
     instance.exit();
   });
   instance.exec();
+  std::filesystem::remove(fixture);
   return 0;
 }

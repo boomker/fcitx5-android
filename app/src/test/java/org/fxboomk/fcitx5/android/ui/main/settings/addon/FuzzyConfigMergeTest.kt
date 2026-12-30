@@ -12,6 +12,26 @@ import org.junit.Test
 class FuzzyConfigMergeTest {
 
     @Test
+    fun initialFuzzyIsTopLevelAndPreservesBothFuzzyTabs() {
+        val latest = fuzzyConfig("Correction" to "QWERTY", "S_SH" to "True").apply {
+            subItems = subItems!! + RawConfig("ShuangpinInitialFuzzy", "False") +
+                RawConfig("SpellEnabled", "True")
+        }
+        val edited = fuzzyConfig("Correction" to "None", "S_SH" to "False").apply {
+            subItems = subItems!! + RawConfig("ShuangpinInitialFuzzy", "True")
+        }
+        val saved = mergeFuzzyConfigForSave(latest, edited,
+            setOf("ShuangpinInitialFuzzy", "Correction"))
+        assertEquals("True", saved["ShuangpinInitialFuzzy"].value)
+        assertEquals("None", saved["Fuzzy"]["Correction"].value)
+        assertEquals("True", saved["Fuzzy"]["S_SH"].value)
+        assertEquals("True", saved["SpellEnabled"].value)
+        val mapping = mergeFuzzyConfigForSave(saved, edited, setOf("S_SH"))
+        assertEquals("True", mapping["ShuangpinInitialFuzzy"].value)
+        assertEquals("False", mapping["Fuzzy"]["S_SH"].value)
+    }
+
+    @Test
     fun savesOnlyTheOptionsOwnedByTheCurrentTab() {
         val latest = fuzzyConfig("Correction" to "QWERTY", "AN_ANG" to "False")
         val edited = fuzzyConfig("Correction" to "None", "AN_ANG" to "True")

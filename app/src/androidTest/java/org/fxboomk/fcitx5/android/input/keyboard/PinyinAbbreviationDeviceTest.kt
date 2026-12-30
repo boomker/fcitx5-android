@@ -86,7 +86,9 @@ class PinyinAbbreviationDeviceTest {
             layout.titleOverrides["FoldSymbolCandidates"])
         assertEquals(R.string.pinyin_config_fold_symbols_summary,
             layout.summaryOverrides["FoldSymbolCandidates"])
-        assertTrue(layout.sections.single { it.title == R.string.pinyin_config_section_input }
+        assertFalse(layout.sections.single { it.title == R.string.pinyin_config_section_input }
+            .options.contains("ShuangpinInitialFuzzy"))
+        assertTrue(layout.sections.single { it.title == R.string.pinyin_config_fuzzy }
             .options.contains("ShuangpinInitialFuzzy"))
         assertTrue(layout.sections.single { it.title == R.string.pinyin_config_section_candidates }
             .options.contains("FoldSymbolCandidates"))
@@ -134,6 +136,31 @@ class PinyinAbbreviationDeviceTest {
         reloadConfig()
         for ((name, value) in quotaValues) {
             assertEquals(value, getImConfig(XIAOHE)["cfg"][name].value)
+        }
+    }
+
+    @Test
+    fun compactInitialFuzzyFollowsSavedOptionAfterReload() = withIme(XIAOHE, fresh = true) {
+        configureMatching(XIAOHE)
+        setOptions(XIAOHE, "PartialSpLength" to "2",
+            "Fuzzy/C_CH" to "False", "Fuzzy/S_SH" to "False", "Fuzzy/Z_ZH" to "False")
+        for (enabled in listOf(false, true, false)) {
+            val value = if (enabled) "True" else "False"
+            setOptions(XIAOHE, "ShuangpinInitialFuzzy" to value)
+            reloadConfig()
+            mode(true)
+            assertEquals(value, getImConfig(XIAOHE)["cfg"]["ShuangpinInitialFuzzy"].value)
+            for ((initial, expected) in listOf("v" to true, "z" to enabled)) {
+                reset()
+                for (group in listOf(initial, "q")) {
+                    val action = Shuangpin18Keys.action(group)
+                    sendKey(action.sym, action.states)
+                    sendKey(action.sym, action.states, up = true)
+                }
+                val words = candidates()
+                assertEquals("18-key ${initial}q with fuzzy=$value: ${words.take(12)}",
+                    expected, "正确" in words)
+            }
         }
     }
 

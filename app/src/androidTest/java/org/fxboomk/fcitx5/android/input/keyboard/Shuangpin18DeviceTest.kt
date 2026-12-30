@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -23,10 +24,12 @@ import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.KeyStates
 import org.fxboomk.fcitx5.android.core.KeySym
+import org.fxboomk.fcitx5.android.core.reloadQuickPhrase
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.UUID
 
 /** Runs the shipped arm64 engine and JNI against an explicitly focused test context. */
 class Shuangpin18DeviceTest {
@@ -137,11 +140,173 @@ class Shuangpin18DeviceTest {
     }
 
     @Test
-    fun quickPhraseCannotCommitGroupedProtocolKeys() = withIme("shuangpin-xiaohe") {
+    fun quickPhraseTypesActualGroupLettersAndKeepsProtocolPrivate() = withIme("shuangpin-xiaohe") {
         triggerQuickPhrase()
         press("x")
-        grouped("n")
-        expectCommit("x") { press("Return") }
+        grouped("n") // The first letter of BN is b.
+        expectCommit("xb") { press("Return") }
+        grouped("nihc")
+        selectWord("你好")
+    }
+
+    @Test
+    fun quickPhraseCandidatesCommitWithTapsSwipesAndPopupLetters() = withIme("shuangpin-xiaohe") {
+        withQuickPhraseFixture {
+            for (compact in listOf(false, true)) {
+                mode(compact)
+                triggerQuickPhrase()
+                if (compact) {
+                    customGrouped("r", GROUPS)
+                    grouped("w")
+                    press("BackSpace")
+                    sendAction(requireNotNull(Shuangpin18Keys.exactAction("e")))
+                    sendAction(requireNotNull(Shuangpin18Keys.literalAction("c")))
+                } else {
+                    press("r")
+                    press("e")
+                    press("c")
+                }
+                selectWord("快输回归")
+                assertTrue("QuickPhrase must close after selecting a phrase", isEmpty())
+            }
+            mode(true)
+            triggerQuickPhrase()
+            // Layout/config messages must preserve the temporary composition.
+            sendAction(Shuangpin18Keys.action("rt"))
+            configure(GROUPS)
+            sendAction(requireNotNull(Shuangpin18Keys.exactAction("e")))
+            sendAction(requireNotNull(Shuangpin18Keys.literalAction("c")))
+            selectWord("快输回归")
+
+            triggerQuickPhrase()
+            sendAction(requireNotNull(Shuangpin18Keys.literalAction("E")))
+            expectCommit("E") { press("Return") }
+            triggerQuickPhrase()
+            sendAction(Shuangpin18Keys.action("rt"))
+            press("Escape")
+            grouped("nihc")
+            selectWord("你好")
+        }
+    }
+
+    @Test
+    fun quickPhraseBackspaceAndRegroupedKeysRespectActualLetters() = withIme("shuangpin-xiaohe") {
+        withQuickPhraseFixture {
+            val groups = GROUPS.map { when (it) { "q" -> "e"; "we" -> "wq"; else -> it } }
+            configure(groups)
+            triggerQuickPhrase()
+            customGrouped("re", groups) // e is now an independent group.
+            sendAction(requireNotNull(Shuangpin18Keys.exactAction("c")))
+            selectWord("快输回归")
+            triggerQuickPhrase()
+            sendAction(Shuangpin18Keys.action("rt"))
+            press("BackSpace") // Removing the only letter closes QuickPhrase.
+            customGrouped("nihc", groups)
+            selectWord("你好")
+        }
+    }
+
+    @Test
+    fun quickPhraseOrdersGroupedBranchesAndCommitsRightOnlyMatches() = withIme("shuangpin-xiaohe") {
+        withQuickPhraseFixture {
+            configure(GROUPS)
+            triggerQuickPhrase()
+            customGrouped("qw", GROUPS)
+            checkQuickPreedit("qw")
+            assertTrue(candidateIndex("快输左词") < candidateIndex("快输右词"))
+            assertEquals(1, getCandidates(0, CANDIDATE_LIMIT).count { it.text == "快输共用" })
+            sendAction(Shuangpin18Keys.action("rt"))
+            checkQuickPreedit("qwr")
+            assertTrue(typeQuickPhraseText("!"))
+            checkQuickPreedit("qwr!")
+            selectWord("快输符号")
+            assertTrue(isEmpty())
+            triggerQuickPhrase()
+            grouped("qwr")
+            press("BackSpace")
+            checkQuickPreedit("qw")
+            selectWord("快输右词")
+
+            val reversed = GROUPS.map { if (it == "we") "ew" else it }
+            configure(reversed)
+            triggerQuickPhrase()
+            customGrouped("qe", reversed)
+            checkQuickPreedit("qe")
+            assertTrue(candidateIndex("快输右词") < candidateIndex("快输左词"))
+            selectWord("快输左词")
+        }
+    }
+
+    @Test
+    fun quickPhraseKeepsExactBranchBeforeAlternativesAndClearsOnReentry() = withIme("shuangpin-ms") {
+        withQuickPhraseFixture {
+            configure(GROUPS)
+            triggerQuickPhrase()
+            grouped("a")
+            sendAction(requireNotNull(Shuangpin18Keys.exactAction("r")))
+            val exact = getCandidates(0, CANDIDATE_LIMIT).map { it.text }.distinct()
+            assertTrue("Unexpected alternative in $exact", "快输英文对照" !in exact)
+            press("BackSpace")
+            grouped("r")
+            val groupedWords = getCandidates(0, CANDIDATE_LIMIT).map { it.text }
+            assertEquals(exact, groupedWords.take(exact.size))
+            selectWord("快输英文对照")
+
+            for (compact in listOf(true, false)) {
+                mode(compact)
+                triggerQuickPhrase()
+                if (compact) grouped("qw") else { press("q"); press("w") }
+                checkQuickPreedit("qw")
+                press("exclam")
+                assertTrue(typeQuickPhraseText("。🙂"))
+                checkQuickPreedit("qw!。🙂")
+                press("BackSpace")
+                expectCommit("qw!。") { press("Return") }
+                assertTrue(isEmpty())
+                triggerQuickPhrase()
+                press("q")
+                triggerQuickPhrase()
+                checkQuickPreedit("")
+                press("Escape")
+                assertTrue(isEmpty())
+                withTimeout(EVENT_TIMEOUT_MS) {
+                    while (inputPanelCached.quickPhraseActive) delay(10)
+                }
+                assertTrue(!typeQuickPhraseText("!"))
+            }
+        }
+    }
+
+    private suspend fun FcitxAPI.checkQuickPreedit(expected: String) {
+        withTimeout(EVENT_TIMEOUT_MS) {
+            while (inputPanelCached.auxUp.isEmpty() || inputPanelCached.preedit.toString() != expected) {
+                delay(10)
+            }
+        }
+        assertEquals(expected, inputPanelCached.preedit.toString())
+        assertTrue(inputPanelCached.quickPhraseActive)
+        assertTrue("QuickPhrase leaked client preedit", clientPreeditCached.isEmpty())
+    }
+
+    private suspend fun FcitxAPI.withQuickPhraseFixture(body: suspend FcitxAPI.() -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = requireNotNull(context.getExternalFilesDir(null))
+        val file = File(root, "data/data/quickphrase.d/test-18key-${UUID.randomUUID()}.mb")
+        file.parentFile!!.mkdirs()
+        try {
+            file.writeText(
+                "rec 快输回归\nqw 快输左词\nqe 快输右词\nqw 快输共用\nqe 快输共用\n" +
+                    "qet! 快输符号\nat 快输英文对照\n"
+            )
+            reloadQuickPhrase()
+            body()
+        } finally {
+            withContext(NonCancellable) {
+                reset()
+                if (file.exists()) assertTrue("Failed to remove QuickPhrase test fixture", file.delete())
+                reloadQuickPhrase()
+            }
+        }
     }
 
     @Test

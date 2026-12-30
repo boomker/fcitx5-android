@@ -754,7 +754,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         shift: Boolean = false,
         meta: Boolean = false,
     ): Boolean {
-        val entry = fcitx.runImmediately { inputMethodEntryCached }
+        val entry = fcitx.runImmediately {
+            if (inputPanelCached.quickPhraseActive) null else inputMethodEntryCached
+        } ?: return false
         if (entry.addon == "rime" || entry.icon == "fcitx-rime") return false
         // Prefetch this engine's configured shortcuts so a later action key matches the user's own
         // key bindings rather than only the defaults.

@@ -155,7 +155,9 @@ class FuzzyConfigTabFragment : FcitxPreferenceFragment() {
         val mergedConfig = mergeFuzzyConfigForSave(
             latest,
             newConfig,
-            AddonConfigLayouts.fuzzyOptions(mappings).toSet()
+            AddonConfigLayouts.fuzzyOptions(mappings).toSet().let {
+                if (mappings) it else it + "ShuangpinInitialFuzzy"
+            }
         )
         if (isAddon) {
             fcitx.setAddonConfig(uniqueName, mergedConfig)
@@ -227,7 +229,12 @@ internal fun mergeFuzzyOptions(
     )
     return latestConfig.copy(
         subItems = latestConfig.subItems?.map { option ->
-            if (option.name == "Fuzzy") mergedFuzzy else option
+            when {
+                option.name == "Fuzzy" -> mergedFuzzy
+                option.name == "ShuangpinInitialFuzzy" && option.name in optionNames ->
+                    editedConfig.findByName(option.name) ?: option
+                else -> option
+            }
         }?.toTypedArray()
     )
 }

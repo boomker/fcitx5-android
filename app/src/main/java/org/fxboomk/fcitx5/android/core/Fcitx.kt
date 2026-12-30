@@ -275,6 +275,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         reloadWithBlockedWords { setFcitxAddonState(name, state) }
 
     override suspend fun triggerQuickPhrase() = withFcitxContext { triggerQuickPhraseInput() }
+    override suspend fun typeQuickPhraseText(text: String) =
+        withFcitxContext { typeQuickPhraseInput(text.encodeToByteArray()) }
     override suspend fun triggerUnicode() = withFcitxContext { triggerUnicodeInput() }
     private suspend fun setClipboard(string: String, password: Boolean = false) =
         withFcitxContext { setFcitxClipboard(string, password) }
@@ -684,6 +686,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         @JvmStatic
         external fun triggerQuickPhraseInput()
+
+        @JvmStatic
+        external fun typeQuickPhraseInput(text: ByteArray): Boolean
 
         @JvmStatic
         external fun triggerUnicodeInput()

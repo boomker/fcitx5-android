@@ -75,6 +75,11 @@ object AddonConfigLayouts {
         val base = getForInputMethod(context, uniqueName) ?: return null
         return ConfigLayout(
             focusedCustomName = "Fuzzy",
+            sections = if (mapping) emptyList() else listOf(
+                ConfigLayout.Section(options = listOf("ShuangpinInitialFuzzy"))
+            ),
+            titleOverrides = base.titleOverrides,
+            summaryOverrides = base.summaryOverrides,
             includeUnlistedOptions = false,
             children = mapOf(
                 "Fuzzy" to ConfigLayout(
@@ -114,7 +119,6 @@ private object PinyinConfigLayout {
                 "PreeditCursorPositionAtBeginning",
                 "PinyinInPreedit",
                 "ShowShuangpinMode",
-                "ShuangpinInitialFuzzy",
                 "PreeditMode",
                 "ShuangpinProfile",
                 "PartialSpLength"
@@ -174,7 +178,7 @@ private object PinyinConfigLayout {
         ),
         ConfigLayout.Section(
             R.string.pinyin_config_fuzzy,
-            listOf("Fuzzy")
+            listOf("ShuangpinInitialFuzzy", "Fuzzy")
         ),
         ConfigLayout.Section(
             R.string.pinyin_config_section_lexicon,
