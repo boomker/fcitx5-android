@@ -25,6 +25,7 @@ import org.fxboomk.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -162,8 +163,7 @@ class KeyboardHeightConfigurationTest {
                 var nextShow = 0L
                 await("IME for the rotated editor", timeoutMs = 25_000) {
                     val service = runningService()
-                    val ready = service?.inputView?.isShown == true &&
-                        service.currentInputEditorInfo?.fieldId == editor.id
+                    val ready = isImeVisibleForEditor(service, editor)
                     if (!ready && SystemClock.uptimeMillis() >= nextShow) {
                         host.getSystemService(InputMethodManager::class.java)
                             .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)

@@ -22,8 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import splitties.dimensions.dp
 import java.io.File
-import kotlin.math.roundToInt
 
 class RimeSchemaPickerTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -274,7 +274,7 @@ class RimeSchemaPickerTest {
         }
     }
 
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+    private fun dp(value: Int) = context.dp(value)
     private fun engine(id: String, name: String, addon: String) =
         InputMethodEntry(id, name, "", "", "", "zh", addon, false)
     private fun schema(id: Int, label: String) = Action(id, false, false, false, "", "", label, "", null)

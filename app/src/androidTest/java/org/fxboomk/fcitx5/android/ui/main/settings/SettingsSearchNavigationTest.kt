@@ -12,6 +12,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.util.Log
 import android.view.PixelCopy
 import android.view.View
 import android.widget.TextView
@@ -282,15 +284,14 @@ class SettingsSearchNavigationTest {
                 }
                 assertTrue("the scroll request was not consumed", consumed)
 
-                val accent = onMain { activity.styledColor(android.R.attr.colorAccent) }
                 val highlighted = requireNotNull(waitForRowCapture(activity, mapping) {
-                    hasAccentOutline(it, accent)
+                    hasAccentOutline(it.bitmap, it.accent)
                 }) { "the highlight was never painted on the target row" }
                 try {
                     // Give the pulse time to finish before looking for the unhighlighted row.
                     Thread.sleep(2_000)
                     val normal = requireNotNull(waitForRowCapture(activity, mapping) {
-                        !hasAccentOutline(it, accent)
+                        !hasAccentOutline(it.bitmap, it.accent)
                     }) { "the target row could not be captured after highlighting" }
                     try {
                         assertEquals("the two captures must cover the same row bounds", highlighted.bounds, normal.bounds)
@@ -1002,25 +1003,43 @@ class SettingsSearchNavigationTest {
         return results
     }
 
-    private data class RowCapture(val bounds: Rect, val bitmap: Bitmap)
+    private data class RowCapture(val bounds: Rect, val bitmap: Bitmap, val accent: Int)
 
     private fun waitForRowCapture(
         activity: MainActivity,
         mapping: CustomShuangpinMappingFragment,
-        matches: (Bitmap) -> Boolean
+        matches: (RowCapture) -> Boolean
     ): RowCapture? {
         var result: RowCapture? = null
-        waitUntil(timeoutMs = 15_000) {
-            val capture = captureRow(activity, mapping) ?: return@waitUntil false
-            if (matches(capture.bitmap)) {
-                result = capture
-                true
-            } else {
-                capture.bitmap.recycle()
-                false
+        var lastCapture: RowCapture? = null
+        try {
+            waitUntil(timeoutMs = 15_000) {
+                val capture = captureRow(activity, mapping) ?: return@waitUntil false
+                if (matches(capture)) {
+                    result = capture
+                    true
+                } else {
+                    lastCapture?.bitmap?.recycle()
+                    lastCapture = capture
+                    false
+                }
             }
+            if (result == null) {
+                val image = File(context.cacheDir, "settings-search-highlight-last.png")
+                lastCapture?.let { capture ->
+                    image.outputStream().use { capture.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                val scale = Settings.Global.getFloat(
+                    context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+                )
+                Log.e("SettingsSearchCapture", "No matching row frame. animatorScale=$scale " +
+                    "bounds=${lastCapture?.bounds} accent=${lastCapture?.accent?.toUInt()?.toString(16)} " +
+                    "lastFrame=${image.absolutePath}")
+            }
+            return result
+        } finally {
+            lastCapture?.bitmap?.recycle()
         }
-        return result
     }
 
     private fun captureRow(
@@ -1057,7 +1076,7 @@ class SettingsSearchNavigationTest {
                 status = it
                 latch.countDown()
             }, mainHandler)
-            RowCapture(rect, bitmap)
+            RowCapture(rect, bitmap, row.context.styledColor(android.R.attr.colorAccent))
         } ?: return null
         if (!latch.await(3, TimeUnit.SECONDS)) return null
         if (status != PixelCopy.SUCCESS) {

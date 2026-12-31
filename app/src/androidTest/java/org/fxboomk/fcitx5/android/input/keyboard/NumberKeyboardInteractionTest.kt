@@ -25,6 +25,7 @@ import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.ClassRule
@@ -229,7 +230,7 @@ class NumberKeyboardInteractionTest {
             var nextShow = 0L
             await(timeoutMs = 25_000) {
                 val service = runningService()
-                val shown = service?.inputView?.isShown == true && service.currentInputEditorInfo?.fieldId == editor.id
+                val shown = isImeVisibleForEditor(service, editor)
                 if (!shown && SystemClock.uptimeMillis() >= nextShow) {
                     activity.getSystemService(InputMethodManager::class.java)
                         .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
@@ -244,13 +245,13 @@ class NumberKeyboardInteractionTest {
                 val field = inputView.javaClass.getDeclaredField("keyboardWindow").apply { isAccessible = true }
                 (field.get(inputView) as KeyboardWindow).switchLayout(NumberKeyboard.Name)
             }
-            await { service.inputView?.allViews?.filterIsInstance<NumberKeyboard>()?.any { it.isShown && it.width > 0 } == true }
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(350)
-            val keyboard = onMain {
-                requireNotNull(service.inputView).allViews.filterIsInstance<NumberKeyboard>().single { it.isShown }
+            var keyboard: NumberKeyboard? = null
+            await(failureMessage = { "Number keyboard did not finish layout for editor ${editor.id}" }) {
+                if (!isImeVisibleForEditor(service, editor)) return@await false
+                keyboard = service.inputView?.allViews?.filterIsInstance<NumberKeyboard>()?.singleOrNull { it.isShown }
+                keyboard?.let { it.isLaidOut && !it.isLayoutRequested && it.width > 0 && it.height > 0 } == true
             }
-            block(editor, service, keyboard)
+            block(editor, service, requireNotNull(keyboard))
         } finally {
             onMain {
                 try { autoCloseBrackets.setValue(oldAutoCloseBrackets) }

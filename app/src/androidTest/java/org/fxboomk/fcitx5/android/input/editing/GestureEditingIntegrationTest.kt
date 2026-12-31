@@ -7,16 +7,21 @@ package org.fxboomk.fcitx5.android.input.editing
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.text.InputType
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.ExtractedTextRequest
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -65,6 +70,7 @@ import org.fxboomk.fcitx5.android.input.keyboard.SpaceSwipeIdleBehavior
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.ThemeManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.ClassRule
@@ -81,6 +87,8 @@ class GestureEditingIntegrationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val density = context.resources.displayMetrics.density
+    private var activeEditor: EditText? = null
+    private val insetsAnimations = mutableSetOf<WindowInsetsAnimation>()
 
     @Test
     fun softDigitActionsSelectVisibleCandidatesAndSkipFoldedEmoji() = withPinyinEditor { editor, service ->
@@ -438,6 +446,10 @@ class GestureEditingIntegrationTest {
         GestureEditingMode.entries.forEach { mode ->
             val window = openGesturePanel(service, mode)
             val label = context.getString(if (mode == GestureEditingMode.Selection) R.string.text_selection else R.string.cursor_movement)
+            await {
+                windowManager(service).currentWindowOrNull() === window &&
+                    service.inputView!!.allViews.filterIsInstance<TextView>().count { it.isShown && it.text.toString() == label } == 2
+            }
             onMain {
                 assertEquals(label, window.title)
                 assertEquals(label, context.getString(if (mode == GestureEditingMode.Selection)
@@ -760,15 +772,18 @@ class GestureEditingIntegrationTest {
     }
 
     private fun setEditorTextAndEnterSelection(editor: EditText, service: FcitxInputMethodService, text: String) {
+        onMain { touchpadOrNull(service)?.buttons?.first()?.performClick() }
+        await { windowManager(service).currentWindowOrNull() is KeyboardWindow }
         onMain {
-            touchpadOrNull(service)?.buttons?.first()?.performClick()
             editor.setText(text)
             editor.setSelection(0, text.length)
         }
-        // Replacing editor contents restarts the IME and intentionally closes the prior touchpad.
-        instrumentation.waitForIdleSync()
-        SystemClock.sleep(200)
-        await { service.currentInputSelection.start == 0 && service.currentInputSelection.end == text.length }
+        // Wait for the editor rewrite to reach the current IME before starting another gesture.
+        await {
+            service.currentInputEditorInfo?.fieldId == editor.id &&
+                service.currentInputSelection.start == 0 && service.currentInputSelection.end == text.length &&
+                windowManager(service).currentWindowOrNull() is KeyboardWindow
+        }
         enter(service, -1)
     }
 
@@ -968,31 +983,45 @@ class GestureEditingIntegrationTest {
             LlmPrefs.KEY_PROVIDER, LlmPrefs.KEY_BASE_URL, LlmPrefs.KEY_ENABLED_BASE_URLS, LlmPrefs.KEY_MODEL,
             LlmPrefs.KEY_PREDICTION_DISPLAY_MODE)
         val originals = prefs.all.filterKeys { it in keys }
-        val field = service.inputView!!.javaClass.getDeclaredField("aiSuggestionStrip").apply { isAccessible = true }
-        val component = field.get(service.inputView) as AiSuggestionStripComponent
         val delegateField = AiSuggestionStripComponent::class.java.getDeclaredField("predictor\$delegate").apply { isAccessible = true }
         val createdField = AiSuggestionStripComponent::class.java.getDeclaredField("predictorCreated").apply { isAccessible = true }
-        val originalDelegate = delegateField.get(component)
-        val originalCreated = createdField.getBoolean(component)
         val backend = SelectionBackend()
-        lateinit var predictor: LlmPredictor
-        onMain {
-            component.dismissVisibleSuggestions()
-            predictor = LlmPredictor(context, remoteBackend = backend, localBackend = backend)
-            delegateField.set(component, lazyOf(predictor))
-            createdField.setBoolean(component, true)
-            prefs.edit().putBoolean(LlmPrefs.KEY_ENABLED, true).putBoolean(LlmPrefs.KEY_AUTO_PREDICT_ENABLED, false)
-                .putString(LlmPrefs.KEY_RUNTIME, LlmPrefs.Runtime.Remote.value)
-                .putString(LlmPrefs.KEY_PROVIDER, LlmPrefs.Provider.Custom.value)
-                .putString(LlmPrefs.KEY_BASE_URL, "https://example.com/v1")
-                .putStringSet(LlmPrefs.KEY_ENABLED_BASE_URLS, setOf("https://example.com/v1"))
-                .putString(LlmPrefs.KEY_MODEL, "test-selection-model")
-                .putString(LlmPrefs.KEY_PREDICTION_DISPLAY_MODE, LlmPrefs.PredictionDisplayMode.FloatingWindow.value).commit()
-        }
-        try { block(component, backend) }
-        finally { onMain {
-            component.dismissVisibleSuggestions()
-            predictor.close()
+        var component: AiSuggestionStripComponent? = null
+        var predictor: LlmPredictor? = null
+        var originalDelegate: Any? = null
+        var originalCreated = false
+        try {
+            onMain {
+                assertTrue(prefs.edit().putBoolean(LlmPrefs.KEY_ENABLED, true).putBoolean(LlmPrefs.KEY_AUTO_PREDICT_ENABLED, false)
+                    .putString(LlmPrefs.KEY_RUNTIME, LlmPrefs.Runtime.Remote.value)
+                    .putString(LlmPrefs.KEY_PROVIDER, LlmPrefs.Provider.Custom.value)
+                    .putString(LlmPrefs.KEY_BASE_URL, "https://example.com/v1")
+                    .putStringSet(LlmPrefs.KEY_ENABLED_BASE_URLS, setOf("https://example.com/v1"))
+                    .putString(LlmPrefs.KEY_MODEL, "test-selection-model")
+                    .putString(LlmPrefs.KEY_PREDICTION_DISPLAY_MODE, LlmPrefs.PredictionDisplayMode.FloatingWindow.value).commit())
+            }
+            awaitCurrentEditorConnection(service)
+            onMain {
+                val input = requireNotNull(service.inputView)
+                val field = input.javaClass.getDeclaredField("aiSuggestionStrip").apply { isAccessible = true }
+                val current = field.get(input) as AiSuggestionStripComponent
+                originalDelegate = delegateField.get(current)
+                originalCreated = createdField.getBoolean(current)
+                current.dismissVisibleSuggestions()
+                val replacement = LlmPredictor(context, remoteBackend = backend, localBackend = backend)
+                predictor = replacement
+                delegateField.set(current, lazyOf(replacement))
+                createdField.setBoolean(current, true)
+                component = current
+            }
+            block(requireNotNull(component), backend)
+        } finally { onMain {
+            component?.let {
+                it.dismissVisibleSuggestions()
+                predictor?.close()
+                delegateField.set(it, originalDelegate)
+                createdField.setBoolean(it, originalCreated)
+            }
             val edit = prefs.edit()
             keys.forEach { edit.remove(it) }
             originals.forEach { (key, value) -> when (value) {
@@ -1003,9 +1032,7 @@ class GestureEditingIntegrationTest {
                 is Float -> edit.putFloat(key, value)
                 is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
             } }
-            edit.commit()
-            delegateField.set(component, originalDelegate)
-            createdField.setBoolean(component, originalCreated)
+            assertTrue(edit.commit())
         } }
     }
 
@@ -1033,15 +1060,13 @@ class GestureEditingIntegrationTest {
     }
 
     private fun openGesturePanel(service: FcitxInputMethodService, mode: GestureEditingMode): GestureEditingWindow {
+        awaitCurrentEditorConnection(service)
         onMain { service.inputView!!.executeButtonAction(if (mode == GestureEditingMode.Selection) "text_selection" else "cursor_movement") }
         val wm = windowManager(service)
         await {
             (wm.currentWindowOrNull() as? GestureEditingWindow)?.mode == mode &&
                 touchpadOrNull(service)?.let { it.isShown && it.width > 0 && it.height > 0 } == true
         }
-        // A laid-out touchpad can still move during Android's initial IME insets animation.
-        instrumentation.waitForIdleSync()
-        SystemClock.sleep(350)
         return wm.currentWindowOrNull() as GestureEditingWindow
     }
 
@@ -1099,6 +1124,14 @@ class GestureEditingIntegrationTest {
                     textSize = 18f
                     setSingleLine(false)
                 }
+                activeEditor = editor
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    editor.setWindowInsetsAnimationCallback(object : WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                        override fun onPrepare(animation: WindowInsetsAnimation) { insetsAnimations += animation }
+                        override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>) = insets
+                        override fun onEnd(animation: WindowInsetsAnimation) { insetsAnimations -= animation }
+                    })
+                }
                 activity.setContentView(editor)
                 editor.requestFocus()
                 editor.setSelection(20)
@@ -1116,47 +1149,85 @@ class GestureEditingIntegrationTest {
             }) {
                 val service = runningService()
                 val inputView = service?.inputView
-                val shown = inputView?.isShown == true
+                val shown = isImeVisibleForEditor(service, editor)
                 val editorMatches = service?.currentInputEditorInfo?.fieldId == editor.id
                 showState = "serviceExists=${service != null}; inputViewExists=${inputView != null}; " +
                     "inputViewShown=$shown; editorMatches=$editorMatches; " +
                     "editorFocused=${editor.hasWindowFocus()}"
-                if ((!shown || !editorMatches) && SystemClock.uptimeMillis() >= nextShowAttempt) {
+                if ((showAttempts == 0 || !shown) && SystemClock.uptimeMillis() >= nextShowAttempt) {
                     activity.getSystemService(InputMethodManager::class.java)
                         .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
                     showAttempts++
                     nextShowAttempt = SystemClock.uptimeMillis() + 500
                 }
-                shown && editorMatches
+                shown && insetsAnimations.isEmpty()
             }
             android.util.Log.i("GestureKeyboardShow",
                 "shown after ${SystemClock.uptimeMillis() - showStarted} ms; attempts=$showAttempts; $showState")
             val service = requireNotNull(runningService())
             await { editor.isShown && editor.hasWindowFocus() && service.currentInputEditorInfo?.fieldId == editor.id }
-            onMain { service.postFcitxJob { reset() } }
-            await { !service.hasVisibleCandidates() }
+            awaitCurrentEditorConnection(service)
+            runFcitxJob(service) { reset() }
+            await { !service.hasVisibleCandidates() && windowManager(service).currentWindowOrNull() is KeyboardWindow }
             block(editor, service)
         } finally {
             onMain {
                 prefs.spaceSwipeIdleBehavior.setValue(oldIdle)
                 prefs.hapticOnRepeat.setValue(oldHaptic)
+                activeEditor = null
+                insetsAnimations.clear()
                 activity.finish()
             }
         }
     }
 
+    private fun awaitCurrentEditorConnection(service: FcitxInputMethodService) {
+        val editor = requireNotNull(activeEditor)
+        val critical = FcitxInputMethodService::class.java.getDeclaredField("isInInputLifecycleCriticalPhase").apply { isAccessible = true }
+        val pendingTheme = FcitxInputMethodService::class.java.getDeclaredField("pendingThemeUpdate").apply { isAccessible = true }
+        var state = "not checked"
+        await(failureMessage = { "Timed out waiting for the current editor connection; $state" }) {
+            val input = service.inputView
+            state = "editor=${editor.id}; field=${service.currentInputEditorInfo?.fieldId}; " +
+                "editorFocus=${editor.hasWindowFocus()}; shown=${service.isInputViewShown}; " +
+                "animations=${insetsAnimations.size}; critical=${critical.getBoolean(service)}; " +
+                "pendingTheme=${pendingTheme.get(service) != null}"
+            editor.isShown && editor.hasFocus() && editor.hasWindowFocus() && service.isInputViewShown &&
+                service.currentInputEditorInfo?.fieldId == editor.id && service.currentInputConnection != null &&
+                input?.isAttachedToWindow == true && input.isShown && !input.isLayoutRequested &&
+                insetsAnimations.isEmpty() && !critical.getBoolean(service) && pendingTheme.get(service) == null &&
+                service.currentInputSelection.start == editor.selectionStart &&
+                service.currentInputSelection.end == editor.selectionEnd
+        }
+        // Query from the instrumentation thread so the real editor can answer on Main.
+        val extracted = requireNotNull(service.currentInputConnection).getExtractedText(ExtractedTextRequest(), 0)
+        onMain {
+            assertEquals("The current IME connection must address this editor; $state", editor.text.toString(), extracted?.text?.toString())
+            assertEquals("The current IME connection must address this selection; $state", editor.selectionStart, extracted?.selectionStart)
+            assertEquals("The current IME connection must address this selection; $state", editor.selectionEnd, extracted?.selectionEnd)
+        }
+        android.util.Log.i("GestureEditorReady", "$state; input=${service.inputView}")
+    }
+
     private fun enter(service: FcitxInputMethodService, direction: Int) {
+        awaitCurrentEditorConnection(service)
         val field = BaseKeyboard::class.java.getDeclaredField("spaceKeys").apply { isAccessible = true }
-        fun spaceKey(): KeyView? = service.inputView?.allViews?.filterIsInstance<BaseKeyboard>()
-            ?.flatMap { (field.get(it) as Collection<*>).filterIsInstance<KeyView>().asSequence() }
-            ?.firstOrNull { it.isShown && it.width > 0 }
-        await { spaceKey() != null }
-        // Android's IME insets animation can still move an already laid-out space key.
-        instrumentation.waitForIdleSync()
-        SystemClock.sleep(350)
-        val space = requireNotNull(spaceKey())
-        swipe(space, 0f, direction * 60f * density)
-        await { touchpadOrNull(service) != null }
+        var space: KeyView? = null
+        await(failureMessage = { "Timed out waiting for the current keyboard space key" }) {
+            val input = service.inputView
+            space = if (input != null && windowManager(service).currentWindowOrNull() is KeyboardWindow) {
+                input.allViews.filterIsInstance<BaseKeyboard>()
+                    .flatMap { (field.get(it) as Collection<*>).filterIsInstance<KeyView>().asSequence() }
+                    .firstOrNull { it.isAttachedToWindow && it.isShown && !it.isLayoutRequested && it.width > 0 && it.height > 0 }
+            } else null
+            space != null
+        }
+        swipe(requireNotNull(space), 0f, direction * 60f * density)
+        await(failureMessage = {
+            "Timed out waiting for gesture editing touchpad; window=" +
+                windowManager(service).currentWindowOrNull()?.javaClass?.simpleName +
+                ", inputView=" + service.inputView
+        }) { touchpadOrNull(service)?.let { it.isAttachedToWindow && it.isShown && it.width > 0 && it.height > 0 } == true }
     }
 
     private fun touchpad(service: FcitxInputMethodService) = requireNotNull(touchpadOrNull(service))
@@ -1168,10 +1239,22 @@ class GestureEditingIntegrationTest {
         swipe(view, dx * density, dy * density, center = false, stepDelayMs = stepDelayMs)
 
     private fun swipe(view: View, dx: Float, dy: Float, center: Boolean = true, stepDelayMs: Long = 40L) {
+        val service = requireNotNull(runningService())
+        awaitCurrentEditorConnection(service)
+        val visible = Rect()
+        await {
+            view.isAttachedToWindow && view.isShown && !view.isLayoutRequested &&
+                view.getGlobalVisibleRect(visible) && visible.width() == view.width && visible.height() == view.height
+        }
         val location = IntArray(2)
-        onMain { view.getLocationOnScreen(location) }
-        val x = location[0] + view.width / 2f
-        val y = location[1] + if (center) view.height / 2f else 80f * density
+        var x = 0f
+        var y = 0f
+        onMain {
+            assertTrue("Gesture target must remain attached and visible", view.isAttachedToWindow && view.isShown)
+            view.getLocationOnScreen(location)
+            x = location[0] + view.width / 2f
+            y = location[1] + if (center) view.height / 2f else 80f * density
+        }
         val downTime = SystemClock.uptimeMillis()
         fun send(action: Int, px: Float, py: Float) {
             val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }

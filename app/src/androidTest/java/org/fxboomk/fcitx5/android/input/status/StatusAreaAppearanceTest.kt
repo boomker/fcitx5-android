@@ -152,7 +152,7 @@ class StatusAreaAppearanceTest {
             uppercase.setValue(false)
         }
         instrumentation.waitForIdleSync()
-        openAppearance()
+        openKeyboard()
         var caps = false
         var shift = false
         var macroCaps = false
@@ -163,8 +163,13 @@ class StatusAreaAppearanceTest {
         }
         for (enabled in listOf(true, false)) {
             for (type in listOf(Type.KeyboardGlass, Type.KeyBorder, Type.UppercaseLabels)) {
-                val oldInputView = service.inputView
-                val letterBefore = if (type == Type.UppercaseLabels) alphabeticKeyLabel() else null
+                var oldInputView = service.inputView
+                var letterBefore: String? = null
+                onMain {
+                    oldInputView = service.inputView
+                    if (type == Type.UppercaseLabels) letterBefore = alphabeticKeyLabel()
+                }
+                openAppearance()
                 clickEntry(type)
                 await("$type preference and appearance page after toggle") {
                     val actual = when (type) {
@@ -178,13 +183,18 @@ class StatusAreaAppearanceTest {
                 if (type == Type.KeyboardGlass || type == Type.KeyBorder) {
                     await("$type rebuilds the input view") { service.inputView !== oldInputView }
                 }
+                assertHighlight(type, enabled)
+                assertAccessibilityToggle(type, enabled)
+                // The appearance page replaces the keyboard window. Inspect the real keys
+                // after returning to it, so detached cached keys cannot satisfy the checks.
+                openKeyboard()
                 if (type == Type.UppercaseLabels) {
-                    requireNotNull(letterBefore) { "The test keyboard has no alphabetic key" }
-                    val expected = if (enabled) letterBefore.uppercase() else letterBefore.lowercase()
+                    val previous = requireNotNull(letterBefore) { "The test keyboard has no alphabetic key" }
+                    val expected = if (enabled) previous.uppercase() else previous.lowercase()
                     await("uppercase key labels update") { alphabeticKeyLabel() == expected }
                 }
                 await("$type visible keyboard style") {
-                    val keys = service.inputView?.allViews?.filterIsInstance<KeyView>()?.toList().orEmpty()
+                    val keys = visibleKeys()
                     when (type) {
                         Type.KeyboardGlass -> keys.isNotEmpty() &&
                             keys.any { it.getChildAt(0).background is GlassKeyDrawable } == enabled
@@ -192,23 +202,19 @@ class StatusAreaAppearanceTest {
                         else -> true
                     }
                 }
-                assertHighlight(type, enabled)
-                assertAccessibilityToggle(type, enabled)
                 onMain {
                     assertEquals(caps, service.isSimulatedCapsLockOn())
                     assertEquals(shift, service.isVirtualShiftLockOn())
                     assertEquals(macroCaps, service.isSimulatedCapsLockOnByMacroTap())
                 }
             }
-            onMain { windowManager().attachWindow(KeyboardWindow) }
-            await("keyboard after appearance changes") { windowManager().currentWindowOrNull() is KeyboardWindow }
+            openKeyboard()
             onMain {
                 assertEquals(caps, service.isSimulatedCapsLockOn())
                 assertEquals(shift, service.isVirtualShiftLockOn())
                 assertEquals(macroCaps, service.isSimulatedCapsLockOnByMacroTap())
                 assertEquals("", dialog!!.panel.input.text.toString())
             }
-            openAppearance()
         }
     }
 
@@ -244,6 +250,18 @@ class StatusAreaAppearanceTest {
             assertHighlight(Type.ThemeMode, !wasDark)
         }
     }
+
+    private fun openKeyboard() {
+        onMain { windowManager().attachWindow(KeyboardWindow) }
+        await("visible keyboard keys") {
+            windowManager().currentWindowOrNull() is KeyboardWindow && visibleKeys().isNotEmpty()
+        }
+    }
+
+    private fun visibleKeys() = service.inputView?.allViews
+        ?.filterIsInstance<KeyView>()
+        ?.filter { it.isShown && it.isLaidOut && it.width > 0 && it.height > 0 }
+        ?.toList().orEmpty()
 
     private fun openAppearance() {
         onMain { service.inputView!!.executeButtonAction("more") }

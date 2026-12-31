@@ -23,6 +23,9 @@ import android.widget.ImageView
 import androidx.core.view.allViews
 import androidx.core.view.children
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
 import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
@@ -756,9 +759,30 @@ class KeyboardArrangementPickerUiTest {
         val file = requireNotNull(UserConfigFiles.textKeyboardLayoutJson(profile))
         val connectionName = "KeyboardArrangementTitleEditTest"
         val connection = FcitxDaemon.connect(connectionName)
-        val activity = instrumentation.startActivitySync(
+        val fieldId = View.generateViewId()
+        val initialHost = instrumentation.startActivitySync(
             Intent(context, GestureEditingTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("arrangementEditorId", fieldId)
         ) as GestureEditingTestActivity
+        var activity = initialHost
+        lateinit var editor: EditText
+        fun mountEditor(host: GestureEditingTestActivity) {
+            activity = host
+            editor = EditText(host).apply {
+                id = fieldId
+                inputType = InputType.TYPE_CLASS_TEXT
+            }
+            host.setContentView(editor)
+            editor.requestFocus()
+        }
+        // Recreate the view before Android restores its hierarchy. Only the initial host
+        // receives sample text, so the assertion on return checks actual state restoration.
+        val lifecycle = ActivityLifecycleMonitorRegistry.getInstance()
+        val callback = ActivityLifecycleCallback { host, stage ->
+            if (stage == Stage.CREATED && host is GestureEditingTestActivity &&
+                host.intent.getIntExtra("arrangementEditorId", View.NO_ID) == fieldId) mountEditor(host)
+        }
+        lifecycle.addLifecycleCallback(callback)
         var originalIme: InputMethodEntry? = null
         var originalEnabledIme: Array<String>? = null
         var service: FcitxInputMethodService? = null
@@ -768,18 +792,12 @@ class KeyboardArrangementPickerUiTest {
             file.parentFile?.mkdirs()
             file.writeText(data.exportCurrentJsonString())
             val originalJson = file.readText()
-            lateinit var editor: EditText
             onMain {
                 prefs.keyboard.textKeyboardLayoutProfile.setValue(profile)
                 ConfigProviders.provider = DefaultConfigProvider
                 TextKeyboard.invalidateLayoutCache()
-                editor = EditText(activity).apply {
-                    id = View.generateViewId()
-                    inputType = InputType.TYPE_CLASS_TEXT
-                    setText("layout editing preserves editor")
-                }
-                activity.setContentView(editor)
-                editor.requestFocus()
+                mountEditor(initialHost)
+                editor.setText("layout editing preserves editor")
             }
             await { editor.isShown && editor.hasWindowFocus() }
             onMain { activity.getSystemService(InputMethodManager::class.java)
@@ -796,9 +814,9 @@ class KeyboardArrangementPickerUiTest {
             }
             connection.runImmediately { activateIme(target.uniqueName) }
             await { connection.runImmediately { inputMethodEntryCached.uniqueName } == target.uniqueName }
-            val wm = windowManager(activeService)
             onMain { activeService.setVirtualShiftLockState(false) }
             for (variant in listOf(ShuangpinKeyboardLayout.Compact18, ShuangpinKeyboardLayout.Full)) {
+                val wm = onMain { windowManager(activeService) }
                 onMain {
                     ShuangpinKeyboardLayouts.write(target.uniqueName, variant)
                     (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).refreshAllKeyboards()
@@ -840,13 +858,17 @@ class KeyboardArrangementPickerUiTest {
                         }
                         assertEquals(variant, ShuangpinKeyboardLayouts.read(target.uniqueName))
                         assertEquals(profile, prefs.keyboard.textKeyboardLayoutProfile.getValue())
+                        // Exercise host recreation while the layout editor covers the original field.
+                        if (variant == ShuangpinKeyboardLayout.Compact18 && !initialHost.isDestroyed) {
+                            initialHost.recreate()
+                        }
                     }
                 } finally {
                     instrumentation.removeMonitor(monitor)
                     onMain { layoutEditor?.finish() }
                     instrumentation.waitForIdleSync()
                 }
-                await { editor.isShown && editor.hasWindowFocus() }
+                await { activity !== initialHost && editor.isShown && editor.hasWindowFocus() }
                 onMain {
                     editor.requestFocus()
                     activity.getSystemService(InputMethodManager::class.java)
@@ -857,6 +879,7 @@ class KeyboardArrangementPickerUiTest {
             }
             assertEquals("Opening the editor must not modify the profile", originalJson, file.readText())
         } finally {
+            lifecycle.removeLifecycleCallback(callback)
             originalEnabledIme?.let { entries -> connection.runImmediately { setEnabledIme(entries) } }
             originalIme?.let { entry -> connection.runImmediately { activateIme(entry.uniqueName) } }
             onMain {

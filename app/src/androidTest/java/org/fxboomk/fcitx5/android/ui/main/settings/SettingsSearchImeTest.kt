@@ -27,6 +27,7 @@ import org.fxboomk.fcitx5.android.core.RawConfig
 import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.input.FcitxInputMethodService
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -94,8 +95,7 @@ class SettingsSearchImeTest {
             var nextShow = 0L
             await("The settings search did not receive the real keyboard", 25_000) {
                 service = runningService()
-                val ready = service?.inputView?.isShown == true &&
-                    service?.currentInputEditorInfo?.fieldId == editor.id
+                val ready = isImeVisibleForEditor(service, editor)
                 if (!ready && editor.hasWindowFocus() && SystemClock.uptimeMillis() >= nextShow) {
                     host.getSystemService(InputMethodManager::class.java)
                         .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)

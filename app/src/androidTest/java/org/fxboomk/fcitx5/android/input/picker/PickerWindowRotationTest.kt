@@ -33,6 +33,7 @@ import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -418,9 +419,8 @@ class PickerWindowRotationTest {
         var nextShow = 0L
         await("IME connected to editor $fieldId", timeoutMs = 25_000) {
             val service = runningService()
-            val ready = service?.inputView?.isShown == true &&
-                service.currentInputEditorInfo?.fieldId == fieldId &&
-                service.currentInputEditorInfo?.inputType == editor.inputType
+            val ready = isImeVisibleForEditor(service, editor) &&
+                service?.currentInputEditorInfo?.inputType == editor.inputType
             if (!ready && SystemClock.uptimeMillis() >= nextShow) {
                 host.getSystemService(InputMethodManager::class.java)
                     .showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)

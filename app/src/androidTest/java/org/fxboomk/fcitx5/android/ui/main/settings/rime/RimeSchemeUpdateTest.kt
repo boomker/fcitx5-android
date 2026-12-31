@@ -2,8 +2,10 @@
 package org.fxboomk.fcitx5.android.ui.main.settings.rime
 
 import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.descendants
 import com.google.android.material.appbar.MaterialToolbar
 import androidx.navigation.fragment.NavHostFragment
@@ -105,23 +107,56 @@ class RimeSchemeUpdateTest {
         val activity = instrumentation.startActivitySync(
             Intent(context, RimeSchemeUpdateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        try {
-            var clicked = false
-            for (i in 0 until 50) {
-                instrumentation.runOnMainSync {
-                    val content = activity.findViewById<ViewGroup>(android.R.id.content)
-                    val form = content.descendants.filterIsInstance<RimeSchemeUpdateForm>().single()
-                    if (form.add.isEnabled) clicked = form.add.performClick()
-                }
-                if (clicked) break
-                Thread.sleep(100)
-            }
-            assertTrue(clicked)
-            instrumentation.waitForIdleSync()
-            instrumentation.runOnMainSync { assertFalse(activity.hasWindowFocus()) }
-        } finally {
-            instrumentation.runOnMainSync { activity.finish() }
+        val dialogField = RimeSchemeUpdateActivity::class.java.getDeclaredField("editDialog").apply {
+            isAccessible = true
         }
+        try {
+            awaitOnMain("Add Task did not become available") {
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                val form = content.descendants.filterIsInstance<RimeSchemeUpdateForm>().single()
+                activity.hasWindowFocus() && form.add.isEnabled && form.add.performClick()
+            }
+            awaitOnMain("Task editor dialog did not gain focus and finish layout") {
+                val dialog = dialogField.get(activity) as? AlertDialog ?: return@awaitOnMain false
+                val decor = dialog.window?.decorView as? ViewGroup ?: return@awaitOnMain false
+                val editor = decor.descendants.filterIsInstance<RimeSchemeTaskEditor>().singleOrNull()
+                    ?: return@awaitOnMain false
+                dialog.isShowing && decor.isShown && decor.hasWindowFocus() &&
+                    editor.isLaidOut && !editor.isLayoutRequested && editor.width > 0 && editor.height > 0 &&
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isLaidOut &&
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isLaidOut
+            }
+            instrumentation.runOnMainSync {
+                val dialog = dialogField.get(activity) as AlertDialog
+                val decor = dialog.window!!.decorView as ViewGroup
+                val editor = decor.descendants.filterIsInstance<RimeSchemeTaskEditor>().single()
+                assertFalse(activity.hasWindowFocus())
+                assertTrue(editor.name.isShown)
+                assertTrue(editor.name.width > 0 && editor.name.height > 0)
+                assertTrue(editor.source.width > 0 && editor.source.height > 0)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            }
+            awaitOnMain("Cancelling the task editor did not return focus to its Activity") {
+                dialogField.get(activity) == null && activity.hasWindowFocus()
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                (dialogField.get(activity) as? AlertDialog)?.dismiss()
+                activity.finish()
+            }
+        }
+    }
+
+    private fun awaitOnMain(message: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        do {
+            var ready = false
+            instrumentation.runOnMainSync { ready = condition() }
+            if (ready) return
+            Thread.sleep(20)
+        } while (SystemClock.uptimeMillis() < deadline)
+        fail(message)
     }
 
     // Opt in on a disposable emulator with a matching Rime plugin. This triggers real deployment.
