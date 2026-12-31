@@ -32,7 +32,7 @@ class PinyinCustomPhrasePersistenceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val phrase = PinyinCustomPhrase("HTTP", 1, "超文本传输协议")
     private val retained = PinyinCustomPhrase("zzyy", -1, "保留的禁用自造词")
-    private val prefixControl = PinyinCustomPhrase("HTTZ", 1, "保留前缀候选")
+    private val prefixControl = PinyinCustomPhrase("HTTZ", 1, "保留同前缀词组")
 
     @Test
     fun deleteWhilePageStaysOpenPersistsAndReloadsUppercasePrefix() = withStorage { activity ->
@@ -40,9 +40,13 @@ class PinyinCustomPhrasePersistenceTest {
         val connection = FcitxDaemon.connect(CLIENT)
         val probe = CustomPhraseEngineProbe(instrumentation, connection)
         probe.run(activity) {
-            val initial = awaitCandidates("H")
-            assertEquals(phrase.value, initial.first().text)
-            assertTrue(initial.any { it.text == prefixControl.value })
+            for (code in listOf("H", "HtT", "HTT", "HtTp", "HTTPs", "http")) {
+                val initial = awaitCandidates(code)
+                assertTrue("Unexpected partial or case-insensitive match for $code",
+                    initial.none { it.text == phrase.value || it.text == prefixControl.value })
+            }
+            assertEquals(phrase.value, awaitCandidates("HTTP").first().text)
+            assertEquals(prefixControl.value, awaitCandidates("HTTZ").first().text)
             reset()
         }
         instrumentation.runOnMainSync {
@@ -56,13 +60,28 @@ class PinyinCustomPhrasePersistenceTest {
         assertFalse("Deletion was not persisted and reloaded", CustomPhraseManager.hasPendingChanges())
         probe.run(activity) {
             // No manual reload here: exercise the Fragment's reload.
-            for (code in listOf("H", "HtT", "HTTP", "h")) {
+            for (code in listOf("H", "HtT", "HTTP", "h", "HTTZ")) {
                 val words = awaitCandidates(code)
                 assertTrue("No candidates for $code", words.isNotEmpty())
                 assertTrue(words.none { it.text == phrase.value })
-                if (code == "H" || code == "HtT") {
-                    assertTrue("Lost valid custom prefix for $code", words.any { it.text == prefixControl.value })
-                }
+                assertEquals("Incorrect match for the retained phrase at $code", code == "HTTZ",
+                    words.any { it.text == prefixControl.value })
+            }
+        }
+    }
+
+    @Test
+    fun customPhraseCodesPreserveCaseAcrossEveryKey() = withStorage { activity ->
+        val mixed = PinyinCustomPhrase("HtTp", 1, "混合大小写协议")
+        val lower = PinyinCustomPhrase("http", 1, "小写协议")
+        val entries = listOf(phrase, mixed, lower)
+        runBlocking { assertTrue(CustomPhraseManager.save(entries.toTypedArray()).await()) }
+        CustomPhraseEngineProbe(instrumentation, FcitxDaemon.connect(CLIENT)).run(activity) {
+            for (code in listOf("HTTP", "HtTp", "http", "Http", "HtTP", "htt", "HtTps")) {
+                val words = awaitCandidates(code).map { it.text }
+                assertEquals("Wrong custom phrases for $code",
+                    entries.filter { it.key == code }.map { it.value },
+                    words.filter { word -> entries.any { it.value == word } })
             }
         }
     }
