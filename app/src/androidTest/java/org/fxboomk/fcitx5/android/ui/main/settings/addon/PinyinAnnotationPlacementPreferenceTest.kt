@@ -290,10 +290,12 @@ class PinyinAnnotationPlacementPreferenceTest {
                 ))
             }.toTypedArray())
             var destination: Int? = null
+            var lastSaved = emptyList<String>()
             fun page(index: Int) = PreferenceScreenFactory.create(
                 PreferenceManager(context), activity.supportFragmentManager,
                 RawConfig(subItems = arrayOf(config, RawConfig("desc", subItems = arrayOf(desc)))),
-                save = {}, layout = layout, sectionIndex = index, onSectionClick = { destination = it },
+                save = { lastSaved = names.map { config[it].value } },
+                layout = layout, sectionIndex = index, onSectionClick = { destination = it },
             )
             val candidates = page(layout.sections.indexOfFirst { "FoldSymbolCandidates" in it.options })
             assertNull(candidates.findPreference<Preference>(names.first()))
@@ -313,6 +315,8 @@ class PinyinAnnotationPlacementPreferenceTest {
                 group.getPreference(0).summary)
             assertEquals("0", controls.first().summary)
             bind(group.getPreference(group.preferenceCount - 1)).performClick()
+            // A same-turn Back must already know about the last store write.
+            assertEquals(List(names.size) { "-1" }, lastSaved)
             controls.forEach {
                 assertEquals(-1, it.value)
                 assertEquals("-1", config[it.key].value)

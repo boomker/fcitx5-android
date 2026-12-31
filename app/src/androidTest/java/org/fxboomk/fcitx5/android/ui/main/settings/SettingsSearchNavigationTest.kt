@@ -480,6 +480,11 @@ class SettingsSearchNavigationTest {
             }
             awaitRow("first_page_quotas")
             fcitxConnection.runImmediately {
+                val saved = getImConfig(quotaIme)["cfg"]
+                assertEquals("5", saved["PageSize"].value)
+                assertEquals(listOf("3", "0", "-1", "5", "5"), quotaNames.map { saved[it].value })
+            }
+            fcitxConnection.runImmediately {
                 setImConfig(quotaIme, RawConfig().apply {
                     getOrCreate("EnglishLongWordCandidateLimit").value = "17"
                 })
@@ -532,6 +537,40 @@ class SettingsSearchNavigationTest {
             quotaNames.forEach { assertEquals(it, "-1", cfg[it].value) }
             assertEquals("17", cfg["EnglishLongWordCandidateLimit"].value)
             assertEquals("7", cfg["PageSize"].value)
+        }
+    }
+
+    @Test
+    fun candidatePageSavesLatestPageSizeOnImmediateBack() = withQuotaConfigs {
+        fcitxConnection.runImmediately {
+            setImConfig(quotaIme, RawConfig().apply {
+                getOrCreate("PageSize").value = "9"
+                quotaNames.forEach { getOrCreate(it).value = "9" }
+            })
+        }
+        withActivity { activity ->
+            val layout = requireNotNull(AddonConfigLayouts.getForInputMethod(context, quotaIme))
+            fun page() = navHost(activity)?.childFragmentManager?.primaryNavigationFragment as? ConfigSectionFragment
+            onMain {
+                requireNotNull(navHost(activity)).navController.navigateWithAnim(SettingsRoute.ConfigSection(
+                    "Xiaohe", quotaIme, false, layout.sections.indexOfFirst { "PageSize" in it.options },
+                    activity.getString(R.string.pinyin_config_section_candidates)))
+            }
+            assertTrue(waitUntil { onMain { page()?.findPreference<Preference>("PageSize") != null } })
+            onMain {
+                val size = requireNotNull(page()?.findPreference<DialogSeekBarPreference>("PageSize"))
+                assertEquals(9, size.value)
+                size.setValue(6)
+                size.setValue(5)
+                activity.onBackPressedDispatcher.onBackPressed()
+            }
+            assertTrue(waitUntil { onMain { page() == null } })
+        }
+        fcitxConnection.runImmediately {
+            reloadConfig()
+            val cfg = getImConfig(quotaIme)["cfg"]
+            assertEquals("5", cfg["PageSize"].value)
+            quotaNames.forEach { assertEquals(it, "5", cfg[it].value) }
         }
     }
 

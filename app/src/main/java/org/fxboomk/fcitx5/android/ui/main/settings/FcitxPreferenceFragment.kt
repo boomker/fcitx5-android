@@ -14,11 +14,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.preference.isEmpty
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxAPI
 import org.fxboomk.fcitx5.android.core.RawConfig
@@ -30,6 +30,10 @@ import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.settings.im.shuangpinKeyboardLayoutPreference
 import org.fxboomk.fcitx5.android.utils.addPreference
 import org.fxboomk.fcitx5.android.utils.navigateWithAnim
+
+internal fun ConfigLayout.hasQuotaSettings(section: Int?): Boolean =
+    firstPageQuotas.isNotEmpty() && section != null &&
+        (section == quotaSectionIndex || sections.getOrNull(section)?.options?.contains("PageSize") == true)
 
 abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
     abstract fun getPageTitle(): String
@@ -83,10 +87,16 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
     private fun save() {
         if (!configLoaded) return
         val previous = lastSave
+        // Snapshot the scalar values on the UI thread. A later edit can happen
+        // while the previous save reads the scheme's current quota values.
+        val snapshot = if (hasQuotaSettings) {
+            val cfg = raw["cfg"]
+            cfg.copy(subItems = cfg.subItems?.map { it.copy() }?.toTypedArray())
+        } else null
         val job = scope.launch {
             previous?.join()
             fcitx.runOnReady {
-                saveConfig(this, raw["cfg"])
+                saveConfig(this, snapshot ?: raw["cfg"])
                 PreeditStyleResolver.applyActive(this)
                 CandidateBarHeightSettings.refresh(this)
             }
@@ -102,8 +112,6 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                 override fun handleOnBackPressed() {
                     quotaNavigation?.cancel()
                     lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
-                        // Preference changes post their save after the data store update.
-                        if (hasQuotaSettings) yield()
                         // complete the parent job and wait all "saveConfig" jobs to finish
                         supervisorJob.complete()
                         supervisorJob.join()
@@ -147,9 +155,7 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                     preeditStyleScope = getPreeditStyleScope()
                 )
                 val section = getConfigSection()
-                hasQuotaSettings = layout != null && layout.firstPageQuotas.isNotEmpty() &&
-                    section != null && (section == layout.quotaSectionIndex ||
-                    layout.sections.getOrNull(section)?.options?.contains("PageSize") == true)
+                hasQuotaSettings = layout?.hasQuotaSettings(section) == true
                 PreferenceScreenFactory.create(
                     preferenceManager,
                     preferenceFragmentManager,
@@ -165,10 +171,12 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                             } else if (quotaNavigation?.isActive != true) {
                                 val controller = host.findNavController()
                                 val entry = controller.currentBackStackEntry
-                                quotaNavigation = viewLifecycleOwner.lifecycleScope.launch {
-                                    // Let the posted PageSize change reach the store before loading the child.
-                                    yield()
-                                    lastSave?.join()
+                                // Defer the navigation so a same-turn Back can still cancel it.
+                                quotaNavigation = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                                    do {
+                                        val pending = lastSave
+                                        pending?.join()
+                                    } while (pending !== lastSave)
                                     if (controller.currentBackStackEntry === entry &&
                                         preferenceFragmentManager.primaryNavigationFragment === host
                                     ) host.navigateWithAnim(route)

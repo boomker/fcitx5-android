@@ -127,6 +127,11 @@ object PreferenceScreenFactory {
             )
         }
         updatePinyinAnnotationPlacementPreference(screen)
+        // Install this only after binding initial values. On these two pages a
+        // navigation or Back in the same turn must see the save immediately.
+        if (layout?.hasQuotaSettings(sectionIndex) == true) {
+            store.onValueStored = refreshAndSave
+        }
         return screen
     }
 
@@ -565,10 +570,10 @@ object PreferenceScreenFactory {
                 }
             }
             setOnPreferenceChangeListener { _, _ ->
-                // setOnPreferenceChangeListener runs before preferenceDataStore was updated,
-                // post to save() to make sure store has been updated (hopefully)
-                ContextCompat.getMainExecutor(context).execute {
-                    save()
+                // This listener precedes persistence. Stores with a write callback
+                // already request the save as soon as the new value is available.
+                if (optionStore !is FcitxRawConfigStore || optionStore.onValueStored == null) {
+                    ContextCompat.getMainExecutor(context).execute { save() }
                 }
                 true
             }
