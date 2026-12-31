@@ -785,7 +785,7 @@
     <string name="punctuation_pos_none">Keine</string>
     <string name="punctuation_position">Position der Satzzeichen</string>
     <string name="quickphrase_already_exists">Schnellphrase existiert bereits</string>
-    <string name="quickphrase_editor">Schnellphrasen-Editor</string>
+    <string name="quickphrase_editor">@string/pinyin_config_quickphrase</string>
     <string name="reset_keyboard_on_focus_change">Bei Fokuswechsel zur Tastatur zurückschalten</string>
     <string name="restart_channel">App-Neustart</string>
     <string name="restart_notify_msg">App wurde neu gestartet, hier tippen zum Öffnen</string>
@@ -1328,12 +1328,14 @@
     <string name="pinyin_config_keypad_selection">Tastaturauswahl</string>
     <string name="pinyin_config_backspace_unselect">Mit Rückschritt Auswahl aufheben</string>
     <string name="pinyin_config_v_quickphrase">V für Schnellphrasen</string>
-    <string name="pinyin_config_manage_dictionaries">Wörterbücher verwalten</string>
-    <string name="pinyin_config_custom_phrases">Benutzerdefinierte Phrasen</string>
-    <string name="pinyin_config_quickphrase">Schnellphrasen</string>
+    <string name="pinyin_config_manage_dictionaries">Wörterbuchverwaltung</string>
+    <string name="pinyin_config_custom_phrases">Verwaltung eigener Phrasen</string>
+    <string name="pinyin_config_quickphrase">Schnellphrasenverwaltung</string>
+    <string name="quickphrase_mode">Schnellphrase</string>
+    <string name="quickphrase_mode_prompt">Schnellphrase:\u0020</string>
     <string name="pinyin_config_punctuation">Zeichensetzung</string>
     <string name="pinyin_config_script_conversion">Schriftkonvertierung</string>
-    <string name="pinyin_config_quickphrase_regex">Regex für Schnellphrasen</string>
+    <string name="pinyin_config_quickphrase_regex">Auslöseregeln für Phrasen</string>
     <string name="pinyin_config_fuzzy">Ähnliche Laute</string>
     <string name="pinyin_config_fuzzy_settings">Einstellungen</string>
     <string name="pinyin_config_fuzzy_mappings">Silbenzuordnungen</string>

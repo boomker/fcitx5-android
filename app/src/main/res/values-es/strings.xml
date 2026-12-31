@@ -82,7 +82,7 @@
     <string name="crash_logs">Registros de cierres inesperados</string>
     <string name="verbose_log">Registrar logs detallados</string>
     <string name="invalid_value">Valor no válido</string>
-    <string name="quickphrase_editor">Editor de frases rápidas</string>
+    <string name="quickphrase_editor">@string/pinyin_config_quickphrase</string>
     <string name="quickphrase_already_exists">La frase rápida ya existe</string>
     <string name="create_new">Crear</string>
     <string name="name">Nombre</string>
@@ -1211,12 +1211,14 @@
     <string name="pinyin_config_keypad_selection">Selección del teclado numérico</string>
     <string name="pinyin_config_backspace_unselect">Retroceder para cancelar selección</string>
     <string name="pinyin_config_v_quickphrase">V para frases rápidas</string>
-    <string name="pinyin_config_manage_dictionaries">Gestionar diccionarios</string>
-    <string name="pinyin_config_custom_phrases">Frases personalizadas</string>
-    <string name="pinyin_config_quickphrase">Frases rápidas</string>
+    <string name="pinyin_config_manage_dictionaries">Gestión de diccionarios</string>
+    <string name="pinyin_config_custom_phrases">Gestión de frases personalizadas</string>
+    <string name="pinyin_config_quickphrase">Gestión de frases rápidas</string>
+    <string name="quickphrase_mode">Frase rápida</string>
+    <string name="quickphrase_mode_prompt">Frase rápida:\u0020</string>
     <string name="pinyin_config_punctuation">Puntuación</string>
     <string name="pinyin_config_script_conversion">Conversión de escritura</string>
-    <string name="pinyin_config_quickphrase_regex">Expresión regular de frases rápidas</string>
+    <string name="pinyin_config_quickphrase_regex">Reglas de activación de frases</string>
     <string name="pinyin_config_fuzzy">Sonidos aproximados</string>
     <string name="pinyin_config_fuzzy_settings">Ajustes</string>
     <string name="pinyin_config_fuzzy_mappings">Asignaciones de sílabas</string>

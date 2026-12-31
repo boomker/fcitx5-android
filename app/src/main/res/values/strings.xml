@@ -152,7 +152,7 @@
     <string name="edited_x">Edited %1$s</string>
     <string name="invalid_value">Invalid value</string>
     <string name="keyboard_long_press_delay">Long press delay duration</string>
-    <string name="quickphrase_editor">Quick Phrase Editor</string>
+    <string name="quickphrase_editor">@string/pinyin_config_quickphrase</string>
     <string name="quickphrase_already_exists">Quick phrase already exists</string>
     <string name="create_new">Create new</string>
     <string name="name">Name</string>
@@ -1338,12 +1338,14 @@
     <string name="pinyin_config_keypad_selection">Keypad selection</string>
     <string name="pinyin_config_backspace_unselect">Backspace to unselect</string>
     <string name="pinyin_config_v_quickphrase">V for quick phrase</string>
-    <string name="pinyin_config_manage_dictionaries">Manage dictionaries</string>
-    <string name="pinyin_config_custom_phrases">Custom phrases</string>
-    <string name="pinyin_config_quickphrase">Quick phrases</string>
+    <string name="pinyin_config_manage_dictionaries">Dictionary management</string>
+    <string name="pinyin_config_custom_phrases">Custom phrase management</string>
+    <string name="pinyin_config_quickphrase">Quick phrase management</string>
+    <string name="quickphrase_mode">Quick Phrase</string>
+    <string name="quickphrase_mode_prompt">Quick Phrase:\u0020</string>
     <string name="pinyin_config_punctuation">Punctuation</string>
     <string name="pinyin_config_script_conversion">Script conversion</string>
-    <string name="pinyin_config_quickphrase_regex">Quick phrase regex</string>
+    <string name="pinyin_config_quickphrase_regex">Phrase trigger rules</string>
     <string name="pinyin_config_fuzzy">Fuzzy sounds</string>
     <string name="pinyin_config_fuzzy_settings">Settings</string>
     <string name="pinyin_config_fuzzy_mappings">Syllable mappings</string>

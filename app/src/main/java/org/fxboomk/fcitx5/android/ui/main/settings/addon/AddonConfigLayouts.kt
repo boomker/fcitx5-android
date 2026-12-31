@@ -322,6 +322,10 @@ private object PinyinConfigLayout {
             fallbackSectionTitle = R.string.pinyin_config_section_other,
             titleOverrides = (if (shortTitles) titleOverrides else emptyMap()) +
                 mapOf(
+                    "DictManager" to R.string.pinyin_config_manage_dictionaries,
+                    "CustomPhrase" to R.string.pinyin_config_custom_phrases,
+                    "QuickPhrase" to R.string.pinyin_config_quickphrase,
+                    "QuickPhraseTriggerRegex" to R.string.pinyin_config_quickphrase_regex,
                     "PreeditMode" to R.string.preedit_style,
                     "PartialSpLength" to R.string.pinyin_config_partial_sp_length,
                     "ShuangpinInitialFuzzy" to R.string.pinyin_config_shuangpin_initial_fuzzy,

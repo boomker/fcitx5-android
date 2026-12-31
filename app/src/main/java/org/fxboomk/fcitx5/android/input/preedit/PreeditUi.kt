@@ -18,6 +18,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.core.text.buildSpannedString
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.input.font.FontProviders
@@ -144,20 +145,23 @@ open class PreeditUi(
         if (inputPanel == lastUpdatedData) return false
         lastUpdatedData = inputPanel
         val activeBkg = theme.genericActiveBackgroundColor
+        val auxUp = if (inputPanel.quickPhraseActive) {
+            inputPanel.localizedQuickPhraseAuxUp(ctx.getString(R.string.quickphrase_mode_prompt))
+        } else inputPanel.auxUp
         val upString: SpannedString
         val upCursor: Int
-        if (inputPanel.auxUp.isEmpty()) {
+        if (auxUp.isEmpty()) {
             upString = inputPanel.preedit.toSpannedString(activeBkg)
                 .withCompactSyllableGaps()
             upCursor = inputPanel.preedit.cursor
         } else {
             upString = buildSpannedString {
-                append(inputPanel.auxUp.toSpannedString(activeBkg))
+                append(auxUp.toSpannedString(activeBkg))
                 append(inputPanel.preedit.toSpannedString(activeBkg))
             }.withCompactSyllableGaps()
             upCursor = inputPanel.preedit.cursor.let {
                 if (it < 0) it
-                else inputPanel.auxUp.length + it
+                else auxUp.length + it
             }
         }
         val downString = inputPanel.auxDown.toSpannedString(activeBkg)

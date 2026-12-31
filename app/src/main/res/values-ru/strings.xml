@@ -130,7 +130,7 @@
     <string name="edited_x">Отредактировано %1$s</string>
     <string name="invalid_value">Неверное значение</string>
     <string name="keyboard_long_press_delay">Длительность задержки при длительном нажатии клавиши</string>
-    <string name="quickphrase_editor">Редактор быстрых фраз</string>
+    <string name="quickphrase_editor">@string/pinyin_config_quickphrase</string>
     <string name="quickphrase_already_exists">Быстрая фраза уже существует</string>
     <string name="create_new">Создать новый</string>
     <string name="name">Имя</string>
@@ -1212,11 +1212,13 @@
     <string name="pinyin_config_backspace_unselect">Снять выделение клавишей Backspace</string>
     <string name="pinyin_config_v_quickphrase">V для быстрых фраз</string>
     <string name="pinyin_config_manage_dictionaries">Управление словарями</string>
-    <string name="pinyin_config_custom_phrases">Пользовательские фразы</string>
-    <string name="pinyin_config_quickphrase">Быстрые фразы</string>
+    <string name="pinyin_config_custom_phrases">Управление пользовательскими фразами</string>
+    <string name="pinyin_config_quickphrase">Управление быстрыми фразами</string>
+    <string name="quickphrase_mode">Быстрая фраза</string>
+    <string name="quickphrase_mode_prompt">Быстрая фраза:\u0020</string>
     <string name="pinyin_config_punctuation">Пунктуация</string>
     <string name="pinyin_config_script_conversion">Преобразование письменности</string>
-    <string name="pinyin_config_quickphrase_regex">Регулярное выражение быстрых фраз</string>
+    <string name="pinyin_config_quickphrase_regex">Правила вызова фраз</string>
     <string name="pinyin_config_fuzzy">Нечёткие звуки</string>
     <string name="pinyin_config_fuzzy_settings">Настройки</string>
     <string name="pinyin_config_fuzzy_mappings">Сопоставления слогов</string>

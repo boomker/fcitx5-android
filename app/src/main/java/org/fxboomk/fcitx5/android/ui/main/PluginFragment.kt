@@ -431,7 +431,7 @@ class PluginFragment : PaddingPreferenceFragment() {
         }
 
     private fun LuaPlugin.displayCommand(code: String): String =
-        if (this == LuaPlugin.Symbol) "<${getString(R.string.pinyin_config_quickphrase)}>+$code" else code
+        if (this == LuaPlugin.Symbol) "<${getString(R.string.quickphrase_mode)}>+$code" else code
 
     private fun loadLuaPlugins(screen: PreferenceScreen) {
         luaEntries = emptyList()

@@ -129,7 +129,7 @@
     <string name="edited_x">%1$s を編集しました</string>
     <string name="invalid_value">無効な値</string>
     <string name="keyboard_long_press_delay">キーの長押しの遅延時間</string>
-    <string name="quickphrase_editor">クイックフレーズエディター</string>
+    <string name="quickphrase_editor">@string/pinyin_config_quickphrase</string>
     <string name="quickphrase_already_exists">クイックフレーズはすでに存在します</string>
     <string name="create_new">新規作成</string>
     <string name="name">名前</string>
@@ -1331,12 +1331,14 @@
     <string name="pinyin_config_keypad_selection">キーパッド選択</string>
     <string name="pinyin_config_backspace_unselect">バックスペースで選択解除</string>
     <string name="pinyin_config_v_quickphrase">V でクイックフレーズ</string>
-    <string name="pinyin_config_manage_dictionaries">辞書を管理</string>
-    <string name="pinyin_config_custom_phrases">カスタムフレーズ</string>
-    <string name="pinyin_config_quickphrase">クイックフレーズ</string>
+    <string name="pinyin_config_manage_dictionaries">辞書管理</string>
+    <string name="pinyin_config_custom_phrases">ユーザー定義語句の管理</string>
+    <string name="pinyin_config_quickphrase">クイックフレーズ管理</string>
+    <string name="quickphrase_mode">クイックフレーズ</string>
+    <string name="quickphrase_mode_prompt">クイックフレーズ:\u0020</string>
     <string name="pinyin_config_punctuation">句読点</string>
     <string name="pinyin_config_script_conversion">文字種変換</string>
-    <string name="pinyin_config_quickphrase_regex">クイックフレーズ正規表現</string>
+    <string name="pinyin_config_quickphrase_regex">フレーズの起動ルール</string>
     <string name="pinyin_config_fuzzy">あいまい音</string>
     <string name="pinyin_config_fuzzy_settings">設定</string>
     <string name="pinyin_config_fuzzy_mappings">音節マッピング</string>

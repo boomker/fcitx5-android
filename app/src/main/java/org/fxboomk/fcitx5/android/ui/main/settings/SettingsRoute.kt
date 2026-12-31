@@ -400,7 +400,7 @@ sealed class SettingsRoute : Parcelable {
                 typeMap = mapOf(typeOf<ListConfig.Params>() to ListConfig.Params.NavType)
             )
             fragment<PinyinDictionaryFragment, PinyinDict> {
-                label = ctx.getString(R.string.pinyin_dict)
+                label = ctx.getString(R.string.pinyin_config_manage_dictionaries)
             }
             fragment<PunctuationEditorFragment, Punctuation>()
             fragment<QuickPhraseListFragment, QuickPhraseList> {
