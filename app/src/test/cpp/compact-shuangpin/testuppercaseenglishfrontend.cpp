@@ -266,6 +266,50 @@ static void runTest(bool reload) {
       checkExactPin();
       checkOrdinaryPin();
       checkImportedPins();
+      // The exact-swipe pin is gone. Unpinning a grouped source must now
+      // hide only that value even after a popup migrates the composition.
+      auto *engine = instance.addonManager().addon("pinyin", true);
+      engine->save();
+      const auto dir = StandardPaths::global().userDirectory(StandardPathsType::PkgData);
+      FCITX_ASSERT(std::filesystem::file_size(dir / "pinyin/compact-pins") == 0);
+      press(static_cast<KeySym>(0x0200e101));
+      const auto bn = static_cast<KeySym>(0x0200e300 + 'b' - 'a');
+      press(bn);
+      const auto list = frontend.getCandidates(0, 256);
+      const auto source = std::ranges::find(list, "小写首字母", &CandidateEntity::text);
+      FCITX_ASSERT(source != list.end());
+      frontend.triggerCandidateAction(source->nativeIndex, 2, -1);
+      engine->save();
+      engine->setSubConfig("customphrase", {});
+      frontend.resetInputContext();
+      press(bn);
+      const auto checkHidden = [&] {
+        const auto words = frontend.getCandidates(0, 256);
+        FCITX_ASSERT(std::ranges::find(words, "小写首字母", &CandidateEntity::text) == words.end());
+        FCITX_ASSERT(std::ranges::find(words, "小写次字母", &CandidateEntity::text) != words.end());
+      };
+      checkHidden();
+      press(static_cast<KeySym>(0x0200e400 + 'x' - 'a'));
+      press(FcitxKey_BackSpace);
+      checkHidden();
+      // A hidden group tap must not suppress a swipe of the same letter,
+      // even after inserting and removing a popup letter.
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e500 + 'b' - 'a'));
+      const auto checkExact = [&] {
+        const auto words = frontend.getCandidates(0, 256);
+        FCITX_ASSERT(std::ranges::find(words, "小写首字母", &CandidateEntity::text) != words.end());
+        FCITX_ASSERT(std::ranges::find(words, "小写次字母", &CandidateEntity::text) == words.end());
+      };
+      checkExact();
+      press(static_cast<KeySym>(0x0200e400 + 'x' - 'a'));
+      press(FcitxKey_BackSpace);
+      checkExact();
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e100));
+      type("b");
+      const auto ordinary = frontend.getCandidates(0, 1);
+      FCITX_ASSERT(!ordinary.empty() && ordinary.front().text == "小写首字母");
       delete ic;
       instance.exit();
       return;
@@ -1004,30 +1048,94 @@ static void runTest(bool reload) {
     frontend.resetInputContext();
     commits.clear();
     press(static_cast<KeySym>(0x0200e101));
-    const auto dnsPrefix = [&frontend](const std::string &prefix) {
-      const auto candidates = frontend.getCandidates(0, 256);
-      FCITX_ASSERT(std::any_of(candidates.begin(), candidates.end(),
-                               [](const auto &candidate) {
-                                 return candidate.text == "DNS 服务器";
-                               })) << "Mixed phrase was missing for prefix " << prefix;
+    const auto hasPhrase = [&](std::string_view text) {
+      const auto words = frontend.getCandidates(0, 256);
+      return std::ranges::any_of(words, [&](const auto &word) {
+        return word.text == text;
+      });
     };
-    const auto checkDnsPrefixes = [&frontend, &press, &popupLetter, &dnsPrefix, ic](
-                                     const std::string &prefix) {
+    // A compact tap consumes one code position, including both alternatives.
+    press(static_cast<KeySym>(0x0200e300 + 'b' - 'a'));
+    FCITX_ASSERT(hasPhrase("小写首字母") && hasPhrase("小写次字母"));
+    FCITX_ASSERT(!hasPhrase("大写单键") && !hasPhrase("双键词组"));
+    groupKey(16);
+    FCITX_ASSERT(hasPhrase("双键词组") && !hasPhrase("小写首字母"));
+    press(FcitxKey_Left);
+    FCITX_ASSERT(!hasPhrase("小写首字母") && !hasPhrase("双键词组"));
+    press(FcitxKey_End);
+    press(FcitxKey_BackSpace);
+    FCITX_ASSERT(hasPhrase("小写首字母"));
+    frontend.resetInputContext();
+    // Horizontal swipes consume one exact letter, including when mixed
+    // with group taps. A popup remains literal until its position is removed.
+    exactLetter('b');
+    FCITX_ASSERT(hasPhrase("小写首字母") && !hasPhrase("小写次字母"));
+    FCITX_ASSERT(!hasPhrase("大写单键") && !hasPhrase("双键词组"));
+    exactLetter('n');
+    FCITX_ASSERT(hasPhrase("双键词组") && !hasPhrase("小写首字母"));
+    press(FcitxKey_BackSpace);
+    groupKey(16);
+    FCITX_ASSERT(hasPhrase("双键词组"));
+    frontend.resetInputContext();
+    exactLetter('n');
+    FCITX_ASSERT(hasPhrase("小写次字母") && !hasPhrase("小写首字母"));
+    exactLetter('b');
+    FCITX_ASSERT(!hasPhrase("双键词组"));
+    frontend.resetInputContext();
+    groupKey(16);
+    exactLetter('b');
+    FCITX_ASSERT(!hasPhrase("双键词组"));
+    press(FcitxKey_BackSpace);
+    exactLetter('n');
+    FCITX_ASSERT(hasPhrase("双键词组"));
+    for (const char popup : {'n', 'N'}) {
+      frontend.resetInputContext();
+      exactLetter('b');
+      popupLetter(popup);
+      FCITX_ASSERT(!hasPhrase("双键词组"));
+      press(FcitxKey_BackSpace);
+      FCITX_ASSERT(hasPhrase("小写首字母") && !hasPhrase("小写次字母")) << popup;
+      exactLetter('n');
+      FCITX_ASSERT(hasPhrase("双键词组"));
+      frontend.resetInputContext();
+      groupKey(16);
+      popupLetter(popup);
+      FCITX_ASSERT(!hasPhrase("双键词组") && !hasPhrase("混合双键"));
+      press(FcitxKey_BackSpace);
+      FCITX_ASSERT(hasPhrase("小写首字母") && hasPhrase("小写次字母"));
+      FCITX_ASSERT(!hasPhrase("大写单键"));
+      exactLetter('n');
+      FCITX_ASSERT(hasPhrase("双键词组") && !hasPhrase("混合双键"));
+    }
+    frontend.resetInputContext();
+    popupLetter('b');
+    exactLetter('n');
+    FCITX_ASSERT(!hasPhrase("双键词组"));
+    frontend.resetInputContext();
+    press(FcitxKey_B);
+    exactLetter('n');
+    FCITX_ASSERT(hasPhrase("混合双键") && !hasPhrase("双键词组"));
+    for (const std::string prefix : {"DNS", "dns"}) {
       frontend.resetInputContext();
       press(static_cast<KeySym>(0x0200e101));
       for (size_t i = 0; i < prefix.size(); ++i) {
         popupLetter(prefix[i]);
         FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() ==
                      prefix.substr(0, i + 1));
-        dnsPrefix(prefix.substr(0, i + 1));
+        FCITX_ASSERT(!hasPhrase("DNS 服务器"));
       }
-    };
-    checkDnsPrefixes("DNS");
-    checkDnsPrefixes("dns");
+    }
     frontend.resetInputContext();
     press(static_cast<KeySym>(0x0200e101));
-    for (const auto letter : std::string("DNS"))
-      popupLetter(letter);
+    press(FcitxKey_D);
+    popupLetter('N');
+    press(FcitxKey_S);
+    FCITX_ASSERT(!hasPhrase("DNS 服务器"));
+    press(FcitxKey_Left);
+    press(FcitxKey_BackSpace);
+    press(FcitxKey_N);
+    FCITX_ASSERT(!hasPhrase("DNS 服务器"));
+    press(FcitxKey_End);
     FCITX_ASSERT(ic->inputPanel().clientPreedit().toString() == "DNS");
     FCITX_ASSERT(commits.empty());
     const auto phraseCandidates = frontend.getCandidates(0, 256);
@@ -1390,7 +1498,7 @@ static void runTest(bool reload) {
     checkOrdinaryPin();
     checkImportedPins();
     // The editor deletes a source, not a prefix or learned/pinned candidates.
-    // Keep the real uppercase English path and its case-insensitive prefixes.
+    // Keep the real uppercase English path and exact, case-sensitive siblings.
     {
       const auto &paths = StandardPaths::global();
       const auto phraseFile = paths.locate(StandardPathsType::PkgData,
@@ -1422,22 +1530,49 @@ static void runTest(bool reload) {
       // its Chinese value in the English history after deleting the source.
       ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
       instance.setCurrentInputMethod(ic, "pinyin", true);
+      replace("b,1=点按单键\nbN,1=混合编码\nbn,1=小写编码\n");
+      const auto nonTap = [&](KeySym sym) {
+        const Key key(sym, KeyStates(KeyState::Virtual) | static_cast<KeyState>(1U << 23));
+        frontend.keyEvent(key, false, 0);
+        frontend.keyEvent(key, true, 0);
+      };
+      FCITX_ASSERT(contains(candidates("bN"), "混合编码"));
+      FCITX_ASSERT(!hasPhrase("小写编码") && !hasPhrase("点按单键"));
+      press(FcitxKey_Left);
+      FCITX_ASSERT(!hasPhrase("点按单键") && !hasPhrase("混合编码"));
+      press(FcitxKey_Delete);
+      FCITX_ASSERT(hasPhrase("点按单键"));
+      nonTap(FcitxKey_n);
+      FCITX_ASSERT(!hasPhrase("小写编码"));
+      press(FcitxKey_BackSpace);
+      FCITX_ASSERT(hasPhrase("点按单键"));
+      frontend.resetInputContext();
+      nonTap(FcitxKey_b);
+      FCITX_ASSERT(!hasPhrase("点按单键"));
+      press(FcitxKey_n);
+      FCITX_ASSERT(!hasPhrase("小写编码"));
+      press(FcitxKey_Home);
+      press(FcitxKey_Delete);
+      press(FcitxKey_b);
+      press(FcitxKey_End);
+      FCITX_ASSERT(hasPhrase("小写编码"));
       replace("HTTP,1=超文本传输协议\nHTTZ,1=保留前缀候选\nHTTP,-1=禁用协议\n");
-      auto words = candidates("H");
+      for (const auto &code : {"H", "HtT", "HTT", "HtTp", "HTTPs", "http"}) {
+        const auto partial = candidates(code);
+        FCITX_ASSERT(!contains(partial, "超文本传输协议"));
+        FCITX_ASSERT(!contains(partial, "保留前缀候选"));
+      }
+      auto words = candidates("HTTP");
       FCITX_ASSERT(!words.empty() && words.front().text == "超文本传输协议");
-      FCITX_ASSERT(contains(words, "保留前缀候选"));
       FCITX_ASSERT(!contains(words, "禁用协议"));
-      FCITX_ASSERT(contains(candidates("HtT"), "超文本传输协议"));
-      words = candidates("HTTP");
-      FCITX_ASSERT(contains(words, "超文本传输协议"));
-      frontend.selectCandidate(words.front().nativeIndex);
+      FCITX_ASSERT(frontend.selectCandidate(words.front().nativeIndex));
       replace("HTTZ,1=保留前缀候选\nHTTP,-1=禁用协议\n");
       for (const auto &code : {"H", "HtT", "HTTP"}) {
         words = candidates(code);
         FCITX_ASSERT(!contains(words, "超文本传输协议"));
         FCITX_ASSERT(!contains(words, "禁用协议"));
       }
-      FCITX_ASSERT(contains(candidates("H"), "保留前缀候选"));
+      FCITX_ASSERT(contains(candidates("HTTZ"), "保留前缀候选"));
       FCITX_ASSERT(read(pinFile) == pins);
       replace(original);
       frontend.resetInputContext();
@@ -1470,7 +1605,8 @@ int main() {
   {
     std::ofstream phrases(phraseRoot / "pinyin/customphrase");
     FCITX_ASSERT(phrases.good());
-    phrases << "DNS,1=DNS 服务器\n"
+    phrases << "b,1=小写首字母\nn,1=小写次字母\nB,1=大写单键\nbn,1=双键词组\nBn,1=混合双键\n"
+               "DNS,1=DNS 服务器\n"
                "DNS,2=DNS 服务器\n"
                "DNA,1=DNA\n"
                "jiance,1=检测\n"
@@ -1530,7 +1666,12 @@ int main() {
   optind = 0;
 #endif
   runTest(true);
-  FCITX_ASSERT(std::filesystem::file_size(pins) == 0);
+  {
+    std::ifstream in(pins);
+    const std::string serialized{std::istreambuf_iterator<char>(in), {}};
+    FCITX_ASSERT(serialized.ends_with(",-1=@小写首字母\n"));
+    FCITX_ASSERT(std::ranges::count(serialized, '\n') == 1);
+  }
   {
     std::ifstream in(candidatePins);
     const std::string serialized{std::istreambuf_iterator<char>(in),
