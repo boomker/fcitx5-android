@@ -2992,8 +2992,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         Timber.d("onFinishInput")
         editorSession.end()
         endEditorWork()
-        val inputSessionGeneration = this.inputSessionGeneration
-        postFcitxSessionJob(inputSessionGeneration) {
+        // A new editor can start on the same binding before this job runs. Release the
+        // previous composition in queue order, but never unfocus a different binding.
+        postFcitxBindingJob(inputBindingGeneration) {
             focus(false)
         }
         capabilityFlags = CapabilityFlags.DefaultFlags
