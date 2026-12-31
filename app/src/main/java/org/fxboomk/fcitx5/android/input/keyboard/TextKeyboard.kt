@@ -655,7 +655,7 @@ class TextKeyboard private constructor(
                 }
             }
             is KeyAction.FcitxKeyAction -> when (source) {
-                KeyActionListener.Source.Keyboard -> {
+                KeyActionListener.Source.Keyboard, KeyActionListener.Source.Gesture -> {
                     when (capsState) {
                         CapsState.None -> {
                             transformed = if (isSimulatedCapsLockOn()) {

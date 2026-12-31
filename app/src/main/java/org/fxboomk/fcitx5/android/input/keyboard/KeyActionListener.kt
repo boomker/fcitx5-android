@@ -7,7 +7,7 @@ package org.fxboomk.fcitx5.android.input.keyboard
 fun interface KeyActionListener {
 
     enum class Source {
-        Keyboard, Popup
+        Keyboard, Popup, Gesture
     }
 
     fun onKeyAction(action: KeyAction, source: Source)

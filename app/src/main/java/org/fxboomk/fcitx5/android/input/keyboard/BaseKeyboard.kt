@@ -1288,6 +1288,15 @@ abstract class BaseKeyboard(
         }
     }
 
+    private fun onGestureAction(action: KeyAction) {
+        // Preserve the normal handling of macros and non-letter actions.
+        if (action is KeyAction.FcitxKeyAction) {
+            onAction(action, KeyActionListener.Source.Gesture)
+        } else {
+            onAction(action)
+        }
+    }
+
     private fun applyBehaviorPopupBindings(
         view: KeyView,
         baseline: GestureBaseline,
@@ -1335,14 +1344,14 @@ abstract class BaseKeyboard(
                 is KeyDef.Behavior.LongPress -> {
                     hasLongPressBehavior = true
                     view.setOnLongClickListener { _ ->
-                        onAction(it.action)
+                        onGestureAction(it.action)
                         true
                     }
                 }
                 is KeyDef.Behavior.Repeat -> {
                     view.repeatEnabled = true
                     view.onRepeatListener = { currentView ->
-                        onAction(it.action)
+                        onGestureAction(it.action)
                         if (hapticOnRepeat) InputFeedbacks.hapticFeedback(currentView)
                     }
                 }
@@ -1384,7 +1393,7 @@ abstract class BaseKeyboard(
                                     if (backspaceClearTriggered) return@OnGestureListener true
                                     if (backspaceSwipeAxis == SwipeAxis.Y) {
                                         val selection = selectSwipeSymbolAction(currentView, event.totalY, it)
-                                        if (!event.consumed) selection?.action?.let { action -> onAction(action) }
+                                        if (!event.consumed) selection?.action?.let(::onGestureAction)
                                         // A vertical swipe must never delete a horizontal
                                         // selection, even when this direction has no macro.
                                         return@OnGestureListener true
@@ -1405,7 +1414,7 @@ abstract class BaseKeyboard(
                             GestureType.Up -> {
                                 val selection = selectSwipeSymbolAction(currentView, event.totalY, it)
                                 if (selection != null) {
-                                    if (!event.consumed) selection.action?.let { action -> onAction(action) }
+                                    if (!event.consumed) selection.action?.let(::onGestureAction)
                                     true
                                 } else {
                                     false

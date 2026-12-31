@@ -57,6 +57,10 @@ import org.mechdancer.dependency.manager.ManagedHandler
 import org.mechdancer.dependency.manager.managedHandler
 import org.mechdancer.dependency.manager.must
 
+// Private virtual-key metadata read from origKey() in the Pinyin engine.
+// Key normalization strips this bit before ordinary modifier matching.
+private const val PINYIN_NON_TAP_LETTER = 0x00800000u
+
 class CommonKeyActionListener :
     UniqueComponent<CommonKeyActionListener>(), Dependent, ManagedHandler by managedHandler() {
 
@@ -247,7 +251,14 @@ class CommonKeyActionListener :
                             if (returnSym != null) {
                                 service.syncHighlightedPinyinCandidateForReturn(this, returnSym, action.up)
                             }
-                            sendKey(action.act, action.states.states, action.code, action.up)
+                            val states = if (source != KeyActionListener.Source.Keyboard &&
+                                action.states.virtual && action.act.length == 1 &&
+                                (action.act[0] in 'a'..'z' || action.act[0] in 'A'..'Z') &&
+                                inputMethodEntryCached.addon == "pinyin"
+                            ) {
+                                action.states.states or PINYIN_NON_TAP_LETTER
+                            } else action.states.states
+                            sendKey(action.act, states, action.code, action.up)
                         }
                     }
                 }

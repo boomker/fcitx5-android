@@ -106,8 +106,14 @@ class Shuangpin18CapsTest {
             tap(caps(scene.keyboard))
             layout(scene.keyboard)
             scene.actions.clear()
+            var letterSource: KeyActionListener.Source? = null
+            scene.keyboard.keyActionListener = KeyActionListener { action, source ->
+                scene.actions += action
+                if (action is KeyAction.FcitxKeyAction) letterSource = source
+            }
             dispatchAction(scene.keyboard, requireNotNull(Shuangpin18Keys.exactAction("w")), KeyActionListener.Source.Keyboard)
             assertUppercaseW(scene.actions)
+            assertEquals(KeyActionListener.Source.Keyboard, letterSource)
             layout(scene.keyboard)
             assertCompact(scene.keyboard)
         }
