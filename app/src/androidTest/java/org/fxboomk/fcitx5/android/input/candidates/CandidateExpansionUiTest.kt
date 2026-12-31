@@ -882,13 +882,13 @@ class CandidateExpansionUiTest {
                         }
                     }
                     await("settled row for $code (compact=$compact)", diagnostics = { session.rowDiagnostics() }) {
-                        session.isLuaRowReady() && session.visibleHolders().size >= 2
+                        session.isPinRowReady() && session.visibleHolders().size >= 2
                     }
                 }
                 fun pressAndTap(word: String, label: String) {
                     val point = IntArray(2)
                     await("visible candidate $word", diagnostics = { session.rowDiagnostics() }) {
-                        if (!session.isLuaRowReady() || session.row.isAnimating) return@await false
+                        if (!session.isPinRowReady()) return@await false
                         val view = session.visibleHolders().firstOrNull { it.text == word }?.itemView
                             ?: return@await false
                         view.getLocationOnScreen(point)
@@ -939,10 +939,8 @@ class CandidateExpansionUiTest {
                     }
                     session.connection.runImmediately { reloadPinyinCustomPhrase() }
                     typeCode()
-                    lateinit var target: CandidateViewHolder
                     onMain {
-                        target = session.visibleHolders().first()
-                        assertEquals(word, target.text)
+                        assertEquals(word, session.visibleHolders().first().text)
                     }
                     val unpin = session.inputView.context.getString(R.string.unpin_candidate)
                     pressAndTap(word, unpin)
@@ -951,11 +949,23 @@ class CandidateExpansionUiTest {
                     }
                     session.connection.runImmediately { reloadPinyinCustomPhrase() }
                     typeCode()
-                    onMain {
-                        assertEquals(first, session.visibleTexts().first())
-                        target = session.visibleHolders().first { it.text == word }
+                    // The viewport can rebind the row while the commit observer
+                    // starts. Resolve and click the current holder in one turn.
+                    session.expectCommit(word) {
+                        if (!session.isPinRowReady()) return@expectCommit null
+                        val visible = session.visibleHolders()
+                        assertEquals(first, visible.first().text)
+                        val target = visible.firstOrNull { it.text == word } ?: return@expectCommit null
+                        val adapter = session.row.adapter as HorizontalCandidateViewAdapter
+                        val position = target.bindingAdapterPosition
+                        val candidate = adapter.candidates.getOrNull(position) ?: return@expectCommit null
+                        val nativeIndex = candidate.nativeIndex.takeIf { it >= 0 } ?: (position + adapter.indexOffset)
+                        target.itemView.takeIf {
+                            it.isAttachedToWindow && it.isShown && it.isEnabled && it.isClickable &&
+                                target.idx >= 0 && target.idx == nativeIndex && target.candidate == candidate &&
+                                session.row.findViewHolderForAdapterPosition(position) === target
+                        }
                     }
-                    session.expectCommit(word, target.itemView)
                     if (!compact) {
                         assertEquals(fixture, phrases.readText())
                         fun currentMa(first: Boolean): Pair<Int, Array<CandidateAction>> {
@@ -965,7 +975,7 @@ class CandidateExpansionUiTest {
                             await("current 马 actions (first=$first)", diagnostics = {
                                 "${session.rowDiagnostics()}, $details"
                             }) {
-                                if (!session.isLuaRowReady() || session.row.isAnimating) return@await false
+                                if (!session.isPinRowReady()) return@await false
                                 val visible = session.visibleHolders()
                                 details = "visible=${visible.map { it.idx to it.text }}"
                                 val holder = visible.firstOrNull { it.text == "马" } ?: return@await false
@@ -2364,7 +2374,9 @@ class CandidateExpansionUiTest {
             println("EMOJI_UI_SCREENSHOT=${file.absolutePath}")
         }
 
-        fun expectCommit(expected: String, click: View) {
+        fun expectCommit(expected: String, click: View) = expectCommit(expected) { click }
+
+        fun expectCommit(expected: String, currentView: () -> View?) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val commits = CopyOnWriteArrayList<String>()
             try {
@@ -2373,7 +2385,8 @@ class CandidateExpansionUiTest {
                     flow.filterIsInstance<FcitxEvent.CommitStringEvent>().collect { commits.add(it.data.text) }
                 }
                 val client = connection.runImmediately { clientPreeditCached.toString() }
-                onMain {
+                await("clickable $expected candidate", diagnostics = { rowDiagnostics() }) {
+                    val click = currentView() ?: return@await false
                     println("EMOJI_UI_PRECLICK_EDITOR=${editorDiagnostics()}, clientPreedit=$client")
                     assertEquals("The editor must contain exactly the native client preedit", client, editor.text.toString())
                     if (client.isEmpty()) {
@@ -2384,6 +2397,7 @@ class CandidateExpansionUiTest {
                         assertEquals(editor.text.length, BaseInputConnection.getComposingSpanEnd(editor.text))
                     }
                     assertTrue(click.performClick())
+                    true
                 }
                 await("exact finished $expected commit", diagnostics = { "${editorDiagnostics()}, nativeCommits=$commits" }) {
                     editor.text.toString() == expected && commits.toList() == listOf(expected) &&
@@ -2416,6 +2430,15 @@ class CandidateExpansionUiTest {
             .getDeclaredField("completedViewportSource").apply { isAccessible = true }
         private val currentSource = HorizontalCandidateComponent::class.java
             .getDeclaredField("nativeCandidateSnapshot").apply { isAccessible = true }
+        private val viewportApplying = HorizontalCandidateComponent::class.java
+            .getDeclaredField("viewportApplying").apply { isAccessible = true }
+        private val inputVersion = HorizontalCandidateComponent::class.java
+            .getDeclaredField("viewportInputVersion").apply { isAccessible = true }
+        private val completedVersion = HorizontalCandidateComponent::class.java
+            .getDeclaredField("completedViewportInputVersion").apply { isAccessible = true }
+
+        fun isPinRowReady(): Boolean = isLuaRowReady() && !row.isAnimating &&
+            !viewportApplying.getBoolean(component) && inputVersion.getLong(component) == completedVersion.getLong(component)
 
         fun isLuaRowReady(): Boolean = row.isShown && !row.isLayoutRequested && !row.isComputingLayout &&
             !row.hasPendingAdapterUpdates() && completedGeometry.get(component) == currentGeometry.invoke(component) &&
