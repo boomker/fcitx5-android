@@ -203,7 +203,9 @@ interface FcitxAPI {
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>
     suspend fun triggerCandidateAction(idx: Int, actionIdx: Int, isOnFirstPage: Boolean? = null)
     /** Null means the displayed candidate is no longer current; an empty array is a valid candidate. */
-    suspend fun getCandidateActionsIfCurrent(idx: Int, candidateText: String): Array<CandidateAction>?
+    suspend fun getCandidateActionsIfCurrent(
+        idx: Int, candidateText: String, allowOffPage: Boolean = false
+    ): Array<CandidateAction>?
     /** Check the current candidate and action together before committing a held popup choice. */
     suspend fun triggerCandidateActionIfCurrent(
         idx: Int,
@@ -211,6 +213,7 @@ interface FcitxAPI {
         actionId: Int,
         actionText: String,
         actionIcon: String,
+        allowOffPage: Boolean = false,
     ): Boolean
 
     suspend fun setCandidatePagingMode(mode: Int)

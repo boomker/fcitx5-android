@@ -495,8 +495,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun getCandidateActionsIfCurrent(
         idx: Int,
         candidateText: String,
+        allowOffPage: Boolean,
     ): Array<CandidateAction>? = withFcitxContext {
-        getFcitxCandidateActionsIfCurrent(idx, candidateText.encodeToByteArray())
+        getFcitxCandidateActionsIfCurrent(idx, candidateText.encodeToByteArray(), allowOffPage)
     }
 
     override suspend fun triggerCandidateActionIfCurrent(
@@ -505,6 +506,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         actionId: Int,
         actionText: String,
         actionIcon: String,
+        allowOffPage: Boolean,
     ): Boolean {
         fun trigger() = triggerFcitxCandidateActionIfCurrent(
             idx,
@@ -512,6 +514,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             actionId,
             actionText.encodeToByteArray(),
             actionIcon.encodeToByteArray(),
+            allowOffPage,
         )
         return if (actionIcon == "block-candidate") changeBlockedCandidates { trigger() }
         else withFcitxContext { trigger() }
@@ -793,7 +796,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         // UTF-8 bytes preserve supplementary emoji when comparing native text.
         @JvmStatic
-        external fun getFcitxCandidateActionsIfCurrent(idx: Int, candidateText: ByteArray): Array<CandidateAction>?
+        external fun getFcitxCandidateActionsIfCurrent(
+            idx: Int, candidateText: ByteArray, allowOffPage: Boolean
+        ): Array<CandidateAction>?
 
         @JvmStatic
         external fun triggerFcitxCandidateActionIfCurrent(
@@ -802,6 +807,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             actionId: Int,
             actionText: ByteArray,
             actionIcon: ByteArray,
+            allowOffPage: Boolean,
         ): Boolean
 
         @JvmStatic

@@ -799,7 +799,7 @@ public:
     static constexpr char BlockCandidateIcon[] = "block-candidate";
 
     std::optional<std::vector<CandidateActionEntity>> getCandidateActionsIfCurrent(
-            int idx, const std::string &candidateText) {
+            int idx, const std::string &candidateText, bool allowOffPage) {
         if (idx < 0) return std::nullopt;
         auto *ic = p_frontend->call<fcitx::IAndroidFrontend::activeInputContext>();
         if (!ic) return std::nullopt;
@@ -807,7 +807,7 @@ public:
         if (!list) return std::nullopt;
         try {
             const auto *candidate =
-                p_frontend->call<fcitx::IAndroidFrontend::currentCandidateForAction>(idx);
+                p_frontend->call<fcitx::IAndroidFrontend::currentCandidateForAction>(idx, allowOffPage);
             if (!candidate) return std::nullopt;
             const auto original = p_instance->outputFilter(ic, candidate->text()).toString();
             const auto display = candidate->isPlaceHolder() || candidate->sourceCandidate()
@@ -851,10 +851,10 @@ public:
 
     bool triggerCandidateActionIfCurrent(int idx, const std::string &candidateText,
                                         int actionId, const std::string &actionText,
-                                        const std::string &actionIcon) {
+                                        const std::string &actionIcon, bool allowOffPage) {
         // Validation and dispatch stay in this single native call, so a queued
         // key/page update cannot replace the candidate between these steps.
-        const auto actions = getCandidateActionsIfCurrent(idx, candidateText);
+        const auto actions = getCandidateActionsIfCurrent(idx, candidateText, allowOffPage);
         if (!actions) return false;
         for (const auto &action : *actions) {
             if (!action.isSeparator && action.id == actionId &&
@@ -1885,10 +1885,10 @@ Java_org_fxboomk_fcitx5_android_core_Fcitx_releaseBlockedCandidateUpdate(JNIEnv 
 extern "C"
 JNIEXPORT jobjectArray JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_getFcitxCandidateActionsIfCurrent(
-        JNIEnv *env, jclass clazz, jint idx, jbyteArray candidate_text) {
+        JNIEnv *env, jclass clazz, jint idx, jbyteArray candidate_text, jboolean allow_off_page) {
     RETURN_VALUE_IF_NOT_RUNNING(nullptr)
     const auto actions = Fcitx::Instance().getCandidateActionsIfCurrent(
-            idx, utf8FromByteArray(env, candidate_text));
+            idx, utf8FromByteArray(env, candidate_text), allow_off_page == JNI_TRUE);
     if (!actions) return nullptr;
     const auto size = static_cast<jsize>(actions->size());
     jobjectArray array = env->NewObjectArray(size, GlobalRef->CandidateAction, nullptr);
@@ -1903,11 +1903,11 @@ extern "C"
 JNIEXPORT jboolean JNICALL
 Java_org_fxboomk_fcitx5_android_core_Fcitx_triggerFcitxCandidateActionIfCurrent(
         JNIEnv *env, jclass clazz, jint idx, jbyteArray candidate_text,
-        jint action_id, jbyteArray action_text, jbyteArray action_icon) {
+        jint action_id, jbyteArray action_text, jbyteArray action_icon, jboolean allow_off_page) {
     RETURN_VALUE_IF_NOT_RUNNING(false)
     return Fcitx::Instance().triggerCandidateActionIfCurrent(
             idx, utf8FromByteArray(env, candidate_text), action_id,
-            utf8FromByteArray(env, action_text), utf8FromByteArray(env, action_icon));
+            utf8FromByteArray(env, action_text), utf8FromByteArray(env, action_icon), allow_off_page == JNI_TRUE);
 }
 
 extern "C"

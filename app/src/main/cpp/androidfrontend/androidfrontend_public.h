@@ -79,7 +79,7 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, getCandidateActions,
                              std::vector<CandidateActionEntity>(const int))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, currentCandidateForAction,
-                             const fcitx::CandidateWord *(int))
+                             const fcitx::CandidateWord *(int, bool))
 
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, pinyinBlockFilter,
                              std::function<bool(const std::string &)>(fcitx::InputContext *, uint64_t &))

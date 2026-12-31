@@ -33,7 +33,7 @@ public:
     bool prepareBlockedWordReplacement(const std::string &scheme, bool prediction,
                                        const std::string &replacement, bool inPhrases,
                                        BlockedCandidateUpdate &update);
-    const CandidateWord *currentCandidateForAction(int idx) const;
+    const CandidateWord *currentCandidateForAction(int idx, bool allowOffPage = false) const;
     std::function<bool(const std::string &)> pinyinBlockFilter(
         InputContext *ic, uint64_t &version) const;
     std::optional<std::string> pinyinCandidateText(

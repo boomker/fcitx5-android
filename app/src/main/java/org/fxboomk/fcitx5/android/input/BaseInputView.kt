@@ -175,14 +175,17 @@ abstract class BaseInputView(
         idx: Int,
         candidateText: String,
         view: View,
-        onLoaded: (Array<CandidateAction>) -> Unit
+        allowOffPage: Boolean,
+        onLoaded: (Array<CandidateAction>) -> Unit,
     ) {
         cancelCandidateActionRequest()
         showMenuHighlight(view)
         candidateActionRequestAnchor = view
         val version = candidateActionRequestVersion
         candidateActionRequestJob = service.lifecycleScope.launch {
-            val actions = fcitx.runOnReady { getCandidateActionsIfCurrent(idx, candidateText) }
+            val actions = fcitx.runOnReady {
+                getCandidateActionsIfCurrent(idx, candidateText, allowOffPage = allowOffPage)
+            }
             if (version != candidateActionRequestVersion) return@launch
             if (!view.isAttachedToWindow) {
                 clearMenuHighlight(view)
@@ -197,11 +200,12 @@ abstract class BaseInputView(
         idx: Int,
         candidateText: String,
         view: View,
-        actions: List<CandidateAction>
+        actions: List<CandidateAction>,
+        allowOffPage: Boolean,
     ): CandidateCharacterPopup {
         dismissCandidateCharacterPopup()
         return CandidateCharacterPopup(view, actions.map { it.text }, theme) { selected ->
-            triggerFoldedSymbolAction(idx, candidateText, actions[selected])
+            triggerFoldedSymbolAction(idx, candidateText, actions[selected], allowOffPage)
             dismissCandidateCharacterPopup()
         }.also {
             candidateCharacterPopup = it
@@ -210,9 +214,11 @@ abstract class BaseInputView(
         }
     }
 
-    private fun triggerFoldedSymbolAction(idx: Int, candidateText: String, action: CandidateAction) {
+    private fun triggerFoldedSymbolAction(
+        idx: Int, candidateText: String, action: CandidateAction, allowOffPage: Boolean,
+    ) {
         fcitx.runIfReady {
-            triggerCandidateActionIfCurrent(idx, candidateText, action.id, action.text, action.icon)
+            triggerCandidateActionIfCurrent(idx, candidateText, action.id, action.text, action.icon, allowOffPage)
         }
     }
 
@@ -238,7 +244,8 @@ abstract class BaseInputView(
         idx: Int,
         text: String,
         allowDirectionalActions: Boolean = true,
-        commitText: String = text
+        commitText: String = text,
+        allowOffPage: Boolean = false,
     ) {
         releaseMenuAnchor(view)
         view.cancelGestures()
@@ -313,7 +320,7 @@ abstract class BaseInputView(
         view.setOnLongClickListener {
             if (!touching) {
                 // Accessibility long clicks have no held pointer; the bubble supports clicks too.
-                showCandidateActionMenu(idx, text, view, commitText)
+                showCandidateActionMenu(idx, text, view, commitText, allowOffPage)
                 return@setOnLongClickListener true
             }
             longPressArmed = true
@@ -321,7 +328,7 @@ abstract class BaseInputView(
             longPressY = lastY
             view.parent?.requestDisallowInterceptTouchEvent(true)
             actionsPending = true
-            loadCandidateActions(idx, text, view) { actions ->
+            loadCandidateActions(idx, text, view, allowOffPage) { actions ->
                 actionsPending = false
                 loadedActions = actions
                 val folded = actions.foldedSymbolActions()
@@ -330,7 +337,7 @@ abstract class BaseInputView(
                     // useful only while its pointer is still held.
                     if (menuAfterRelease && folded.isEmpty()) {
                         menuAfterRelease = false
-                        showCandidateActions(idx, text, view, actions, commitText)
+                        showCandidateActions(idx, text, view, actions, commitText, allowOffPage)
                     } else {
                         clearMenuHighlight(view)
                     }
@@ -339,13 +346,13 @@ abstract class BaseInputView(
                 if (folded.isNotEmpty()) {
                     actionTriggered = true
                     symbolActions = folded
-                    popup = showFoldedSymbolPopup(idx, text, view, folded).also {
+                    popup = showFoldedSymbolPopup(idx, text, view, folded, allowOffPage).also {
                         if (symbolPointerMoved) it.updateFocus(lastX, lastY)
                     }
                 } else if (!allowDirectionalActions) {
                     // Expanded candidates keep their ordinary long-press menu and scrolling.
                     actionTriggered = true
-                    showCandidateActions(idx, text, view, actions, commitText)
+                    showCandidateActions(idx, text, view, actions, commitText, allowOffPage)
                 } else {
                     updateLongPress(lastX, lastY)
                 }
@@ -410,7 +417,7 @@ abstract class BaseInputView(
                                     shownPopup.updateFocus(event.x, event.y)
                                     shownPopup.selectedIndex()?.let { selected ->
                                         symbolActions?.getOrNull(selected)?.let { action ->
-                                            triggerFoldedSymbolAction(idx, text, action)
+                                            triggerFoldedSymbolAction(idx, text, action, allowOffPage)
                                         }
                                     }
                                 }
@@ -425,7 +432,7 @@ abstract class BaseInputView(
                         resetFrequency -> resetCandidateFrequency(idx)
 
                         armed && !pending && !actionTriggered && !pendingDirectionalDrag -> loadedActions?.let { actions ->
-                            showCandidateActions(idx, text, view, actions, commitText)
+                            showCandidateActions(idx, text, view, actions, commitText, allowOffPage)
                         }
                     }
                     actionsPending = false
@@ -547,13 +554,15 @@ abstract class BaseInputView(
 
     val themedContext = context.withTheme(R.style.Theme_InputViewTheme)
 
-    fun showCandidateActionMenu(idx: Int, text: String, view: View, commitText: String = text) {
+    fun showCandidateActionMenu(
+        idx: Int, text: String, view: View, commitText: String = text, allowOffPage: Boolean = false,
+    ) {
         candidateActionMenu?.dismiss()
         candidateActionMenu = null
         dismissCandidateInfoPopup()
         dismissCandidateCharacterPopup()
-        loadCandidateActions(idx, text, view) { actions ->
-            showCandidateActions(idx, text, view, actions, commitText)
+        loadCandidateActions(idx, text, view, allowOffPage) { actions ->
+            showCandidateActions(idx, text, view, actions, commitText, allowOffPage)
         }
     }
 
@@ -574,12 +583,13 @@ abstract class BaseInputView(
         text: String,
         view: View,
         actions: Array<CandidateAction>,
-        commitText: String
+        commitText: String,
+        allowOffPage: Boolean,
     ) {
         val folded = actions.foldedSymbolActions()
         if (folded.isNotEmpty()) {
             clearMenuHighlight(view)
-            showFoldedSymbolPopup(idx, text, view, folded)
+            showFoldedSymbolPopup(idx, text, view, folded, allowOffPage)
             return
         }
         val edgeCharacters = commitText.candidateEdgeCharacters()
@@ -618,7 +628,7 @@ abstract class BaseInputView(
                         .setOnMenuItemClickListener {
                             fcitx.runIfReady {
                                 val blocked = triggerCandidateActionIfCurrent(
-                                    idx, text, action.id, action.text, action.icon
+                                    idx, text, action.id, action.text, action.icon, allowOffPage
                                 )
                                 withContext(Dispatchers.Main.immediate) {
                                     if (blocked) {
@@ -649,7 +659,7 @@ abstract class BaseInputView(
                 menu.item(label, icon, iconTint) {
                     if (marker == "pin-candidate" || marker == "unpin-candidate") {
                         fcitx.runIfReady {
-                            triggerCandidateActionIfCurrent(idx, text, action.id, action.text, action.icon)
+                            triggerCandidateActionIfCurrent(idx, text, action.id, action.text, action.icon, allowOffPage)
                         }
                     } else {
                         val isOnFirstPage = if (reset) service.inputView?.wasCandidateOnFirstPage(idx) else null

@@ -281,9 +281,12 @@ int main() {
         FCITX_ASSERT(frontend.selectCandidate(sparse.candidates[2].nativeIndex));
         FCITX_ASSERT(commits.back() == "907");
         frontend.setCandidatePagingMode(1);
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1));
+        FCITX_ASSERT(frontend.currentCandidateForAction(1, true) == injected[1]);
         realList->toPageable()->next();
         FCITX_ASSERT(realList->size() == 3 && &realList->candidate(1) == injected[2]);
         FCITX_ASSERT(frontend.currentCandidateForAction(1) == injected[1]);
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1, true));
         FCITX_ASSERT(!frontend.currentCandidateForAction(0));
         FCITX_ASSERT(!frontend.currentCandidateForAction(907));
         realList->toPageable()->next();
@@ -294,6 +297,7 @@ int main() {
         FCITX_ASSERT(frontend.currentCandidateForAction(1) == injected[1]);
         items->replace(1, std::make_unique<TestCandidate>("相同"));
         FCITX_ASSERT(!frontend.currentCandidateForAction(1));
+        FCITX_ASSERT(!frontend.currentCandidateForAction(1, true));
 
         // A measured row can contain several folded groups. Each group has
         // one native head, and unfolding keeps all of its actions selectable.

@@ -239,7 +239,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
                     if (sourceText != null) {
                         it.triggerCandidateActionIfCurrent(
                             nativeIndex, sourceText, candidate.selectionActionId,
-                            candidate.text, "folded-symbol",
+                            candidate.text, "folded-symbol", allowOffPage = true,
                         )
                     }
                 } else {
@@ -253,7 +253,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
         } else {
             inputView.bindCandidateGesture(
                 holder.ui.root, holder.idx, holder.text, allowDirectionalActions = false,
-                commitText = holder.candidate.commitText
+                commitText = holder.candidate.commitText, allowOffPage = true,
             )
         }
     }

@@ -127,8 +127,9 @@ object FcitxDaemon {
             override suspend fun unblockCandidate(scheme: String, prediction: Boolean, text: String) =
                 realFcitx.unblockCandidate(scheme, prediction, text)
 
-            override suspend fun getCandidateActionsIfCurrent(idx: Int, candidateText: String) =
-                realFcitx.getCandidateActionsIfCurrent(idx, candidateText)
+            override suspend fun getCandidateActionsIfCurrent(
+                idx: Int, candidateText: String, allowOffPage: Boolean
+            ) = realFcitx.getCandidateActionsIfCurrent(idx, candidateText, allowOffPage)
 
             override suspend fun triggerCandidateAction(
                 idx: Int,
@@ -142,8 +143,9 @@ object FcitxDaemon {
                 actionId: Int,
                 actionText: String,
                 actionIcon: String,
+                allowOffPage: Boolean,
             ) = realFcitx.triggerCandidateActionIfCurrent(
-                idx, candidateText, actionId, actionText, actionIcon,
+                idx, candidateText, actionId, actionText, actionIcon, allowOffPage,
             )
         }
     }

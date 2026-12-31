@@ -790,21 +790,25 @@ public:
         return candidates;
     }
 
-    const CandidateWord *candidateForAction(int index, bool checkPage) {
+    enum class ActionScope { Unchecked, CurrentPage, Expanded };
+
+    const CandidateWord *candidateForAction(int index, ActionScope scope) {
         const auto &list = inputPanel().candidateList();
         if (!list || index < 0) return nullptr;
         const auto viewport = currentViewport();
         // A dirty presentation no longer has valid page identities. Do not
         // reinterpret its bulk index as a position in a different page.
-        if (!viewport.enabled && viewport.generation && checkPage) return nullptr;
+        if (!viewport.enabled && viewport.generation && scope != ActionScope::Unchecked) return nullptr;
+        const auto *page = list->toPageable();
+        // Expanded rows use bulk indices from the initial page, even when the IME
+        // keeps paging enabled for the cursor. A subsequent page invalidates them.
+        if (scope == ActionScope::Expanded && page && page->hasPrev()) return nullptr;
         if (!viewport.enabled && index < list->size()) return &list->candidate(index);
         const auto *bulk = list->toBulk();
         if (!bulk || (bulk->totalSize() >= 0 && index >= bulk->totalSize())) return nullptr;
         const auto *word = &bulk->candidateFromAll(index);
-        const auto *page = list->toPageable();
-        // Expansion needs off-page bulk identities while the initial row is
-        // active. Floating rows and later pages must still contain the word.
-        if (viewport.enabled && checkPage && (frontend_->pagingMode_ || (page && page->hasPrev()))) {
+        if (viewport.enabled && scope == ActionScope::CurrentPage &&
+            (frontend_->pagingMode_ || (page && page->hasPrev()))) {
             for (int i = 0; i < list->size(); ++i) {
                 if (&list->candidate(i) == word) return word;
             }
@@ -818,7 +822,7 @@ public:
         const auto &list = inputPanel().candidateList();
         if (!list || !list->toActionable()) return actions;
         try {
-            const auto *word = candidateForAction(idx, false);
+            const auto *word = candidateForAction(idx, ActionScope::Unchecked);
             if (word) {
                 for (const auto &action : list->toActionable()->candidateActions(*word))
                     actions.emplace_back(action);
@@ -846,7 +850,7 @@ public:
             }
         };
         try {
-            if (const auto *word = candidateForAction(idx, false))
+            if (const auto *word = candidateForAction(idx, ActionScope::Unchecked))
                 trigger(*word);
         } catch (const std::exception &e) {
             FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
@@ -1067,8 +1071,9 @@ void AndroidFrontend::publishBlockedWords(const BlockedSnapshot &snapshot) {
     activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
 }
 
-const CandidateWord *AndroidFrontend::currentCandidateForAction(int idx) const {
-    return activeIC_ ? activeIC_->candidateForAction(idx, true) : nullptr;
+const CandidateWord *AndroidFrontend::currentCandidateForAction(int idx, bool allowOffPage) const {
+    using Scope = AndroidInputContext::ActionScope;
+    return activeIC_ ? activeIC_->candidateForAction(idx, allowOffPage ? Scope::Expanded : Scope::CurrentPage) : nullptr;
 }
 
 // Borrowed only during a synchronous Pinyin callback on the engine thread.
