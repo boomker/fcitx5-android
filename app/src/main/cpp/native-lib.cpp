@@ -1991,7 +1991,7 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_PinyinDictManager_pinyinDictConv(JNI
 
 extern "C"
 JNIEXPORT jobjectArray JNICALL
-Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_load(JNIEnv *env, jclass clazz) {
+Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_loadNative(JNIEnv *env, jclass clazz) {
     auto fp = fcitx::StandardPaths::global().open(fcitx::StandardPathsType::PkgData, "pinyin/customphrase");
     if (fp.fd() < 0) {
         FCITX_INFO() << "cannot open pinyin/customphrase";
@@ -2025,8 +2025,8 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_load(JNIEnv *env
 }
 
 extern "C"
-JNIEXPORT void JNICALL
-Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_save(JNIEnv *env, jclass clazz, jobjectArray items) {
+JNIEXPORT jboolean JNICALL
+Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_saveNative(JNIEnv *env, jclass clazz, jobjectArray items) {
     fcitx::CustomPhraseDict dict;
     const int size = env->GetArrayLength(items);
     for (int i = 0; i < size; i++) {
@@ -2038,14 +2038,14 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_save(JNIEnv *env
                        *CString(env, phraseValue),
                        static_cast<int>(phraseOrder));
     }
-    fcitx::StandardPaths::global().safeSave(
+    return fcitx::StandardPaths::global().safeSave(
             fcitx::StandardPathsType::PkgData, "pinyin/customphrase",
             [&](int fd) {
                 boost::iostreams::stream_buffer<boost::iostreams::file_descriptor_sink>
                         buffer(fd, boost::iostreams::file_descriptor_flags::never_close_handle);
                 std::ostream out(&buffer);
                 dict.save(out);
-                return true;
+                return static_cast<bool>(out.flush());
             });
 }
 

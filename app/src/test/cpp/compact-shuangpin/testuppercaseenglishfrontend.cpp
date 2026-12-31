@@ -1389,6 +1389,61 @@ static void runTest(bool reload) {
     checkExactPin();
     checkOrdinaryPin();
     checkImportedPins();
+    // The editor deletes a source, not a prefix or learned/pinned candidates.
+    // Keep the real uppercase English path and its case-insensitive prefixes.
+    {
+      const auto &paths = StandardPaths::global();
+      const auto phraseFile = paths.locate(StandardPathsType::PkgData,
+                                           "pinyin/customphrase");
+      const auto read = [](const std::filesystem::path &file) {
+        std::ifstream in(file);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+      };
+      const auto original = read(phraseFile);
+      const auto pinFile = paths.userDirectory(StandardPathsType::PkgData) /
+                           "pinyin/candidate-pins";
+      const auto pins = read(pinFile);
+      auto *pinyin = instance.addonManager().addon("pinyin", true);
+      const auto replace = [&](std::string_view content) {
+        { std::ofstream out(phraseFile); out << content; }
+        pinyin->setSubConfig("customphrase", {});
+      };
+      const auto candidates = [&](const std::string &code) {
+        frontend.resetInputContext();
+        type(code);
+        return frontend.getCandidates(0, 256);
+      };
+      const auto contains = [](const auto &words, std::string_view text) {
+        return std::ranges::any_of(words, [&](const auto &word) {
+          return word.text == text;
+        });
+      };
+      // Enable normal learning: selecting this source must not secretly leave
+      // its Chinese value in the English history after deleting the source.
+      ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
+      instance.setCurrentInputMethod(ic, "pinyin", true);
+      replace("HTTP,1=超文本传输协议\nHTTZ,1=保留前缀候选\nHTTP,-1=禁用协议\n");
+      auto words = candidates("H");
+      FCITX_ASSERT(!words.empty() && words.front().text == "超文本传输协议");
+      FCITX_ASSERT(contains(words, "保留前缀候选"));
+      FCITX_ASSERT(!contains(words, "禁用协议"));
+      FCITX_ASSERT(contains(candidates("HtT"), "超文本传输协议"));
+      words = candidates("HTTP");
+      FCITX_ASSERT(contains(words, "超文本传输协议"));
+      frontend.selectCandidate(words.front().nativeIndex);
+      replace("HTTZ,1=保留前缀候选\nHTTP,-1=禁用协议\n");
+      for (const auto &code : {"H", "HtT", "HTTP"}) {
+        words = candidates(code);
+        FCITX_ASSERT(!contains(words, "超文本传输协议"));
+        FCITX_ASSERT(!contains(words, "禁用协议"));
+      }
+      FCITX_ASSERT(contains(candidates("H"), "保留前缀候选"));
+      FCITX_ASSERT(read(pinFile) == pins);
+      replace(original);
+      frontend.resetInputContext();
+      ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit) |
+                             CapabilityFlag::Sensitive);
+    }
     instance.save();
     delete ic;
     instance.exit();

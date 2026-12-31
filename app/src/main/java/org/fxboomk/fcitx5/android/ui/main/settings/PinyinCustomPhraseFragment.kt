@@ -4,23 +4,16 @@
  */
 package org.fxboomk.fcitx5.android.ui.main.settings
 
-import android.app.AlertDialog
 import android.os.Bundle
-import android.text.InputFilter
-import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
-import org.fxboomk.fcitx5.android.core.reloadPinyinCustomPhrase
 import org.fxboomk.fcitx5.android.data.pinyin.CustomPhraseManager
 import org.fxboomk.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase
 import org.fxboomk.fcitx5.android.ui.common.BaseDynamicListUi
@@ -28,16 +21,6 @@ import org.fxboomk.fcitx5.android.ui.common.OnItemChangedListener
 import org.fxboomk.fcitx5.android.ui.main.EditDeleteMenuProvider
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel.ButtonMode
-import org.fxboomk.fcitx5.android.utils.NaiveDustman
-import org.fxboomk.fcitx5.android.utils.materialTextInput
-import org.fxboomk.fcitx5.android.utils.onPositiveButtonClick
-import org.fxboomk.fcitx5.android.utils.str
-import splitties.views.dsl.core.add
-import splitties.views.dsl.core.lParams
-import splitties.views.dsl.core.matchParent
-import splitties.views.dsl.core.verticalLayout
-import splitties.views.setPaddingDp
-import kotlin.math.absoluteValue
 import kotlin.math.min
 
 class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCustomPhrase> {
@@ -46,31 +29,21 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
 
     private lateinit var ui: BaseDynamicListUi<PinyinCustomPhrase>
 
-    private val dustman = NaiveDustman<PinyinCustomPhrase>()
+    private var savedItems = emptyList<PinyinCustomPhrase>()
+    private var queuedItems: List<PinyinCustomPhrase>? = null
+    private var saveRevision = 0L
 
-    private val initialItems = CustomPhraseManager.load() ?: emptyArray()
-
-    private var keyLabel = KEY
-    private var orderLabel = ORDER
-    private var phraseLabel = PHRASE
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        lifecycleScope.launch {
-            viewModel.fcitx.runOnReady {
-                keyLabel = translate(KEY, CHINESE_ADDONS_DOMAIN)
-                orderLabel = translate(ORDER, CHINESE_ADDONS_DOMAIN)
-                phraseLabel = translate(PHRASE, CHINESE_ADDONS_DOMAIN)
-            }
-        }
-        val initialEntries = initialItems.toList()
+        val initialEntries = CustomPhraseManager.load()?.toList().orEmpty()
         ui = object : BaseDynamicListUi<PinyinCustomPhrase>(
             requireContext(),
             Mode.FreeAdd("", converter = { PinyinCustomPhrase("", 1, "") }),
-            initialItems.toList(),
+            initialEntries,
             enableOrder = true,
             initCheckBox = { entry ->
                 isChecked = entry.enabled
@@ -91,88 +64,38 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
                 entry: PinyinCustomPhrase?,
                 block: (PinyinCustomPhrase) -> Unit
             ) {
-                val (keyLayout, keyField) = materialTextInput {
-                    hint = keyLabel
-                }
-                keyField.apply {
-                    isSingleLine = true
-                    filters = arrayOf(
-                        InputFilter { source, _, _, _, _, _ ->
-                            source.filter { it.code in 'A'.code..'Z'.code || it.code in 'a'.code..'z'.code }
-                        }
-                    )
-                    imeOptions = EditorInfo.IME_ACTION_NEXT
-                    inputType =
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL or
-                                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                }
-                val (orderLayout, orderField) = materialTextInput {
-                    hint = orderLabel
-                }
-                orderField.apply {
-                    isSingleLine = true
-                    inputType =
-                        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL or
-                                InputType.TYPE_NUMBER_FLAG_SIGNED
-                    imeOptions = EditorInfo.IME_ACTION_NEXT
-                }
-                val (phraseLayout, phraseField) = materialTextInput {
-                    hint = phraseLabel
-                }
-                phraseField.apply {
-                    isSingleLine = false
-                    maxLines = 8
-                }
-                entry?.apply {
-                    keyField.setText(key)
-                    orderField.setText(order.absoluteValue.toString(10))
-                    phraseField.setText(value)
-                }
-                val layout = verticalLayout {
-                    setPaddingDp(20, 10, 20, 0)
-                    add(keyLayout, lParams(matchParent))
-                    add(orderLayout, lParams(matchParent))
-                    add(phraseLayout, lParams(matchParent))
-                }
-                AlertDialog.Builder(context)
-                    .setTitle(title)
-                    .setView(layout)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-                    .onPositiveButtonClick onClick@{
-                        val key = keyField.str
-                        if (key.isBlank()) {
-                            keyField.error = getString(R.string._cannot_be_empty, keyLabel)
-                            keyField.requestFocus()
-                            return@onClick false
-                        } else {
-                            keyField.error = null
-                        }
-                        val order = orderField.str.toIntOrNull() ?: 1
-                        val phrase = phraseField.str
-                        if (phrase.isEmpty()) {
-                            phraseField.error = getString(R.string._cannot_be_empty, phraseLabel)
-                            phraseField.requestFocus()
-                            return@onClick false
-                        } else {
-                            phraseField.error = null
-                        }
-                        block(PinyinCustomPhrase(key, order, phrase))
-                        return@onClick true
-                    }
-                    .setCanceledOnTouchOutside(false)
+                showPhraseEditor(title, entry, editing = entry != null, onSave = block)
             }
         }
         ui.addOnItemChangedListener(this)
         ui.addTouchCallback()
-        resetDustman()
+        savedItems = initialEntries
+        queuedItems = null
+        ++saveRevision
         ui.setViewModel(viewModel)
         return ui.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // Restored dialogs have no captured callback; match the original entry, not a stale index.
+        childFragmentManager.setFragmentResultListener(PinyinCustomPhraseEditorDialog.RESULT, viewLifecycleOwner) { _, result ->
+            val item = PinyinCustomPhraseEditorDialog.phrase(result)
+            val original = result.getBundle("original")?.let(PinyinCustomPhraseEditorDialog::phrase)
+            if (original == null) {
+                ui.addItem(item = item)
+            } else {
+                val index = ui.indexItem(original)
+                if (index >= 0 && original != item) ui.updateItem(index, item)
+            }
+        }
+        if (savedInstanceState == null) {
+            arguments?.getString("candidateText")?.takeIf { it.isNotEmpty() }?.let { candidate ->
+                showPhraseEditor(getString(R.string.add), PinyinCustomPhrase("", 1, candidate), editing = false) {
+                    ui.addItem(item = it)
+                }
+            }
+        }
         viewModel.toolbarButton.value =
             if (ui.entries.isNotEmpty()) ButtonMode.EDIT else ButtonMode.NONE
         requireActivity().addMenuProvider(
@@ -188,48 +111,63 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         )
     }
 
-    override fun onItemAdded(idx: Int, item: PinyinCustomPhrase) {
-        dustman.addOrUpdate(item.serialize(), item)
-    }
-
-    override fun onItemRemoved(idx: Int, item: PinyinCustomPhrase) {
-        dustman.remove(item.serialize())
-    }
-
-    override fun onItemRemovedBatch(indexed: List<Pair<Int, PinyinCustomPhrase>>) {
-        batchRemove(indexed)
-    }
-
-    override fun onItemUpdated(idx: Int, old: PinyinCustomPhrase, new: PinyinCustomPhrase) {
-        dustman.remove(old.serialize())
-        dustman.addOrUpdate(new.serialize(), new)
-    }
-
-    private fun saveConfig() {
-        if (!dustman.dirty) return
-        resetDustman()
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                CustomPhraseManager.save(ui.entries.toTypedArray())
+    private fun showPhraseEditor(
+        title: String,
+        entry: PinyinCustomPhrase?,
+        editing: Boolean,
+        onSave: (PinyinCustomPhrase) -> Unit,
+    ) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val labels = viewModel.fcitx.runOnReady {
+                listOf(KEY, ORDER, PHRASE).map { translate(it, CHINESE_ADDONS_DOMAIN) }
             }
-            viewModel.fcitx.runOnReady {
-                reloadPinyinCustomPhrase()
+            if (childFragmentManager.isStateSaved) return@launch
+            childFragmentManager.setFragmentResultListener(PinyinCustomPhraseEditorDialog.RESULT, viewLifecycleOwner) { _, result ->
+                onSave(PinyinCustomPhraseEditorDialog.phrase(result))
             }
+            PinyinCustomPhraseEditorDialog.newInstance(
+                title, labels[0], labels[1], labels[2], entry, editing,
+            ).show(childFragmentManager, PinyinCustomPhraseEditorDialog.RESULT)
         }
     }
 
-    private fun resetDustman() {
-        dustman.reset(ui.entries.associateBy { it.serialize() })
+    override fun onItemAdded(idx: Int, item: PinyinCustomPhrase) {
+        saveConfig()
+    }
+
+    override fun onItemRemoved(idx: Int, item: PinyinCustomPhrase) {
+        saveConfig()
+    }
+
+    override fun onItemRemovedBatch(indexed: List<Pair<Int, PinyinCustomPhrase>>) {
+        saveConfig()
+    }
+
+    override fun onItemUpdated(idx: Int, old: PinyinCustomPhrase, new: PinyinCustomPhrase) {
+        saveConfig()
+    }
+
+    private fun saveConfig() {
+        // Capture on main; the manager keeps this snapshot readable while its
+        // application-owned IO queue saves and reloads it after this page closes.
+        val items = ui.entries.toList()
+        if (items == queuedItems ||
+            (queuedItems == null && items == savedItems && !CustomPhraseManager.hasPendingChanges())) return
+        queuedItems = items
+        val revision = ++saveRevision
+        val saving = CustomPhraseManager.save(items.toTypedArray())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val succeeded = saving.await()
+            if (saveRevision == revision) {
+                queuedItems = null
+                if (succeeded) savedItems = items
+            }
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        lifecycleScope.launch {
-            val title = viewModel.fcitx.runOnReady {
-                translate(MANAGE_CUSTOM_PHRASE, CHINESE_ADDONS_DOMAIN)
-            }
-            viewModel.setToolbarTitle(title)
-        }
+        viewModel.setToolbarTitle(getString(R.string.pinyin_config_custom_phrases))
     }
 
     override fun onStop() {
@@ -238,9 +176,9 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         super.onStop()
     }
 
-    override fun onDestroy() {
+    override fun onDestroyView() {
         ui.removeItemChangedListener()
-        super.onDestroy()
+        super.onDestroyView()
     }
 
     companion object {
@@ -248,6 +186,5 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         const val KEY = "Key"
         const val ORDER = "Order"
         const val PHRASE = "Phrase"
-        const val MANAGE_CUSTOM_PHRASE = "Manage Custom Phrase"
     }
 }

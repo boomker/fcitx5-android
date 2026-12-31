@@ -49,6 +49,8 @@ import org.fxboomk.fcitx5.android.input.candidates.floating.LabeledCandidateItem
 import org.fxboomk.fcitx5.android.input.candidates.foldedSymbolActions
 import org.fxboomk.fcitx5.android.input.candidates.isCandidateFrequencyResetActionText
 import org.fxboomk.fcitx5.android.input.keyboard.CustomGestureView
+import org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fxboomk.fcitx5.android.utils.AppUtil
 import org.fxboomk.fcitx5.android.utils.item
 import org.fxboomk.fcitx5.android.utils.navbarFrameHeight
 import org.fxboomk.fcitx5.android.utils.setup
@@ -117,6 +119,14 @@ abstract class BaseInputView(
     private var candidateActionRequestJob: Job? = null
     private var candidateActionRequestAnchor: View? = null
     private var candidateActionRequestVersion = 0L
+    private var candidatePhraseRequestAnchor: View? = null
+    private var candidatePhraseRequestVersion = 0L
+
+    private fun cancelCandidatePhraseRequest(anchor: View? = null) {
+        if (anchor != null && candidatePhraseRequestAnchor !== anchor) return
+        candidatePhraseRequestAnchor = null
+        candidatePhraseRequestVersion++
+    }
 
     private fun cancelCandidateActionRequest(anchor: View? = null) {
         if (anchor != null && candidateActionRequestAnchor !== anchor) return
@@ -179,6 +189,7 @@ abstract class BaseInputView(
         onLoaded: (Array<CandidateAction>) -> Unit,
     ) {
         cancelCandidateActionRequest()
+        cancelCandidatePhraseRequest()
         showMenuHighlight(view)
         candidateActionRequestAnchor = view
         val version = candidateActionRequestVersion
@@ -247,6 +258,7 @@ abstract class BaseInputView(
         commitText: String = text,
         allowOffPage: Boolean = false,
     ) {
+        cancelCandidatePhraseRequest(view)
         releaseMenuAnchor(view)
         view.cancelGestures()
         dismissCandidateInfoPopup(view)
@@ -468,6 +480,7 @@ abstract class BaseInputView(
     }
 
     fun unbindCandidateGesture(view: CustomGestureView) {
+        cancelCandidatePhraseRequest(view)
         releaseMenuAnchor(view)
         view.cancelGestures()
         dismissCandidateInfoPopup(view)
@@ -610,6 +623,31 @@ abstract class BaseInputView(
             }, R.drawable.ic_baseline_format_quote_24, accent).isEnabled = false
             menu.item(R.string.candidate_card_details, R.drawable.ic_baseline_info_24, iconTint) {
                 showCandidateInfo(commitText, view)
+            }
+            if (commitText.isNotEmpty()) {
+                menu.add(0, R.string.save_as_custom_phrase, 0, R.string.save_as_custom_phrase)
+                    .setup(R.drawable.ic_baseline_add_24, iconTint, false) {
+                        // The expanded menu can cancel the touch that opened it. Start
+                        // validating the selection only when the current menu is clicked.
+                        if (candidateActionMenu !== this) return@setup Unit
+                        val requestVersion = candidateActionRequestVersion
+                        candidatePhraseRequestAnchor = view
+                        val phraseRequestVersion = ++candidatePhraseRequestVersion
+                        service.lifecycleScope.launch {
+                            // Recheck native identity after the menu has been held, before
+                            // leaving the IME. This action never selects or resets input.
+                            val current = fcitx.runOnReady {
+                                getCandidateActionsIfCurrent(idx, text, allowOffPage = allowOffPage)
+                            }
+                            if (phraseRequestVersion == candidatePhraseRequestVersion) candidatePhraseRequestAnchor = null
+                            if (requestVersion != candidateActionRequestVersion ||
+                                phraseRequestVersion != candidatePhraseRequestVersion ||
+                                !view.isAttachedToWindow || !view.isShown || current == null || !current.contentEquals(actions)) {
+                                return@launch
+                            }
+                            AppUtil.launchMainToRoute(context, SettingsRoute.AddPinyinCustomPhrase(commitText))
+                        }
+                    }
             }
             edgeCharacters?.let { characters ->
                 menu.item(R.string.commit_first_candidate_character, R.drawable.ic_baseline_first_page_24, iconTint) {
@@ -769,6 +807,7 @@ abstract class BaseInputView(
 
     override fun onDetachedFromWindow() {
         blockSnackbar?.dismiss()
+        cancelCandidatePhraseRequest()
         cancelCandidateActionRequest()
         candidateActionMenu?.dismiss()
         clearMenuHighlight()

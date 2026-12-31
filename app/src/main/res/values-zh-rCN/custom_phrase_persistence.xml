@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="custom_phrase_save_failed">无法保存自造词，修改已保留，可重试。</string>
+</resources>

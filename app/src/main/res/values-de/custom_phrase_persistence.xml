@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="custom_phrase_save_failed">Eigene Ausdrücke konnten nicht gespeichert werden. Änderungen bleiben für einen erneuten Versuch erhalten.</string>
+</resources>

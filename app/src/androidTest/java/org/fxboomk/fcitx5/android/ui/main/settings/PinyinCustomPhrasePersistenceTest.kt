@@ -1,0 +1,326 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fxboomk.fcitx5.android.ui.main.settings
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.view.allViews
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.CapabilityFlags
+import org.fxboomk.fcitx5.android.core.CapabilityFlag
+import org.fxboomk.fcitx5.android.core.FcitxAPI
+import org.fxboomk.fcitx5.android.core.KeyStates
+import org.fxboomk.fcitx5.android.core.reloadPinyinCustomPhrase
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
+import org.fxboomk.fcitx5.android.data.pinyin.CustomPhraseManager
+import org.fxboomk.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase
+import org.fxboomk.fcitx5.android.ui.common.BaseDynamicListUi
+import org.fxboomk.fcitx5.android.ui.common.DynamicListAdapter
+import org.fxboomk.fcitx5.android.ui.main.MainActivity
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+/** Uses the real list adapter, Fragment transactions, JNI storage and live engine. */
+class PinyinCustomPhrasePersistenceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val phrase = PinyinCustomPhrase("HTTP", 1, "超文本传输协议")
+    private val retained = PinyinCustomPhrase("zzyy", -1, "保留的禁用自造词")
+    private val prefixControl = PinyinCustomPhrase("HTTZ", 1, "保留前缀候选")
+
+    @Test
+    fun deleteWhilePageStaysOpenPersistsAndReloadsUppercasePrefix() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(phrase, prefixControl, retained)).await()) }
+        val connection = FcitxDaemon.connect(CLIENT)
+        val probe = CustomPhraseEngineProbe(instrumentation, connection)
+        probe.run(activity) {
+            val initial = awaitCandidates("H")
+            assertEquals(phrase.value, initial.first().text)
+            assertTrue(initial.any { it.text == prefixControl.value })
+            reset()
+        }
+        instrumentation.runOnMainSync {
+            val fragment = attach(activity)
+            val list = list(fragment)
+            list.removeItem(list.entries.indexOf(phrase))
+            assertTrue(fragment.isResumed)
+            assertEquals(setOf(prefixControl, retained), CustomPhraseManager.load()!!.toSet())
+        }
+        runBlocking { CustomPhraseManager.awaitPendingSave() }
+        assertFalse("Deletion was not persisted and reloaded", CustomPhraseManager.hasPendingChanges())
+        probe.run(activity) {
+            // No manual reload here: exercise the Fragment's reload.
+            for (code in listOf("H", "HtT", "HTTP", "h")) {
+                val words = awaitCandidates(code)
+                assertTrue("No candidates for $code", words.isNotEmpty())
+                assertTrue(words.none { it.text == phrase.value })
+                if (code == "H" || code == "HtT") {
+                    assertTrue("Lost valid custom prefix for $code", words.any { it.text == prefixControl.value })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rapidEditsAndImmediateDestroyKeepTheFinalSnapshot() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        instrumentation.runOnMainSync {
+            val fragment = attach(activity)
+            val list = list(fragment)
+            list.addItem(item = phrase)
+            assertTrue(CustomPhraseManager.load()!!.contains(phrase))
+            val edited = phrase.copy(value = "修改后的协议")
+            list.updateItem(list.entries.indexOf(phrase), edited)
+            assertTrue(CustomPhraseManager.load()!!.contains(edited))
+            list.removeItem(list.entries.indexOf(edited))
+            list.addItem(item = edited)
+            list.removeItem(list.entries.indexOf(edited))
+            // onStop and onDestroy run in this main-thread turn, before a launch could resume.
+            activity.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+            assertEquals(listOf(retained), CustomPhraseManager.load()!!.toList())
+        }
+    }
+
+    @Test
+    fun undoAndBatchDeletionSaveWithoutLeavingThePage() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(phrase, retained)).await()) }
+        lateinit var fragment: PinyinCustomPhraseFragment
+        lateinit var removedMessage: String
+        instrumentation.runOnMainSync {
+            fragment = attach(activity)
+            removedMessage = activity.getString(R.string.removed_x, list(fragment).showEntry(phrase))
+            list(fragment).removeItem(list(fragment).entries.indexOf(phrase))
+            assertEquals(listOf(retained), list(fragment).entries)
+        }
+        assertPersisted(listOf(retained))
+        clickUndo(activity, removedMessage)
+        instrumentation.runOnMainSync { assertEquals(listOf(phrase, retained), list(fragment).entries) }
+        assertPersisted(listOf(phrase, retained))
+        instrumentation.runOnMainSync { list(fragment).enterMultiSelect(activity.onBackPressedDispatcher) }
+        awaitUi("Multiselect rows were not ready after undo") {
+            val adapter = list(fragment)
+            val recycler = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+            !recycler.isComputingLayout && !recycler.hasPendingAdapterUpdates() &&
+                recycler.itemAnimator?.isRunning != true &&
+                adapter.entries.indices.all { i ->
+                    @Suppress("UNCHECKED_CAST")
+                    val holder = recycler.findViewHolderForAdapterPosition(i)
+                        as? DynamicListAdapter<PinyinCustomPhrase>.ViewHolder
+                    holder != null && holder.bindingAdapter === adapter && holder.bindingAdapterPosition == i &&
+                        holder.itemView.isAttachedToWindow && holder.itemView.isShown &&
+                        holder.nameText.text.toString() == adapter.showEntry(adapter.entries[i]) &&
+                        holder.multiselectCheckBox.visibility == View.VISIBLE &&
+                        holder.multiselectCheckBox.isEnabled
+                }
+        }
+        instrumentation.runOnMainSync {
+            val recycler = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+            for (i in list(fragment).entries.indices) {
+                @Suppress("UNCHECKED_CAST")
+                val holder = recycler.findViewHolderForAdapterPosition(i)
+                    as DynamicListAdapter<PinyinCustomPhrase>.ViewHolder
+                assertSame(list(fragment), holder.bindingAdapter)
+                assertEquals(list(fragment).showEntry(list(fragment).entries[i]), holder.nameText.text.toString())
+                assertTrue("Row $i checkbox was disabled", holder.multiselectCheckBox.isEnabled)
+                assertFalse("Row $i unexpectedly preselected", holder.multiselectCheckBox.isChecked)
+                holder.multiselectCheckBox.performClick()
+                check(holder.multiselectCheckBox.isChecked) { "Row $i was not selected" }
+            }
+            assertEquals(listOf(phrase, retained), list(fragment).entries)
+            list(fragment).deleteSelected()
+            list(fragment).exitMultiSelect()
+            check(list(fragment).entries.isEmpty()) { "Batch delete left list entries" }
+            check(CustomPhraseManager.load()!!.isEmpty()) { "Batch delete snapshot was not empty" }
+            check(fragment.isResumed) { "Fragment stopped during batch delete" }
+        }
+        assertPersisted(emptyList())
+        clickUndo(activity, activity.getString(R.string.removed_n_items, 2))
+        instrumentation.runOnMainSync { assertEquals(listOf(phrase, retained), list(fragment).entries) }
+        assertEquals(setOf(phrase, retained), CustomPhraseManager.load()!!.toSet())
+        assertPersisted(listOf(phrase, retained))
+    }
+
+    private fun clickUndo(activity: MainActivity, expectedMessage: String) {
+        var clickedAction: View? = null
+        awaitUi("Undo action was not ready for $expectedMessage") {
+            val action = activity.findViewById<View>(com.google.android.material.R.id.snackbar_action)
+            val message = activity.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
+            if (message?.text?.toString() == expectedMessage && action?.isShown == true &&
+                action.isAttachedToWindow && action.isEnabled && action.isClickable) {
+                action.performClick()
+                clickedAction = action
+                true
+            } else false
+        }
+        awaitUi("Undo snackbar did not finish dismissing") { clickedAction?.isAttachedToWindow == false }
+    }
+
+    private fun awaitUi(message: String, predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var ready = false
+        while (!ready && System.nanoTime() < deadline) {
+            instrumentation.runOnMainSync { ready = predicate() }
+            if (!ready) Thread.sleep(10)
+        }
+        assertTrue(message, ready)
+    }
+
+    private fun assertPersisted(expected: List<PinyinCustomPhrase>) {
+        runBlocking { CustomPhraseManager.awaitPendingSave() }
+        assertFalse("Snapshot did not reach disk and engine", CustomPhraseManager.hasPendingChanges())
+        assertEquals(expected, CustomPhraseManager.load()!!.toList())
+        val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
+        val file = File(context.getExternalFilesDir(null) ?: context.filesDir, "data/pinyin/customphrase")
+        assertEquals(expected.map { "${it.key},${it.order}=${it.value}" }.toSet(), file.readLines().toSet())
+    }
+
+    @Test
+    fun recreatedViewLoadsTheLastSavedListInsteadOfTheConstructorSnapshot() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        instrumentation.runOnMainSync {
+            val fragment = attach(activity)
+            list(fragment).addItem(item = phrase)
+            activity.supportFragmentManager.beginTransaction().detach(fragment).commitNow()
+            activity.supportFragmentManager.beginTransaction().attach(fragment).commitNow()
+            assertTrue(list(fragment).entries.contains(phrase))
+            list(fragment).removeItem(list(fragment).entries.indexOf(phrase))
+            activity.supportFragmentManager.beginTransaction().detach(fragment).commitNow()
+            activity.supportFragmentManager.beginTransaction().attach(fragment).commitNow()
+            assertEquals(listOf(retained), list(fragment).entries)
+            activity.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+            assertEquals(listOf(retained), CustomPhraseManager.load()!!.toList())
+        }
+    }
+
+    private fun attach(activity: MainActivity): PinyinCustomPhraseFragment {
+        val container = FrameLayout(activity).apply { id = View.generateViewId() }
+        activity.addContentView(container, FrameLayout.LayoutParams(-1, -1))
+        return PinyinCustomPhraseFragment().also {
+            activity.supportFragmentManager.beginTransaction().add(container.id, it).commitNow()
+        }
+    }
+
+    private suspend fun FcitxAPI.typeCode(code: String) {
+        activate(CONTEXT_UID, CLIENT)
+        setCapFlags(CapabilityFlags(CapabilityFlag.Preedit, CapabilityFlag.Sensitive))
+        focus(true)
+        activateIme("pinyin")
+        assertEquals("pinyin", currentIme().uniqueName)
+        reset()
+        for (letter in code) {
+            sendKey(letter, states = KeyStates.Virtual.states)
+            sendKey(letter, states = KeyStates.Virtual.states, up = true)
+        }
+    }
+
+    private suspend fun FcitxAPI.awaitCandidates(code: String): Array<org.fxboomk.fcitx5.android.core.CandidateWord> {
+        typeCode(code)
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var words = getCandidates(0, 256)
+        while (words.isEmpty() && SystemClock.uptimeMillis() < deadline) {
+            delay(10)
+            words = getCandidates(0, 256)
+        }
+        assertEquals("Candidate observation switched input methods for $code", "pinyin", currentIme().uniqueName)
+        assertTrue("No candidates after one input of $code; clientPreedit=[$clientPreeditCached], " +
+            "panelPreedit=[${inputPanelCached.preedit}]", words.isNotEmpty())
+        return words
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun list(fragment: PinyinCustomPhraseFragment) = fragment.requireView().allViews
+        .filterIsInstance<RecyclerView>().single().adapter as BaseDynamicListUi<PinyinCustomPhrase>
+
+    private fun withStorage(block: (MainActivity) -> Unit) {
+        val connection = FcitxDaemon.connect(CLIENT)
+        runBlocking {
+            connection.runOnReady { Unit }
+            CustomPhraseManager.awaitPendingSave()
+        }
+        val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
+        val storageRoot = context.getExternalFilesDir(null) ?: context.filesDir
+        val root = File(storageRoot, "data/pinyin")
+        val file = File(root, "customphrase")
+        val original = file.takeIf { it.isFile }?.readBytes()
+        val originalItems: List<PinyinCustomPhrase> = CustomPhraseManager.load()?.toList().orEmpty()
+        val configSnapshots = listOf("config/profile", "config/conf/pinyin.conf",
+            "config/conf/pinyin/pinyin.conf").associate { path ->
+            val configFile = File(storageRoot, path)
+            configFile to configFile.takeIf { it.isFile }?.readBytes()
+        }
+        val (enabled, active) = runBlocking {
+            connection.runOnReady {
+                val original = enabledIme().map { it.uniqueName }
+                val current = currentIme().uniqueName
+                setEnabledIme((original + listOf("keyboard-us", "pinyin")).distinct().toTypedArray())
+                original to current
+            }
+        }
+        val pins = listOf("candidate-pins", "compact-pins").associateWith { name ->
+            File(root, name).takeIf { it.isFile }?.readBytes()
+        }
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        try {
+            instrumentation.waitForIdleSync()
+            block(activity)
+            runBlocking { CustomPhraseManager.awaitPendingSave() }
+            assertFalse("Latest snapshot did not reach disk and engine", CustomPhraseManager.hasPendingChanges())
+            val savedFile = file.readText()
+            CustomPhraseManager.load().orEmpty().forEach { item ->
+                assertTrue("Missing saved key ${item.key}", savedFile.contains("${item.key},"))
+            }
+            pins.forEach { (name, bytes) ->
+                assertArrayEquals(name, bytes, File(root, name).takeIf { it.isFile }?.readBytes())
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            instrumentation.waitForIdleSync()
+            runBlocking { CustomPhraseManager.awaitPendingSave() }
+            try {
+                // Restore the manager's pending view before restoring the original serialization.
+                runBlocking { assertTrue(CustomPhraseManager.save(originalItems.toTypedArray()).await()) }
+            } finally {
+                try {
+                    connection.runImmediately {
+                        activate(CONTEXT_UID, CLIENT)
+                        reset()
+                        setEnabledIme(enabled.toTypedArray())
+                        if (active in enabled) activateIme(active)
+                        focus(false)
+                        deactivate(CONTEXT_UID)
+                        saveNonRimeState()
+                    }
+                } finally {
+                    try {
+                        if (original == null) {
+                            if (file.exists()) assertTrue(file.delete())
+                        } else file.writeBytes(original)
+                        configSnapshots.forEach { (configFile, bytes) ->
+                            if (bytes == null) {
+                                if (configFile.exists()) assertTrue(configFile.delete())
+                            } else configFile.writeBytes(bytes)
+                        }
+                        connection.runImmediately {
+                            reloadConfig()
+                            reloadPinyinCustomPhrase()
+                        }
+                    } finally {
+                        FcitxDaemon.disconnect(CLIENT)
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val CLIENT = "PinyinCustomPhrasePersistenceTest"
+        const val CONTEXT_UID = -310202
+    }
+}

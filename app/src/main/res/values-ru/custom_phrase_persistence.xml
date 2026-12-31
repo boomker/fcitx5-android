@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="custom_phrase_save_failed">Не удалось сохранить пользовательские фразы. Изменения сохранены для повторной попытки.</string>
+</resources>

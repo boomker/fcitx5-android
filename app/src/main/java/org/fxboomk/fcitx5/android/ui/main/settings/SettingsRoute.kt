@@ -268,6 +268,9 @@ sealed class SettingsRoute : Parcelable {
     data object PinyinCustomPhrase : SettingsRoute()
 
     @Serializable
+    data class AddPinyinCustomPhrase(val candidateText: String) : SettingsRoute()
+
+    @Serializable
     data class MultiSelect(
         val title: String,
         val addon: String,
@@ -402,6 +405,7 @@ sealed class SettingsRoute : Parcelable {
                 typeMap = mapOf(typeOf<QuickPhraseEdit.Param>() to QuickPhraseEdit.Param.NavType)
             )
             fragment<PinyinCustomPhraseFragment, PinyinCustomPhrase>()
+            fragment<PinyinCustomPhraseFragment, AddPinyinCustomPhrase>()
             fragment<GenericMultiSelectFragment, MultiSelect>()
         }
     }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="custom_phrase_save_failed">ユーザー辞書を保存できませんでした。変更は再試行のため保持されます。</string>
+</resources>

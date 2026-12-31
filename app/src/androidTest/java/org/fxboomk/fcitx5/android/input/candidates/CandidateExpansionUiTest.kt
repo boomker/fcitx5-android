@@ -4,6 +4,7 @@
 package org.fxboomk.fcitx5.android.input.candidates
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -26,6 +27,8 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.allViews
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
+import androidx.fragment.app.DialogFragment
+import androidx.navigation.fragment.NavHostFragment
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexboxLayoutManager
@@ -34,6 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
@@ -86,6 +90,9 @@ import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
+import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
+import org.fxboomk.fcitx5.android.ui.main.MainActivity
+import org.fxboomk.fcitx5.android.ui.main.settings.PinyinCustomPhraseFragment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -782,6 +789,150 @@ class CandidateExpansionUiTest {
             choice = holder.itemView
         }
         session.expectCommit("参", choice)
+    }
+
+    @Test
+    fun horizontalSaveAsCustomPhraseOpensAnEditorThatAcceptsRealImeInput() = checkCandidatePhraseEditor(expanded = false)
+
+    @Test
+    fun expandedSaveAsCustomPhraseOpensAnEditorThatAcceptsRealImeInput() = checkCandidatePhraseEditor(expanded = true)
+
+    private fun checkCandidatePhraseEditor(expanded: Boolean) {
+        val prefs = AppPrefs.getInstance()
+        val originalMode = prefs.candidates.mode.getValue()
+        val originalStyle = prefs.keyboard.expandedCandidateStyle.getValue()
+        try {
+            onMain {
+                prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
+                prefs.keyboard.expandedCandidateStyle.setValue(ExpandedCandidateStyle.Grid)
+            }
+            withEditor { session ->
+                session.type("shi")
+                await("settled candidate row", diagnostics = { session.rowDiagnostics() }) { session.isPinRowReady() }
+                val window = if (expanded) session.expand() else null
+                lateinit var target: CandidateViewHolder
+                var previousTarget: CandidateViewHolder? = null
+                val point = IntArray(2)
+                await("visible candidate for phrase editor") {
+                    target = if (window == null) {
+                        session.visibleHolders().getOrNull(1)
+                    } else {
+                        val list = session.inputView.allViews.filterIsInstance<RecyclerView>()
+                            .firstOrNull { it.adapter === window.adapter }
+                        val panel = session.wm.view.getChildAt(0)
+                        if (list == null || panel == null || panel.translationY != 0f ||
+                            list.isLayoutRequested || list.isAnimating || list.hasPendingAdapterUpdates()) return@await false
+                        list.findViewHolderForAdapterPosition(1) as? CandidateViewHolder
+                    } ?: return@await false
+                    val bounds = Rect()
+                    val view = target.itemView
+                    if (!view.isShown || !view.isLongClickable || !view.getLocalVisibleRect(bounds) ||
+                        bounds != Rect(0, 0, view.width, view.height)) return@await false
+                    val location = IntArray(2).also(view::getLocationOnScreen)
+                    val stable = target === previousTarget && location.contentEquals(point)
+                    previousTarget = target
+                    location.copyInto(point)
+                    stable
+                }
+                val expected = target.candidate.commitText
+                val sourceText = target.text
+                session.connection.runImmediately {
+                    assertNotNull("The displayed candidate must be valid in its own list",
+                        getCandidateActionsIfCurrent(target.idx, sourceText, allowOffPage = expanded))
+                }
+                val before = session.editor.text.toString()
+                val commits = CopyOnWriteArrayList<String>()
+                val observer = session.connection.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.connection.runOnReady { eventFlow }.filterIsInstance<FcitxEvent.CommitStringEvent>()
+                        .collect { commits.add(it.data.text) }
+                }
+                var host: MainActivity? = null
+                val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+                try {
+                    point[0] += target.itemView.width / 2
+                    point[1] += target.itemView.height / 2
+                    val down = SystemClock.uptimeMillis()
+                    touch(down, MotionEvent.ACTION_DOWN, point[0], point[1])
+                    try { SystemClock.sleep(prefs.keyboard.longPressDelay.getValue().toLong() + 350) }
+                    finally { touch(down, MotionEvent.ACTION_UP, point[0], point[1]) }
+                    val label = context.getString(R.string.save_as_custom_phrase)
+                    await("custom phrase menu action for $sourceText") {
+                        val menu = session.ordinaryMenu()?.menu ?: return@await false
+                        menu.getItem(0).title.toString() == sourceText &&
+                            menu.findItem(R.string.save_as_custom_phrase) != null
+                    }
+                    tapMenuAction(label)
+                    host = instrumentation.waitForMonitorWithTimeout(monitor, 10_000) as? MainActivity
+                    val activity = requireNotNull(host) { "Candidate action did not open settings" }
+                    var dialog: AlertDialog? = null
+                    lateinit var key: EditText
+                    await("editable phrase dialog and active real IME") {
+                        val navHost = activity.supportFragmentManager.fragments.filterIsInstance<NavHostFragment>().firstOrNull()
+                        val fragment = navHost?.childFragmentManager?.primaryNavigationFragment as? PinyinCustomPhraseFragment
+                        dialog = fragment?.childFragmentManager?.fragments?.filterIsInstance<DialogFragment>()
+                            ?.firstOrNull()?.dialog as? AlertDialog
+                        val shown = dialog ?: return@await false
+                        key = shown.findViewById(R.id.pinyin_custom_phrase_key_field)
+                        isImeVisibleForEditor(runningService(), key)
+                    }
+                    onMain {
+                        assertEquals(expected, requireNotNull(dialog).findViewById<EditText>(R.id.pinyin_custom_phrase_value_field).text.toString())
+                        assertEquals(before, session.editor.text.toString())
+                        assertEquals("", key.text.toString())
+                        assertTrue("Opening the editor must not commit a candidate: $commits", commits.isEmpty())
+                    }
+                    // Queue behind the IME's pending editor transition, like the language switch key.
+                    lateinit var switch: Job
+                    onMain {
+                        switch = requireNotNull(runningService()).postFcitxJob {
+                            val enabled = enabledIme().map { it.uniqueName }
+                            if ("keyboard-us" !in enabled) setEnabledIme((enabled + "keyboard-us").toTypedArray())
+                            activateIme("keyboard-us")
+                        }
+                    }
+                    await("English IME starts with an empty editor field", diagnostics = {
+                        "code=${key.text}, commits=$commits"
+                    }) {
+                        switch.isCompleted && !switch.isCancelled && key.hasFocus() && key.text.isEmpty() &&
+                            session.connection.runImmediately {
+                                inputMethodEntryCached.uniqueName == "keyboard-us" &&
+                                    inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
+                            }
+                    }
+                    await("English key on the real IME") {
+                        val service = runningService() ?: return@await false
+                        if (!key.hasWindowFocus() || !key.hasFocus() || !service.isInputViewShown ||
+                            service.currentInputEditorInfo?.fieldId != key.id ||
+                            session.connection.runImmediately { inputMethodEntryCached.uniqueName } != "keyboard-us") return@await false
+                        val letter = service.inputView?.allViews?.filterIsInstance<TextKeyView>()?.firstOrNull {
+                            it.isShown && it.isLaidOut && it.isEnabled && it.mainText.text.toString().equals("a", ignoreCase = true)
+                        } ?: return@await false
+                        assertTrue("Changing IMEs must not commit previous input: $commits", commits.isEmpty())
+                        assertTrue(letter.performClick())
+                        true
+                    }
+                    await("real IME text reaches the code field", diagnostics = {
+                        "key=${key.text} field=${runningService()?.currentInputEditorInfo?.fieldId}/${key.id} commits=$commits " +
+                            session.connection.runImmediately { "ime=${currentIme().uniqueName} preedit=${inputPanelCached.preedit} client=$clientPreeditCached" }
+                    }) { key.text.toString().equals("a", ignoreCase = true) }
+                    onMain { assertTrue(requireNotNull(dialog).getButton(AlertDialog.BUTTON_NEGATIVE).performClick()) }
+                    await("cancelled custom phrase editor") { dialog?.isShowing == false }
+                    onMain {
+                        assertEquals(before, session.editor.text.toString())
+                        assertFalse("Cancelling must not commit the source candidate: $commits", expected in commits)
+                    }
+                } finally {
+                    observer.cancel()
+                    instrumentation.removeMonitor(monitor)
+                    onMain { host?.finish() }
+                }
+            }
+        } finally {
+            onMain {
+                prefs.candidates.mode.setValue(originalMode)
+                prefs.keyboard.expandedCandidateStyle.setValue(originalStyle)
+            }
+        }
     }
 
     @Test
@@ -2149,9 +2300,9 @@ class CandidateExpansionUiTest {
                 val enabled = requireNotNull(originalEnabled)
                 if ("pinyin" !in enabled) setEnabledIme(enabled + "pinyin")
                 activateIme("pinyin")
-                setCapFlags(CapabilityFlags(
-                    CapabilityFlag.Preedit, CapabilityFlag.ClientSideInputPanel, CapabilityFlag.Sensitive,
-                ))
+                // Preserve the real editor's focus-out handling when a menu opens another editor.
+                val editorFlags = CapabilityFlags.fromEditorInfo(requireNotNull(activeService.currentInputEditorInfo))
+                setCapFlags(CapabilityFlags(editorFlags.flags or CapabilityFlag.ClientSideInputPanel.flag))
                 setImConfig("pinyin", RawConfig().apply {
                     getOrCreate("SymbolsEnabled").value = "True"
                     getOrCreate("FoldSymbolCandidates").value = "True"

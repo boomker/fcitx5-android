@@ -192,6 +192,128 @@ class CandidateSymbolPopupTest {
     }
 
     @Test
+    fun saveAsCustomPhraseUsesCommitTextWithoutSelectingTheCandidate() {
+        for (expanded in listOf(false, true)) {
+            withSession { session ->
+                session.onMain {
+                    session.connection.actions = emptyArray()
+                    session.connection.candidateText = "X(原词)"
+                    session.input.bindCandidateGesture(
+                        session.anchor, 2, "X(原词)", allowDirectionalActions = !expanded, commitText = "X",
+                        allowOffPage = expanded,
+                    )
+                }
+                session.open()
+                session.releaseAtAnchor()
+                instrumentation.waitForIdleSync()
+                session.onMain {
+                    val menu = requireNotNull(session.menu()).menu
+                    assertEquals("X(原词)", menu.getItem(0).title.toString())
+                    assertTrue(menu.performIdentifierAction(R.string.save_as_custom_phrase, 0))
+                }
+                instrumentation.waitForIdleSync()
+                session.onMain {
+                    val intent = session.launched.single()
+                    @Suppress("DEPRECATION")
+                    val route = intent.getParcelableExtra<org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute>(
+                        MainActivity.EXTRA_SETTINGS_ROUTE
+                    )
+                    assertEquals(org.fxboomk.fcitx5.android.ui.main.settings.SettingsRoute.AddPinyinCustomPhrase("X"), route)
+                    assertTrue(session.connection.triggered.isEmpty())
+                    assertTrue(session.connection.committed.isEmpty())
+                    assertEquals(0, session.clicks)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun saveAsCustomPhraseRejectsAnOldMenuAfterAnotherMenuOpens() = withSession { session ->
+        session.onMain {
+            session.connection.actions = emptyArray()
+            session.connection.candidateText = "你好"
+            session.input.bindCandidateGesture(session.anchor, 2, "你好", allowDirectionalActions = false)
+        }
+        session.open()
+        session.releaseAtAnchor()
+        instrumentation.waitForIdleSync()
+        lateinit var oldMenu: PopupMenu
+        session.onMain {
+            oldMenu = requireNotNull(session.menu())
+            oldMenu.dismiss()
+        }
+        session.open()
+        session.releaseAtAnchor()
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            val currentMenu = requireNotNull(session.menu())
+            assertTrue(currentMenu !== oldMenu)
+            assertTrue(oldMenu.menu.performIdentifierAction(R.string.save_as_custom_phrase, 0))
+        }
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            assertTrue(session.launched.isEmpty())
+            assertTrue(session.connection.triggered.isEmpty())
+            assertTrue(session.connection.committed.isEmpty())
+            assertEquals(0, session.clicks)
+            assertTrue(requireNotNull(session.menu()).menu.performIdentifierAction(R.string.save_as_custom_phrase, 0))
+        }
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            assertEquals(1, session.launched.size)
+            assertTrue(session.connection.triggered.isEmpty())
+            assertTrue(session.connection.committed.isEmpty())
+            assertEquals(0, session.clicks)
+        }
+    }
+
+    @Test
+    fun saveAsCustomPhraseRejectsAStaleCandidate() = withSession { session ->
+        session.onMain {
+            session.connection.actions = emptyArray()
+            session.connection.candidateText = "你好"
+            session.input.bindCandidateGesture(session.anchor, 2, "你好", allowDirectionalActions = false)
+        }
+        session.open()
+        session.releaseAtAnchor()
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            session.connection.candidateText = "您好"
+            requireNotNull(session.menu()).menu.performIdentifierAction(R.string.save_as_custom_phrase, 0)
+        }
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            assertTrue(session.launched.isEmpty())
+            assertTrue(session.connection.triggered.isEmpty())
+            assertEquals(0, session.clicks)
+        }
+    }
+
+    @Test
+    fun saveAsCustomPhraseRejectsAReboundAnchorWhileCheckingTheCandidate() = withSession { session ->
+        session.onMain {
+            session.connection.actions = emptyArray()
+            session.connection.candidateText = "你好"
+            session.input.bindCandidateGesture(session.anchor, 2, "你好")
+        }
+        session.open()
+        session.releaseAtAnchor()
+        instrumentation.waitForIdleSync()
+        val gate = CompletableDeferred<Unit>()
+        session.onMain {
+            session.connection.gate = gate
+            requireNotNull(session.menu()).menu.performIdentifierAction(R.string.save_as_custom_phrase, 0)
+            session.input.bindCandidateGesture(session.anchor, 3, "您好")
+            gate.complete(Unit)
+        }
+        instrumentation.waitForIdleSync()
+        session.onMain {
+            assertTrue(session.launched.isEmpty())
+            assertTrue(session.connection.triggered.isEmpty())
+        }
+    }
+
+    @Test
     fun unicodeRowsAppearForEachCharacterAndAreIncludedInCopyAndCommit() = withSession { session ->
         val context = session.anchor.context
         val characters = listOf("银", "行", "〇", "𠀀", "𳑹", "豈")
@@ -483,11 +605,21 @@ class CandidateSymbolPopupTest {
                     val color = title.getSpans(0, title.length, ForegroundColorSpan::class.java).single()
                     val background = if (theme.isDark) 0xff303030.toInt() else Color.WHITE
                     assertTrue(ColorUtils.calculateContrast(color.foregroundColor, background) >= 4.5)
-                    assertEquals(8, menu.size())
+                    assertEquals(9, menu.size())
                     for (i in 0 until menu.size()) assertNotNull(menu.getItem(i).icon)
                     val labels = (0 until menu.size()).map { menu.getItem(it).title.toString() }
-                    assertTrue(session.anchor.context.getString(R.string.pin_candidate) in labels)
-                    assertTrue(session.anchor.context.getString(R.string.unpin_candidate) in labels)
+                    val context = session.anchor.context
+                    assertEquals(listOf(
+                        "开始",
+                        context.getString(R.string.candidate_card_details),
+                        context.getString(R.string.save_as_custom_phrase),
+                        context.getString(R.string.commit_first_candidate_character),
+                        context.getString(R.string.commit_last_candidate_character),
+                        "Forget candidate",
+                        context.getString(R.string.pin_candidate),
+                        context.getString(R.string.unpin_candidate),
+                        context.getString(R.string.block_candidate)
+                    ), labels)
                     assertFalse("Delete from custom phrase" in labels)
                     popup.dismiss()
                     assertEquals(selected, initial.text.currentTextColor)
@@ -828,9 +960,12 @@ class CandidateSymbolPopupTest {
 
     private inner class Session(activity: MainActivity, theme: Theme) {
         val connection = FakeConnection()
+        val launched = mutableListOf<Intent>()
         private val service = FcitxInputMethodService().apply {
             ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
-                .apply { isAccessible = true }.invoke(this, activity)
+                .apply { isAccessible = true }.invoke(this, object : ContextWrapper(activity) {
+                    override fun startActivity(intent: Intent) { launched += intent }
+                })
             fcitx = connection
         }
         val input = object : BaseInputView(service, connection, theme) {

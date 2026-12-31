@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="save_as_custom_phrase">Save as custom phrase</string>
+    <item name="pinyin_custom_phrase_key_field" type="id" />
+    <item name="pinyin_custom_phrase_order_field" type="id" />
+    <item name="pinyin_custom_phrase_value_field" type="id" />
+</resources>

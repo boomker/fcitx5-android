@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             }
             Intent.ACTION_RUN -> {
                 val route = intent.parcelable<SettingsRoute>(EXTRA_SETTINGS_ROUTE) ?: return
+                if (savedInstanceState != null && route is SettingsRoute.AddPinyinCustomPhrase) return
                 navController.popBackStack(SettingsRoute.Index, false)
                 navController.navigateWithAnim(route)
             }
