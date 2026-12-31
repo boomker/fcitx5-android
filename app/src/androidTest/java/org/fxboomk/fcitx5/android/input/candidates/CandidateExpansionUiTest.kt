@@ -78,6 +78,7 @@ import org.fxboomk.fcitx5.android.input.candidates.horizontal.HorizontalCandidat
 import org.fxboomk.fcitx5.android.input.editing.GestureEditingTestActivity
 import org.fxboomk.fcitx5.android.input.font.FontProviderApi
 import org.fxboomk.fcitx5.android.input.font.FontProviders
+import org.fxboomk.fcitx5.android.input.keyboard.CapsKeyBehavior
 import org.fxboomk.fcitx5.android.input.keyboard.KeyAction
 import org.fxboomk.fcitx5.android.input.keyboard.KeyActionListener
 import org.fxboomk.fcitx5.android.input.keyboard.KeyView
@@ -86,8 +87,11 @@ import org.fxboomk.fcitx5.android.input.keyboard.NumLockState
 import org.fxboomk.fcitx5.android.input.keyboard.NumberKeyboard
 import org.fxboomk.fcitx5.android.input.keyboard.NumberSymbolColumnView
 import org.fxboomk.fcitx5.android.input.keyboard.Shuangpin18Keys
+import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayout
+import org.fxboomk.fcitx5.android.input.keyboard.ShuangpinKeyboardLayouts
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyView
 import org.fxboomk.fcitx5.android.input.keyboard.TextKeyboard
+import org.fxboomk.fcitx5.android.input.popup.PopupComponent
 import org.fxboomk.fcitx5.android.input.wm.InputWindowManager
 import org.fxboomk.fcitx5.android.testing.RequireDefaultImeRule
 import org.fxboomk.fcitx5.android.testing.isImeVisibleForEditor
@@ -978,6 +982,220 @@ class CandidateExpansionUiTest {
         val tap = SystemClock.uptimeMillis()
         touch(tap, MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY())
         touch(tap, MotionEvent.ACTION_UP, bounds.centerX(), bounds.centerY())
+    }
+
+    @Test
+    fun compactBnTapOffersCustomPhraseButPopupLettersStayLiteral() = checkCustomPhraseGestures(compact = true)
+
+    @Test
+    fun fullPinyinUppercaseTapOffersCustomPhraseButPopupLetterStaysLiteral() = checkCustomPhraseGestures(compact = false)
+
+    @Test
+    fun compactHorizontalSwipesMatchOnlyExactCustomPhraseLetters() =
+        checkCustomPhraseGestures(compact = true, swipes = true)
+
+    private fun checkCustomPhraseGestures(compact: Boolean, swipes: Boolean = false) {
+        val ime = if (compact) "shuangpin-xiaohe" else "pinyin"
+        val prefs = AppPrefs.getInstance()
+        val layout = ShuangpinKeyboardLayouts.read(ime)
+        val mode = prefs.candidates.mode.getValue()
+        val uppercase = prefs.keyboard.keepLettersUppercase.getValue()
+        val caps = prefs.keyboard.capsKeyBehavior.getValue()
+        try {
+            onMain {
+                prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
+                prefs.keyboard.keepLettersUppercase.setValue(false)
+                prefs.keyboard.capsKeyBehavior.setValue(CapsKeyBehavior.Default)
+                if (compact) ShuangpinKeyboardLayouts.write(ime, ShuangpinKeyboardLayout.Compact18)
+            }
+            withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", prepare = { connection ->
+                connection.runImmediately {
+                    val enabled = enabledIme().map { it.uniqueName }
+                    if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                    activateIme(ime)
+                    setImConfig(ime, RawConfig().apply {
+                        getOrCreate("PreeditMode").value = "Composing pinyin"
+                        getOrCreate("Prediction").value = "False"
+                    })
+                }
+                await("active $ime") { connection.runImmediately { inputMethodEntryCached.uniqueName } == ime }
+            }) { session ->
+                val storage = context.createDeviceProtectedStorageContext()
+                val phrases = File(storage.getExternalFilesDir(null) ?: storage.filesDir, "data/pinyin/customphrase")
+                val original = phrases.takeIf(File::isFile)?.readBytes()
+                val lower = "小写测试词"
+                val upper = "大写测试词"
+                val longer = "长码测试词"
+                val right = "右滑测试词"
+                val reverse = "反向测试词"
+                val mixed = "混合测试词"
+                val values = setOf(lower, upper, longer, right, reverse, mixed)
+                val label = if (compact) "bn" else "b"
+                fun diagnostics() = "editor=${session.editor.text}, ${session.rowDiagnostics()}, " +
+                    session.connection.runImmediately {
+                        "ime=${currentIme().uniqueName}, client=$clientPreeditCached, panel=${inputPanelCached.preedit}, " +
+                            "candidates=${getCandidates(0, 12).map { it.text }}"
+                    }
+                try {
+                    phrases.parentFile!!.mkdirs()
+                    phrases.writeText("b,1=$lower\nB,1=$upper\nbn,1=$longer\nn,2=$right\nnb,1=$reverse\nbB,1=$mixed\n")
+                    session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                    fun clearInput() {
+                        session.connection.runImmediately { reset() }
+                        await("cleared preedit") {
+                            session.editor.text.isEmpty() && session.connection.runImmediately {
+                                clientPreeditCached.isEmpty() && getCandidates(0, 1).isEmpty()
+                            }
+                        }
+                    }
+                    fun expectPhrases(vararg expected: String) {
+                        await("$label candidates " + expected.toList(), diagnostics = ::diagnostics) {
+                            session.isPinRowReady() && expected.first() in session.visibleTexts() &&
+                                session.editor.text.isNotEmpty() && session.editor.text.toString() ==
+                                session.connection.runImmediately { clientPreeditCached.toString() }
+                        }
+                        val words = session.connection.runImmediately { getCandidates(0, 256).map { it.text } }
+                        assertEquals(expected.toList(), words.filter { it in values })
+                    }
+                    val popupLetters = when {
+                        swipes -> emptyList()
+                        compact -> listOf("B", "b")
+                        else -> listOf("B")
+                    }
+                    for (letter in popupLetters) {
+                        session.pressLetterKey(label, popupLetter = letter)
+                        // A literal-only candidate list need not show a horizontal row.
+                        await("literal $letter from $label popup", diagnostics = ::diagnostics) {
+                            session.editor.text.toString() == letter && session.connection.runImmediately {
+                                clientPreeditCached.toString() == letter && getCandidates(0, 1).isNotEmpty()
+                            }
+                        }
+                        val words = session.connection.runImmediately { getCandidates(0, 256).map { it.text } }
+                        assertTrue("Missing literal $letter in $words", letter in words)
+                        assertFalse("Popup $letter matched a custom phrase in $words", words.any { it in values })
+                        onMain { assertFalse(session.visibleTexts().any { it in values }) }
+                        if (compact && letter == "b") {
+                            session.pressLetterKey(label, swipe = 1)
+                            await("popup b followed by a right swipe", diagnostics = ::diagnostics) {
+                                session.editor.text.toString() == "bn" && session.connection.runImmediately {
+                                    clientPreeditCached.toString() == "bn" && getCandidates(0, 1).isNotEmpty()
+                                }
+                            }
+                            val mixed = session.connection.runImmediately { getCandidates(0, 256).map { it.text } }
+                            assertFalse("Mixed popup matched a custom phrase in $mixed", mixed.any { it in values })
+                        }
+                        clearInput()
+                    }
+                    val expected = when {
+                        swipes -> {
+                            session.pressLetterKey(label, swipe = -1)
+                            expectPhrases(lower)
+                            session.pressLetterKey(label, popupLetter = "B")
+                            await("left swipe followed by uppercase popup", diagnostics = ::diagnostics) {
+                                session.editor.text.toString() == "bB" && session.connection.runImmediately {
+                                    clientPreeditCached.toString() == "bB" && getCandidates(0, 1).isNotEmpty()
+                                }
+                            }
+                            val afterPopup = session.connection.runImmediately { getCandidates(0, 256).map { it.text } }
+                            assertFalse("Popup matched a custom phrase in $afterPopup", afterPopup.any { it in values })
+                            session.pressLetterKey("Backspace")
+                            expectPhrases(lower)
+                            session.pressLetterKey(label, swipe = 1)
+                            expectPhrases(longer)
+                            clearInput()
+                            session.pressLetterKey(label, swipe = 1)
+                            expectPhrases(right)
+                            session.pressLetterKey(label, swipe = -1)
+                            expectPhrases(reverse)
+                            clearInput()
+                            session.pressLetterKey(label)
+                            session.pressLetterKey(label, swipe = 1)
+                            expectPhrases(longer)
+                            clearInput()
+                            session.pressLetterKey(label, swipe = -1)
+                            session.pressLetterKey(label, swipe = 1)
+                            expectPhrases(longer)
+                            longer
+                        }
+                        compact -> {
+                            session.pressLetterKey(label)
+                            expectPhrases(lower, right)
+                            lower
+                        }
+                        else -> {
+                            session.pressLetterKey("Caps")
+                            session.pressLetterKey("B")
+                            expectPhrases(upper)
+                            upper
+                        }
+                    }
+                    session.expectCommit(expected) {
+                        if (!session.isPinRowReady()) return@expectCommit null
+                        session.visibleHolders().firstOrNull { it.text == expected }?.itemView
+                    }
+                } finally {
+                    if (original != null) phrases.writeBytes(original)
+                    else if (phrases.exists()) assertTrue(phrases.delete())
+                    session.connection.runImmediately { reloadPinyinCustomPhrase() }
+                }
+            }
+        } finally {
+            onMain {
+                if (compact) ShuangpinKeyboardLayouts.write(ime, layout)
+                prefs.keyboard.capsKeyBehavior.setValue(caps)
+                prefs.keyboard.keepLettersUppercase.setValue(uppercase)
+                prefs.candidates.mode.setValue(mode)
+            }
+        }
+    }
+
+    private fun UiSession.pressLetterKey(label: String, popupLetter: String? = null, swipe: Int = 0) {
+        var deltaX = 0
+        val point = IntArray(2)
+        fun center(view: View): Boolean {
+            if (!view.isShown || view.width == 0 || view.height == 0) return false
+            view.getLocationOnScreen(point)
+            point[0] += view.width / 2
+            point[1] += view.height / 2
+            return true
+        }
+        await("visible $label key") {
+            val key = inputView.allViews.filterIsInstance<KeyView>().firstOrNull {
+                it.isShown && when (label) {
+                    "Caps" -> it.def.viewId == R.id.button_caps
+                    "Backspace" -> it.def.viewId == R.id.button_backspace
+                    else -> it is TextKeyView && it.mainText.text.toString() == label
+                }
+            }
+            if (key == null || !center(key)) return@await false
+            deltaX = (swipe * key.swipeThresholdX * 1.5f).toInt()
+            true
+        }
+        val down = SystemClock.uptimeMillis()
+        touch(down, MotionEvent.ACTION_DOWN, point[0], point[1])
+        try {
+            if (swipe != 0) {
+                point[0] += deltaX
+                touch(down, MotionEvent.ACTION_MOVE, point[0], point[1])
+            } else if (popupLetter != null) {
+                val defaultChoice = label == "bn" && popupLetter == "B"
+                val popup = InputView::class.java.getDeclaredField("popup").apply { isAccessible = true }
+                    .get(inputView) as PopupComponent
+                await("$popupLetter in $label popup") {
+                    val choice = popup.root.allViews.filterIsInstance<AutoScaleTextView>()
+                        .firstOrNull { it.isShown && it.text.toString() == popupLetter }
+                    val cell = choice?.parent as? View ?: return@await false
+                    if (defaultChoice) return@await cell.width > 0
+                    if (!center(cell)) return@await false
+                    // PopupKeyboardFocusResolver reserves the upper part for the row above.
+                    point[1] += cell.height * 2 / 5
+                    true
+                }
+                if (!defaultChoice) touch(down, MotionEvent.ACTION_MOVE, point[0], point[1])
+            }
+        } finally {
+            touch(down, MotionEvent.ACTION_UP, point[0], point[1])
+        }
     }
 
     @Test
