@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">Add dictionary</string>
+    <string name="remote_dict_local_file">Local file</string>
+    <string name="remote_dict_from_url">Download from URL</string>
+    <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
+    <string name="remote_dict_url_description">Download a .dict, .txt or .scel dictionary (up to 64 MiB). HTTP and HTTPS URLs are supported.</string>
+    <string name="remote_dict_download">Download and add</string>
+    <string name="remote_dict_invalid_url">Enter a valid HTTP or HTTPS URL without a username or password.</string>
+    <string name="remote_dict_network_unavailable">This build does not have permission to access the network. Import a local file instead.</string>
+    <string name="remote_dict_too_large">The dictionary download exceeds the 64 MiB limit.</string>
+    <string name="remote_dict_invalid_content">The downloaded file is not a valid dictionary or contains no valid entries.</string>
+    <string name="remote_dict_download_failed">Could not download the dictionary. Check the URL, network connection and available storage, then try again.</string>
+</resources>

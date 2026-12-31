@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">新增詞庫</string>
+    <string name="remote_dict_local_file">本機檔案</string>
+    <string name="remote_dict_from_url">從 URL 下載</string>
+    <string name="remote_dict_url_hint">https://example.com/詞庫.txt</string>
+    <string name="remote_dict_url_description">下載 .dict、.txt 或 .scel 詞庫，最大 64 MiB。支援 HTTP 和 HTTPS 連結。</string>
+    <string name="remote_dict_download">下載並新增</string>
+    <string name="remote_dict_invalid_url">請輸入有效的 HTTP 或 HTTPS 連結，不可包含使用者名稱或密碼。</string>
+    <string name="remote_dict_network_unavailable">此版本沒有網路存取權限，請透過本機檔案匯入。</string>
+    <string name="remote_dict_too_large">詞庫下載超過 64 MiB 大小限制。</string>
+    <string name="remote_dict_invalid_content">下載的檔案不是有效詞庫，或不包含有效詞條。</string>
+    <string name="remote_dict_download_failed">詞庫下載失敗，請檢查連結、網路連線和可用儲存空間後重試。</string>
+</resources>

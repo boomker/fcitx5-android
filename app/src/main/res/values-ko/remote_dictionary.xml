@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">사전 추가</string>
+    <string name="remote_dict_local_file">로컬 파일</string>
+    <string name="remote_dict_from_url">URL에서 다운로드</string>
+    <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
+    <string name="remote_dict_url_description">.dict, .txt 또는 .scel 사전을 다운로드합니다(최대 64 MiB). HTTP 및 HTTPS URL을 지원합니다.</string>
+    <string name="remote_dict_download">다운로드 및 추가</string>
+    <string name="remote_dict_invalid_url">사용자 이름이나 비밀번호가 없는 올바른 HTTP 또는 HTTPS URL을 입력하세요.</string>
+    <string name="remote_dict_network_unavailable">이 버전에는 네트워크 접근 권한이 없습니다. 로컬 파일을 가져오세요.</string>
+    <string name="remote_dict_too_large">사전 다운로드가 64 MiB 제한을 초과합니다.</string>
+    <string name="remote_dict_invalid_content">다운로드한 파일이 올바른 사전이 아니거나 유효한 항목이 없습니다.</string>
+    <string name="remote_dict_download_failed">사전을 다운로드하지 못했습니다. URL, 네트워크 연결 및 여유 저장 공간을 확인한 후 다시 시도하세요.</string>
+</resources>

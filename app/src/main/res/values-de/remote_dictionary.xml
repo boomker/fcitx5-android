@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">Wörterbuch hinzufügen</string>
+    <string name="remote_dict_local_file">Lokale Datei</string>
+    <string name="remote_dict_from_url">Von URL herunterladen</string>
+    <string name="remote_dict_url_hint">https://example.com/woerterbuch.txt</string>
+    <string name="remote_dict_url_description">Wörterbücher im Format .dict, .txt oder .scel bis 64 MiB herunterladen. HTTP- und HTTPS-Adressen werden unterstützt.</string>
+    <string name="remote_dict_download">Herunterladen und hinzufügen</string>
+    <string name="remote_dict_invalid_url">Eine gültige HTTP- oder HTTPS-Adresse ohne Benutzername oder Passwort eingeben.</string>
+    <string name="remote_dict_network_unavailable">Diese Version hat keinen Netzwerkzugriff. Bitte eine lokale Datei importieren.</string>
+    <string name="remote_dict_too_large">Das Wörterbuch überschreitet die Downloadgrenze von 64 MiB.</string>
+    <string name="remote_dict_invalid_content">Die heruntergeladene Datei ist kein gültiges Wörterbuch oder enthält keine gültigen Einträge.</string>
+    <string name="remote_dict_download_failed">Das Wörterbuch konnte nicht heruntergeladen werden. Bitte Adresse, Netzwerkverbindung und freien Speicher prüfen und erneut versuchen.</string>
+</resources>

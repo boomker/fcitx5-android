@@ -1980,10 +1980,32 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_PinyinDictManager_pinyinDictConv(JNI
     try {
         dict.load(PinyinDictionary::SystemDict, *CString(env, src),
                   mode == JNI_TRUE ? PinyinDictFormat::Binary : PinyinDictFormat::Text);
-        std::ofstream out;
-        out.open(*CString(env, dest), std::ios::out | std::ios::binary);
+        if (mode != JNI_TRUE && dict.trie(PinyinDictionary::SystemDict)->empty()) {
+            throw std::invalid_argument("Dictionary contains no valid entries");
+        }
+        // LibIME copies the stream format to a bufferless ios when exporting text.
+        // An exception mask including badbit would make that copy itself throw.
+        std::ofstream out(*CString(env, dest), std::ios::out | std::ios::binary);
+        if (!out) throw std::ios_base::failure("Cannot open dictionary output");
         dict.save(PinyinDictionary::SystemDict, out,
                   mode == JNI_TRUE ? PinyinDictFormat::Text : PinyinDictFormat::Binary);
+        out.close();
+        if (!out) throw std::ios_base::failure("Cannot write dictionary output");
+    } catch (const std::exception &e) {
+        throwJavaException(env, e.what());
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fxboomk_fcitx5_android_data_pinyin_PinyinDictManager_pinyinDictValidate(JNIEnv *env, jclass clazz, jstring src) {
+    try {
+        libime::PinyinDictionary dict;
+        dict.load(libime::PinyinDictionary::SystemDict, *CString(env, src),
+                  libime::PinyinDictFormat::Binary);
+        if (dict.trie(libime::PinyinDictionary::SystemDict)->empty()) {
+            throw std::invalid_argument("Dictionary contains no valid entries");
+        }
     } catch (const std::exception &e) {
         throwJavaException(env, e.what());
     }

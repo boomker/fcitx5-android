@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">Añadir diccionario</string>
+    <string name="remote_dict_local_file">Archivo local</string>
+    <string name="remote_dict_from_url">Descargar desde URL</string>
+    <string name="remote_dict_url_hint">https://example.com/diccionario.txt</string>
+    <string name="remote_dict_url_description">Descarga un diccionario .dict, .txt o .scel de hasta 64 MiB. Se admiten enlaces HTTP y HTTPS.</string>
+    <string name="remote_dict_download">Descargar y añadir</string>
+    <string name="remote_dict_invalid_url">Introduce una URL HTTP o HTTPS válida sin nombre de usuario ni contraseña.</string>
+    <string name="remote_dict_network_unavailable">Esta versión no tiene permiso para acceder a la red. Importa un archivo local.</string>
+    <string name="remote_dict_too_large">La descarga del diccionario supera el límite de 64 MiB.</string>
+    <string name="remote_dict_invalid_content">El archivo descargado no es un diccionario válido o no contiene entradas válidas.</string>
+    <string name="remote_dict_download_failed">No se pudo descargar el diccionario. Comprueba el enlace, la conexión de red y el espacio disponible, e inténtalo de nuevo.</string>
+</resources>

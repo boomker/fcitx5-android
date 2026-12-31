@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_dict_add_title">Добавить словарь</string>
+    <string name="remote_dict_local_file">Локальный файл</string>
+    <string name="remote_dict_from_url">Скачать по URL</string>
+    <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
+    <string name="remote_dict_url_description">Скачайте словарь .dict, .txt или .scel размером до 64 МиБ. Поддерживаются ссылки HTTP и HTTPS.</string>
+    <string name="remote_dict_download">Скачать и добавить</string>
+    <string name="remote_dict_invalid_url">Введите корректный URL HTTP или HTTPS без имени пользователя и пароля.</string>
+    <string name="remote_dict_network_unavailable">У этой версии нет разрешения на доступ к сети. Импортируйте локальный файл.</string>
+    <string name="remote_dict_too_large">Размер загружаемого словаря превышает 64 МиБ.</string>
+    <string name="remote_dict_invalid_content">Скачанный файл не является допустимым словарём или не содержит допустимых записей.</string>
+    <string name="remote_dict_download_failed">Не удалось скачать словарь. Проверьте ссылку, подключение к сети и свободное место, затем повторите попытку.</string>
+</resources>

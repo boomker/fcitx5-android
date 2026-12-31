@@ -51,28 +51,25 @@ object PinyinDictManager {
     }
 
     fun importFromFile(file: File): Result<LibIMEDictionary> = runCatching {
+        val name = PinyinDictionaryTransfer.dictionaryName(file.name)
+        if (builtinPinyinDictDir.resolve("$name.dict").exists()) {
+            throw PinyinDictionaryTransfer.DuplicateDictionaryException()
+        }
         val raw =
             PinyinDictionary.new(file) ?: errorArg(R.string.exception_dict_filename, file.path)
-        // convert to libime format in dictionaries dir
-        // preserve original file name
-        val new = raw.toLibIMEDictionary(
-            File(
-                pinyinDicDir,
-                file.nameWithoutExtension + ".${PinyinDictionary.Type.LibIME.ext}"
-            )
-        )
+        val installed = PinyinDictionaryTransfer.install(pinyinDicDir, file.name) {
+            if (raw is LibIMEDictionary) pinyinDictValidate(file.absolutePath)
+            raw.toLibIMEDictionary(it)
+        }
+        val new = LibIMEDictionary(installed)
         Timber.d("Converted $raw to $new")
         new
     }
 
-    fun importFromInputStream(stream: InputStream, name: String): Result<LibIMEDictionary> {
-        val tempFile = File(appContext.cacheDir, name)
-        tempFile.outputStream().use {
-            stream.copyTo(it)
+    fun importFromInputStream(stream: InputStream, name: String): Result<LibIMEDictionary> = runCatching {
+        PinyinDictionaryTransfer.withInput(appContext.cacheDir, name, stream) {
+            importFromFile(it).getOrThrow()
         }
-        val new = importFromFile(tempFile)
-        tempFile.delete()
-        return new
     }
 
     fun sougouDictConv(src: String, dest: String) {
@@ -89,6 +86,9 @@ object PinyinDictManager {
 
     @JvmStatic
     external fun pinyinDictConv(src: String, dest: String, mode: Boolean)
+
+    @JvmStatic
+    private external fun pinyinDictValidate(src: String)
 
     const val MODE_BIN_TO_TXT = true
     const val MODE_TXT_TO_BIN = false
