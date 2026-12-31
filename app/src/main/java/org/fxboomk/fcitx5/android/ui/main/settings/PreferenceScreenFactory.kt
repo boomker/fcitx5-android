@@ -362,7 +362,7 @@ object PreferenceScreenFactory {
 
         fun pinyinDictionary() = Preference(context).apply {
             setOnPreferenceClickListener {
-                navigate(SettingsRoute.PinyinDict(""))
+                navigate(SettingsRoute.PinyinDict())
             }
         }
 
@@ -393,7 +393,7 @@ object PreferenceScreenFactory {
 
         fun listPreference(subtype: ConfigType<*>): Preference = object : Preference(context) {
             override fun onClick() {
-                navigate(SettingsRoute.ListConfig(cfg ?: RawConfig(), descriptor))
+                navigate(SettingsRoute.ListConfig(cfg ?: RawConfig(), descriptor, title?.toString()))
                 fragmentManager.setFragmentResultListener(
                     descriptor.name,
                     fragmentManager.primaryNavigationFragment!!

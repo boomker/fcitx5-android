@@ -157,7 +157,7 @@ class ListFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.setToolbarTitle(descriptor.description ?: descriptor.name)
+        viewModel.setToolbarTitle(args.params.title ?: descriptor.description ?: descriptor.name)
     }
 
     override fun onStop() {

@@ -204,6 +204,14 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                         preferenceFragmentManager.primaryNavigationFragment
                             ?.navigateWithAnim(SettingsRoute.BlockedWords(uniqueName))
                     })
+                    val count = preferenceScreen.preferenceCount
+                    if (count > 1) {
+                        val blockedWords = preferenceScreen.getPreference(count - 1)
+                        val previous = preferenceScreen.getPreference(count - 2)
+                        val previousOrder = previous.order
+                        previous.order = blockedWords.order
+                        blockedWords.order = previousOrder
+                    }
                 }
             }
             onPreferenceScreenReady()

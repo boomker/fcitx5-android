@@ -13,6 +13,8 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.provider.Settings
 import android.view.View
 import android.view.animation.LinearInterpolator
 import androidx.preference.Preference
@@ -21,6 +23,7 @@ import androidx.preference.PreferenceGroup
 import androidx.recyclerview.widget.RecyclerView
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.utils.CollapsiblePreferenceCategory
+import org.fxboomk.fcitx5.android.utils.getGlobalSettings
 import splitties.resources.styledColor
 import kotlin.math.roundToInt
 
@@ -173,8 +176,30 @@ object PreferenceScrollHelper {
         // The drawable draws itself relative to its own bounds, always use the current
         // size of the view so that it is never drawn with an empty area.
         highlight.setBounds(0, 0, view.width, view.height)
-        highlight.alpha = 0
+        val shouldAnimate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ValueAnimator.areAnimatorsEnabled()
+        } else {
+            getGlobalSettings<Float>(Settings.Global.ANIMATOR_DURATION_SCALE) > 0f
+        }
+        highlight.alpha = if (shouldAnimate) 0 else 255
         view.overlay.add(highlight)
+        if (!shouldAnimate) {
+            // Keep the navigation cue visible when the system disables animations.
+            val removal = object : Runnable, View.OnAttachStateChangeListener {
+                override fun run() {
+                    view.removeCallbacks(this)
+                    view.removeOnAttachStateChangeListener(this)
+                    view.overlay.remove(highlight)
+                }
+
+                override fun onViewAttachedToWindow(v: View) = Unit
+
+                override fun onViewDetachedFromWindow(v: View) = run()
+            }
+            view.addOnAttachStateChangeListener(removal)
+            view.postDelayed(removal, HIGHLIGHT_DURATION_MS)
+            return
+        }
         ValueAnimator.ofInt(0, 255, 255, 0).apply {
             duration = HIGHLIGHT_DURATION_MS
             interpolator = LinearInterpolator()

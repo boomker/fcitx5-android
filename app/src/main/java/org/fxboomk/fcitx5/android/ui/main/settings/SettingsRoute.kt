@@ -191,7 +191,11 @@ sealed class SettingsRoute : Parcelable {
     data class ListConfig(val params: Params) : SettingsRoute() {
         @Parcelize
         @Serializable
-        data class Params(val cfg: RawConfig, val desc: ConfigDescriptor<*, *>) : Parcelable {
+        data class Params(
+            val cfg: RawConfig,
+            val desc: ConfigDescriptor<*, *>,
+            val title: String? = null
+        ) : Parcelable {
             companion object {
                 // https://developer.android.com/guide/navigation/design/kotlin-dsl#custom-types
                 val NavType = object : NavType<Params>(isNullableAllowed = false) {
@@ -216,7 +220,8 @@ sealed class SettingsRoute : Parcelable {
             }
         }
 
-        constructor(cfg: RawConfig, desc: ConfigDescriptor<*, *>) : this(Params(cfg, desc))
+        constructor(cfg: RawConfig, desc: ConfigDescriptor<*, *>, title: String? = null) :
+            this(Params(cfg, desc, title))
 
         val desc: ConfigDescriptor<*, *>
             get() = params.desc
