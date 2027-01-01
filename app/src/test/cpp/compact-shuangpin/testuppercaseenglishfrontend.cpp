@@ -1716,6 +1716,57 @@ static void runTest(bool reload) {
         FCITX_ASSERT(expanded.size() == 2 && expanded[0].text == first && expanded[1].text == second);
         commit(expanded[1].nativeIndex, second);
       }
+      // A spelling replaced by a follower remains an anchor for other codes
+      // that match the same compact input. Defer the entire chain together.
+      for (const auto *chain : {"beat,auto=bear\nbear,auto=熊\n",
+                                "bear,auto=熊\nbeat,auto=bear\n"}) {
+        for (int quota : {-1, 0}) {
+          configure(true, quota);
+          replace("");
+          typeBwar();
+          const auto first = ic->inputPanel().candidateList()->candidate(0).text().toString();
+          replace(chain);
+          typeBwar();
+          const auto words = frontend.getCandidates(0, 512);
+          const auto beat = std::ranges::find(words, "beat", &CandidateEntity::text);
+          FCITX_ASSERT(std::distance(beat, words.end()) >= 3 &&
+                       beat[1].text == "bear" && beat[2].text == "熊") << textList(words);
+          const auto initial = frontend.getCandidateViewportSnapshot(6, true);
+          if (!quota) {
+            for (const auto *word : {"beat", "bear", "熊"})
+              FCITX_ASSERT(!contains(initial.candidates, word));
+          }
+          commits.clear();
+          press(FcitxKey_space);
+          FCITX_ASSERT(commits == std::vector<std::string>{first}) << commits << first;
+          commits.clear();
+          if (!quota) continue;
+          for (int offset : {1, 2}) {
+            typeBwar();
+            const int split = beat->nativeIndex + offset;
+            const auto snapshot = frontend.getCandidateViewportSnapshot(split, true);
+            std::vector<int> visible;
+            for (int i = 0; i < split; ++i) visible.push_back(i);
+            FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(snapshot.revision, split, visible, -1));
+            const auto list = ic->inputPanel().candidateList();
+            list->toPageable()->next();
+            const auto expanded = frontend.getExpandedCandidates(split, 3 - offset, split, {}, visible);
+            FCITX_ASSERT(expanded.size() == 3 - offset && list->size() >= 3 - offset);
+            for (int i = 0; i < 3 - offset; ++i) {
+              FCITX_ASSERT(list->candidate(i).text().toString() == beat[offset + i].text);
+              FCITX_ASSERT(expanded[i].text == beat[offset + i].text);
+            }
+            commit(expanded.back().nativeIndex, "熊");
+          }
+        }
+      }
+      configure(true, -1);
+      replace("beat,auto=bear\nbear,auto=beat\n");
+      typeBwar();
+      const auto cycle = complete();
+      FCITX_ASSERT(std::ranges::count(cycle, "bear") == 1 && std::ranges::count(cycle, "beat") == 1);
+      typeBwar();
+      FCITX_ASSERT(complete() == cycle);
       replace("beat,auto=节拍\n");
       typeBwar(); // Group representatives bwar match the actual dictionary code beat.
       auto compact = frontend.getCandidates(0, 512);
