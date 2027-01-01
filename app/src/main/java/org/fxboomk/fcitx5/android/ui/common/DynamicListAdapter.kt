@@ -185,6 +185,25 @@ abstract class DynamicListAdapter<T>(
     }
 
     @SuppressLint("NotifyDataSetChanged")
+    internal fun addItemsBatch(indexed: List<Pair<Int, T>>) {
+        if (indexed.isEmpty()) return
+        // deleteSelected reports descending positions. Merge once instead of shifting the tail per row.
+        val ordered = indexed.asReversed()
+        val restored = ArrayList<T>(_entries.size + indexed.size)
+        val kept = _entries.iterator()
+        for ((index, item) in ordered) {
+            while (restored.size < index && kept.hasNext()) restored.add(kept.next())
+            restored.add(item)
+        }
+        while (kept.hasNext()) restored.add(kept.next())
+        _entries.clear()
+        _entries.addAll(restored)
+        notifyDataSetChanged()
+        listener?.onItemAddedBatch(ordered)
+        mainViewModel?.toolbarButton?.value = ButtonMode.EDIT
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
     @CallSuper
     open fun exitMultiSelect() {
         mainViewModel?.let {

@@ -142,6 +142,10 @@ abstract class BaseDynamicListUi<T>(
                 }
             }
 
+            override fun onItemAddedBatch(indexed: List<Pair<Int, T>>) {
+                updateFAB()
+            }
+
             override fun onItemRemoved(idx: Int, item: T) {
                 updateFAB()
                 showSnackbar(ctx.getString(R.string.removed_x, showEntry(item))) {
@@ -160,9 +164,7 @@ abstract class BaseDynamicListUi<T>(
             override fun onItemRemovedBatch(indexed: List<Pair<Int, T>>) {
                 updateFAB()
                 showSnackbar(ctx.getString(R.string.removed_n_items, indexed.size)) {
-                    indexed.sortedBy { it.first }.forEach {
-                        addItem(it.first, it.second)
-                    }
+                    addItemsBatch(indexed)
                 }
             }
         })

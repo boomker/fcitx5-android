@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
@@ -46,6 +47,7 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
     private val viewModel: MainViewModel by activityViewModels()
 
     private lateinit var ui: BaseDynamicListUi<PinyinCustomPhrase>
+    private var loadJob: Job? = null
 
     private var savedItems = emptyList<PinyinCustomPhrase>()
     private var queuedItems: List<PinyinCustomPhrase>? = null
@@ -63,10 +65,9 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        savedItems = CustomPhraseManager.load()?.toList().orEmpty()
         queuedItems = null
         ++saveRevision
-        return FrameLayout(requireContext()).apply { addView(createList(savedItems)) }
+        return FrameLayout(requireContext())
     }
 
     private fun createList(initialEntries: List<PinyinCustomPhrase>): View {
@@ -76,6 +77,7 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
             initialEntries,
             enableOrder = true,
             initCheckBox = { entry ->
+                setOnCheckedChangeListener(null)
                 isChecked = entry.enabled
                 setOnCheckedChangeListener { _, checked ->
                     ui.updateItem(ui.indexItem(entry), entry.copyEnabled(checked))
@@ -117,6 +119,15 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        viewModel.toolbarButton.value = ButtonMode.NONE
+        loadJob = viewLifecycleOwner.lifecycleScope.launch {
+            savedItems = withContext(Dispatchers.IO) { CustomPhraseManager.load()?.toList().orEmpty() }
+            (view as FrameLayout).addView(createList(savedItems))
+            bindEditor(savedInstanceState == null)
+        }
+    }
+
+    private fun bindEditor(firstCreation: Boolean) {
         // Restored dialogs have no captured callback; match the original entry, not a stale index.
         childFragmentManager.setFragmentResultListener(PinyinCustomPhraseEditorDialog.RESULT, viewLifecycleOwner) { _, result ->
             val item = PinyinCustomPhraseEditorDialog.phrase(result)
@@ -128,7 +139,7 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
                 if (index >= 0 && original != item) ui.updateItem(index, item)
             }
         }
-        if (savedInstanceState == null) {
+        if (firstCreation) {
             arguments?.getString("candidateText")?.takeIf { it.isNotEmpty() }?.let { candidate ->
                 showPhraseEditor(getString(R.string.add), PinyinCustomPhrase("", 1, candidate), editing = false) {
                     ui.addItem(item = it)
@@ -165,6 +176,7 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
     }
 
     internal fun importFile(uri: Uri) = viewLifecycleOwner.lifecycleScope.launch {
+        loadJob?.join()
         val context = requireContext()
         val existing = ui.entries.toList()
         val (added, skipped) = try {
@@ -204,6 +216,7 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
     }
 
     internal fun exportFile(uri: Uri) = viewLifecycleOwner.lifecycleScope.launch {
+        loadJob?.join()
         val context = requireContext()
         val snapshot = ui.entries.toList()
         val message = try {
@@ -244,6 +257,10 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         saveConfig()
     }
 
+    override fun onItemAddedBatch(indexed: List<Pair<Int, PinyinCustomPhrase>>) {
+        saveConfig()
+    }
+
     override fun onItemRemoved(idx: Int, item: PinyinCustomPhrase) {
         saveConfig()
     }
@@ -280,13 +297,16 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
     }
 
     override fun onStop() {
-        saveConfig()
-        ui.exitMultiSelect()
+        if (loadJob?.isCompleted == true && this::ui.isInitialized) {
+            saveConfig()
+            ui.exitMultiSelect()
+        }
         super.onStop()
     }
 
     override fun onDestroyView() {
-        ui.removeItemChangedListener()
+        if (this::ui.isInitialized) ui.removeItemChangedListener()
+        loadJob = null
         super.onDestroyView()
     }
 

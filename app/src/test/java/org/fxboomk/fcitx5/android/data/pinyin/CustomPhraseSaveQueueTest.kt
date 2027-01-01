@@ -21,6 +21,33 @@ class CustomPhraseSaveQueueTest {
     private val retained = PinyinCustomPhrase("other", -1, "保留禁用项")
 
     @Test
+    fun blockedColdReadDoesNotBlockEditingOrPublishAnOlderSnapshot() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val disk = AtomicReference(arrayOf(retained))
+        val observed = CompletableDeferred<List<PinyinCustomPhrase>>()
+        val queue = CustomPhraseSaveQueue(scope, {
+            val old = disk.get()
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            old
+        }, { disk.set(it); true }, {}, { throw AssertionError(it) })
+        try {
+            scope.launch { observed.complete(queue.load()!!.toList()) }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val saved = CompletableDeferred<Boolean>()
+            scope.launch { saved.complete(queue.save(arrayOf(phrase)).await()) }
+            assertTrue(withTimeout(2_000) { saved.await() })
+            release.countDown()
+            assertEquals(listOf(phrase), withTimeout(5_000) { observed.await() })
+        } finally {
+            release.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun blockedIoKeepsLatestSnapshotReadableAndSerializesDeleteAfterAdd() = runBlocking {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)

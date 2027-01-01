@@ -13,6 +13,10 @@ interface OnItemChangedListener<T> {
 
     fun onItemAdded(idx: Int, item: T) {}
 
+    fun onItemAddedBatch(indexed: List<Pair<Int, T>>) {
+        indexed.forEach { (idx, item) -> onItemAdded(idx, item) }
+    }
+
     fun onItemRemoved(idx: Int, item: T) {}
 
     fun onItemUpdated(idx: Int, old: T, new: T) {}
@@ -38,6 +42,11 @@ interface OnItemChangedListener<T> {
                 override fun onItemAdded(idx: Int, item: T) {
                     l1.onItemAdded(idx, item)
                     l2.onItemAdded(idx, item)
+                }
+
+                override fun onItemAddedBatch(indexed: List<Pair<Int, T>>) {
+                    l1.onItemAddedBatch(indexed)
+                    l2.onItemAddedBatch(indexed)
                 }
 
                 override fun onItemRemoved(idx: Int, item: T) {

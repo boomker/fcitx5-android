@@ -21,8 +21,16 @@ internal class CustomPhraseSaveQueue(
     private var revision = 0L
     private var tail: Deferred<Boolean>? = null
 
-    fun load(): Array<PinyinCustomPhrase>? = synchronized(lock) {
-        pending?.copyOf() ?: read()
+    fun load(): Array<PinyinCustomPhrase>? {
+        while (true) {
+            val version = synchronized(lock) {
+                pending?.let { return it.copyOf() }
+                revision
+            }
+            val loaded = read()
+            // A save can start and finish during the native read. Retry even if pending is clear.
+            synchronized(lock) { if (revision == version) return loaded }
+        }
     }
 
     fun hasPendingChanges(): Boolean = synchronized(lock) { pending != null }

@@ -24,6 +24,7 @@ import org.fxboomk.fcitx5.android.data.pinyin.CustomPhraseManager
 import org.fxboomk.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase
 import org.fxboomk.fcitx5.android.ui.common.BaseDynamicListUi
 import org.fxboomk.fcitx5.android.ui.common.DynamicListAdapter
+import org.fxboomk.fcitx5.android.ui.common.OnItemChangedListener
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,8 +52,8 @@ class PinyinCustomPhrasePersistenceTest {
             assertEquals(prefixControl.value, awaitCandidates("HTTZ").first().text)
             reset()
         }
+        val fragment = attach(activity)
         instrumentation.runOnMainSync {
-            val fragment = attach(activity)
             val list = list(fragment)
             list.removeItem(list.entries.indexOf(phrase))
             assertTrue(fragment.isResumed)
@@ -91,8 +92,8 @@ class PinyinCustomPhrasePersistenceTest {
     @Test
     fun rapidEditsAndImmediateDestroyKeepTheFinalSnapshot() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        val fragment = attach(activity)
         instrumentation.runOnMainSync {
-            val fragment = attach(activity)
             val list = list(fragment)
             list.addItem(item = phrase)
             assertTrue(CustomPhraseManager.load()!!.contains(phrase))
@@ -111,16 +112,28 @@ class PinyinCustomPhrasePersistenceTest {
     @Test
     fun undoAndBatchDeletionSaveWithoutLeavingThePage() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(phrase, retained)).await()) }
-        lateinit var fragment: PinyinCustomPhraseFragment
+        val fragment = attach(activity)
         lateinit var removedMessage: String
+        var restoredSingles = 0
+        var restoredBatches = 0
         instrumentation.runOnMainSync {
-            fragment = attach(activity)
-            removedMessage = activity.getString(R.string.removed_x, list(fragment).showEntry(phrase))
-            list(fragment).removeItem(list(fragment).entries.indexOf(phrase))
+            val adapter = list(fragment)
+            adapter.addOnItemChangedListener(object : OnItemChangedListener<PinyinCustomPhrase> {
+                override fun onItemAdded(idx: Int, item: PinyinCustomPhrase) {
+                    restoredSingles++
+                }
+
+                override fun onItemAddedBatch(indexed: List<Pair<Int, PinyinCustomPhrase>>) {
+                    restoredBatches++
+                }
+            })
+            removedMessage = activity.getString(R.string.removed_x, adapter.showEntry(phrase))
+            adapter.removeItem(adapter.entries.indexOf(phrase))
             assertEquals(listOf(retained), list(fragment).entries)
         }
         assertPersisted(listOf(retained))
         clickUndo(activity, removedMessage)
+        assertEquals("Single undo must keep its own callback", 1, restoredSingles)
         instrumentation.runOnMainSync { assertEquals(listOf(phrase, retained), list(fragment).entries) }
         assertPersisted(listOf(phrase, retained))
         instrumentation.runOnMainSync { list(fragment).enterMultiSelect(activity.onBackPressedDispatcher) }
@@ -162,9 +175,31 @@ class PinyinCustomPhrasePersistenceTest {
         }
         assertPersisted(emptyList())
         clickUndo(activity, activity.getString(R.string.removed_n_items, 2))
+        assertEquals("Undo should restore the selection through one batch callback", 1, restoredBatches)
+        assertEquals("Batch undo must not send more single callbacks", 1, restoredSingles)
         instrumentation.runOnMainSync { assertEquals(listOf(phrase, retained), list(fragment).entries) }
         assertEquals(setOf(phrase, retained), CustomPhraseManager.load()!!.toSet())
         assertPersisted(listOf(phrase, retained))
+    }
+
+    @Test
+    fun restoringManyInterleavedRowsQueuesOneSaveAndKeepsOrder() = withStorage { activity ->
+        val all = List(1024) { phrase.copy(order = it + 1, value = "词组$it") }
+        val kept = all.filterIndexed { index, _ -> index % 2 != 0 }
+        val removed = all.indices.reversed().filter { it % 2 == 0 }.map { it to all[it] }
+        runBlocking { assertTrue(CustomPhraseManager.save(kept.toTypedArray()).await()) }
+        val fragment = attach(activity)
+        instrumentation.runOnMainSync {
+            val revision = fragment.javaClass.getDeclaredField("saveRevision").apply { isAccessible = true }
+            val before = revision.getLong(fragment)
+            val adapter = list(fragment)
+            assertEquals(kept, adapter.entries)
+            adapter.addItemsBatch(removed)
+            assertEquals(before + 1, revision.getLong(fragment))
+            assertEquals(all, adapter.entries)
+            assertEquals(all, CustomPhraseManager.load()!!.toList())
+        }
+        assertPersisted(all)
     }
 
     private fun clickUndo(activity: MainActivity, expectedMessage: String) {
@@ -204,15 +239,21 @@ class PinyinCustomPhrasePersistenceTest {
     @Test
     fun recreatedViewLoadsTheLastSavedListInsteadOfTheConstructorSnapshot() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        val fragment = attach(activity)
         instrumentation.runOnMainSync {
-            val fragment = attach(activity)
             list(fragment).addItem(item = phrase)
             activity.supportFragmentManager.beginTransaction().detach(fragment).commitNow()
             activity.supportFragmentManager.beginTransaction().attach(fragment).commitNow()
+        }
+        awaitList(fragment)
+        instrumentation.runOnMainSync {
             assertTrue(list(fragment).entries.contains(phrase))
             list(fragment).removeItem(list(fragment).entries.indexOf(phrase))
             activity.supportFragmentManager.beginTransaction().detach(fragment).commitNow()
             activity.supportFragmentManager.beginTransaction().attach(fragment).commitNow()
+        }
+        awaitList(fragment)
+        instrumentation.runOnMainSync {
             assertEquals(listOf(retained), list(fragment).entries)
             activity.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
             assertEquals(listOf(retained), CustomPhraseManager.load()!!.toList())
@@ -222,8 +263,7 @@ class PinyinCustomPhrasePersistenceTest {
     @Test
     fun autoFollowHintStaysAboveTheEmptyAndImportedList() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(emptyArray()).await()) }
-        lateinit var fragment: PinyinCustomPhraseFragment
-        instrumentation.runOnMainSync { fragment = attach(activity) }
+        val fragment = attach(activity)
 
         fun checkHint(expected: List<PinyinCustomPhrase>) {
             awaitUi("Auto-follow hint and list were not laid out for $expected") {
@@ -264,8 +304,7 @@ class PinyinCustomPhrasePersistenceTest {
     @Test
     fun fileImportIsAtomicPreservesDisabledEntriesAndReloadsEngine() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
-        lateinit var fragment: PinyinCustomPhraseFragment
-        instrumentation.runOnMainSync { fragment = attach(activity) }
+        val fragment = attach(activity)
         val file = File.createTempFile("customphrase", ".txt", activity.cacheDir)
         val uri = Uri.fromFile(file)
         fun runAndWait(action: (Uri) -> Job) {
@@ -321,11 +360,18 @@ class PinyinCustomPhrasePersistenceTest {
     }
 
     private fun attach(activity: MainActivity): PinyinCustomPhraseFragment {
-        val container = FrameLayout(activity).apply { id = View.generateViewId() }
-        activity.addContentView(container, FrameLayout.LayoutParams(-1, -1))
-        return PinyinCustomPhraseFragment().also {
-            activity.supportFragmentManager.beginTransaction().add(container.id, it).commitNow()
+        val fragment = PinyinCustomPhraseFragment()
+        instrumentation.runOnMainSync {
+            val container = FrameLayout(activity).apply { id = View.generateViewId() }
+            activity.addContentView(container, FrameLayout.LayoutParams(-1, -1))
+            activity.supportFragmentManager.beginTransaction().add(container.id, fragment).commitNow()
         }
+        awaitList(fragment)
+        return fragment
+    }
+
+    private fun awaitList(fragment: PinyinCustomPhraseFragment) = awaitUi("Phrase list did not load") {
+        fragment.requireView().allViews.filterIsInstance<RecyclerView>().any { it.adapter != null }
     }
 
     private suspend fun FcitxAPI.typeCode(code: String) {
