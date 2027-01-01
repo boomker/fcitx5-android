@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">ダウンロードしたファイルは有効な辞書ではないか、有効な項目が含まれていません。</string>
     <string name="remote_dict_download_failed">辞書をダウンロードできませんでした。URL、ネットワーク接続、空き容量を確認して再試行してください。</string>
     <string name="remote_dict_recommended">おすすめの辞書</string>
-    <string name="remote_dict_recommended_description">%1$s からダウンロードして辞書をインポートしますか？プラグインの APK はインストールされません。</string>
+    <string name="remote_dict_recommended_description">%1$s からダウンロードして辞書をインポートしますか？</string>
     <string name="remote_dict_actions">%1$s の辞書操作</string>
     <string name="remote_dict_alias">表示名</string>
     <string name="remote_dict_invalid_alias">制御文字を含まない 120 文字以内の名前を入力してください。</string>

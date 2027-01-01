@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">El archivo descargado no es un diccionario válido o no contiene entradas válidas.</string>
     <string name="remote_dict_download_failed">No se pudo descargar el diccionario. Comprueba el enlace, la conexión de red y el espacio disponible, e inténtalo de nuevo.</string>
     <string name="remote_dict_recommended">Diccionarios recomendados</string>
-    <string name="remote_dict_recommended_description">¿Descargar desde %1$s e importar el diccionario? No se instalará el APK del complemento.</string>
+    <string name="remote_dict_recommended_description">¿Descargar desde %1$s e importar el diccionario?</string>
     <string name="remote_dict_actions">Acciones del diccionario %1$s</string>
     <string name="remote_dict_alias">Alias visible</string>
     <string name="remote_dict_invalid_alias">Usa hasta 120 caracteres sin caracteres de control.</string>

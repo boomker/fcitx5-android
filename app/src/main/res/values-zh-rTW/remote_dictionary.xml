@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">下載的檔案不是有效詞庫，或不包含有效詞條。</string>
     <string name="remote_dict_download_failed">詞庫下載失敗，請檢查連結、網路連線和可用儲存空間後重試。</string>
     <string name="remote_dict_recommended">推薦詞庫</string>
-    <string name="remote_dict_recommended_description">要從 %1$s 下載並匯入詞庫嗎？不會安裝外掛 APK。</string>
+    <string name="remote_dict_recommended_description">要從 %1$s 下載並匯入詞庫嗎？</string>
     <string name="remote_dict_actions">%1$s 的詞庫操作</string>
     <string name="remote_dict_alias">顯示別名</string>
     <string name="remote_dict_invalid_alias">請輸入不含控制字元且不超過 120 個字元的別名。</string>

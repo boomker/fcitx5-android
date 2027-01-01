@@ -20,14 +20,19 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
+import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
+import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadataStore
+import org.fxboomk.fcitx5.android.data.pinyin.RecommendedPinyinDictionary
 import org.fxboomk.fcitx5.android.data.pinyin.dict.LibIMEDictionary
 import org.fxboomk.fcitx5.android.ui.common.DynamicListAdapter
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fxboomk.fcitx5.android.utils.navigateWithAnim
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetAddress
@@ -364,38 +369,174 @@ class PinyinDictionaryNavigationTest {
         }
     }
 
+    private fun recommendations(fragment: PinyinDictionaryFragment, check: (AlertDialog, List<CheckBox>) -> Unit) {
+        chooseImportSource(fragment, 0)
+        await {
+            val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+            val root = dialog.window?.decorView ?: return@await false
+            if (!root.hasWindowFocus()) return@await false
+            val rows = root.allViews.filterIsInstance<CheckBox>().toList()
+            assertEquals(listOf("moegirl", "wikipedia", "wikisource"), rows.map { it.text.toString() })
+            assertTrue(rows.none { it.isChecked })
+            assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+            val description = fragment.getString(R.string.remote_dict_recommended_description, RecommendedPinyinDictionary.REPOSITORY)
+            assertFalse(description.contains("APK"))
+            assertTrue(root.allViews.filterIsInstance<TextView>().any { it.text.toString() == description })
+            check(dialog, rows)
+            true
+        }
+    }
+
     @Test fun openingAndCancellingRecommendationDoesNotStartAnImport() = withActivity { host, nav ->
         onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
         val fragment = awaitDictionary(nav)
-        fun choose(index: Int, expected: String) = await {
-            val list = (field(fragment, "importDialog") as? AlertDialog)?.listView ?: return@await false
-            val row = list.getChildAt(index) ?: return@await false
-            if (!list.hasWindowFocus() || !row.isShown) return@await false
-            assertEquals(expected, list.adapter.getItem(index))
-            assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
-            true
-        }
-        onMain {
-            val fab = fragment.requireView().allViews.filterIsInstance<FloatingActionButton>().single()
-            assertTrue(fab.performClick())
-        }
-        choose(2, host.getString(R.string.remote_dict_recommended))
-        await {
-            val choices = (field(fragment, "importDialog") as? AlertDialog)?.listView ?: return@await false
-            if (!choices.hasWindowFocus()) return@await false
+        recommendations(fragment) { dialog, rows ->
             assertNoImport(fragment, host)
-            assertEquals(listOf("moegirl", "wikipedia", "wikisource"), (0 until choices.adapter.count).map(choices.adapter::getItem))
-            true
-        }
-        choose(0, "moegirl")
-        await {
-            val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
-            if (dialog.window?.decorView?.hasWindowFocus() != true) return@await false
+            val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val available = rows.filter { it.isEnabled }
+            available.firstOrNull()?.let {
+                it.performClick()
+                assertTrue(confirm.isEnabled)
+                it.performClick()
+                assertFalse(confirm.isEnabled)
+            }
+            available.take(2).forEach { it.performClick() }
             assertNoImport(fragment, host)
             assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
-            true
         }
+        instrumentation.waitForIdleSync()
         onMain { assertNoImport(fragment, host) }
+    }
+
+    @Test fun selectedRecommendationsImportOnceAndStayDisabledUntilDeleted() = checkRecommendationBatch(false)
+
+    @Test fun failedRecommendationIsReportedAndDoesNotBlockTheNextSelection() = checkRecommendationBatch(true)
+
+    private fun checkRecommendationBatch(failFirst: Boolean) = withActivity { host, nav ->
+        onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+        val fragment = awaitDictionary(nav)
+        val directory = File(host.noBackupFilesDir, "pinyin-dictionary-metadata")
+        val store = PinyinDictionaryMetadataStore(directory)
+        val existing = PinyinDictManager.listDictionaries().map { it.name }
+        val available = RecommendedPinyinDictionary.entries.filter {
+            it.stableName !in existing && !File(directory, it.stableName).exists()
+        }
+        assumeTrue("Two unused recommendation slots are needed", available.size >= 2)
+        val pair = listOf(available.first(), available.last())
+        val requested = mutableListOf<RecommendedPinyinDictionary>()
+        val created = mutableSetOf<String>()
+        fun remove(name: String) = onMain<Unit> {
+            val list = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+            val adapter = list.adapter as DynamicListAdapter<*>
+            val index = adapter.entries.indexOfFirst { it is LibIMEDictionary && it.name == name }
+            if (index >= 0) adapter.removeItem(index)
+        }
+        try {
+            // Replace only the network loader. Exercise the real conversion, metadata, list and deletion paths.
+            onMain {
+                fragment.recommendedDictionaryLoader = { recommendation, checkCancelled ->
+                    requested += recommendation
+                    checkCancelled()
+                    check(recommendation in pair)
+                    if (failFirst && recommendation == pair.first()) throw java.io.IOException("test failure")
+                    val name = recommendation.stableName
+                    val dictionary = PinyinDictManager.importFromInputStream(
+                        "推荐词库 tui'jian'ci'ku 0\n".byteInputStream(), "$name.txt"
+                    ).getOrThrow()
+                    created += name
+                    val source = PinyinDictionaryMetadata.Source.Recommendation(recommendation.alias, 1, "a".repeat(64))
+                    store.write(name, PinyinDictionaryMetadata(source, recommendation.alias))
+                    dictionary.metadata = store.read(name)
+                    dictionary
+                }
+            }
+            recommendations(fragment) { dialog, rows ->
+                pair.forEach { recommendation ->
+                    val row = rows.single { it.text == recommendation.alias }
+                    assertTrue(row.isEnabled)
+                    row.performClick()
+                    assertTrue(row.isChecked)
+                }
+                assertNoImport(fragment, host)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
+            assertEquals(pair, requested)
+            if (failFirst) {
+                await {
+                    val root = importErrorRoots(host).singleOrNull() ?: return@await false
+                    if (!root.hasWindowFocus()) return@await false
+                    val message = root.findViewById<TextView>(android.R.id.message).text.toString()
+                    assertTrue(message.contains(pair.first().alias))
+                    assertTrue(message.contains(host.getString(R.string.remote_dict_download_failed)))
+                    assertFalse(message.contains(pair.last().alias))
+                    assertTrue(root.findViewById<View>(android.R.id.button1).performClick())
+                    true
+                }
+                await { importErrorRoots(host).isEmpty() }
+            } else onMain { assertTrue(importErrorRoots(host).isEmpty()) }
+            val installed = if (failFirst) pair.drop(1) else pair
+            assertEquals(installed.map { it.stableName }.toSet(), created)
+            recommendations(fragment) { dialog, rows ->
+                available.forEach { entry ->
+                    val row = rows.single { it.text == entry.alias }
+                    assertEquals(entry !in installed, row.isEnabled)
+                }
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            }
+            if (failFirst) return@withActivity
+            val target = pair.last()
+            val alias = "推荐别名_" + System.nanoTime()
+            dictionaryAction(fragment, target.alias, R.string.remote_dict_alias, expectedItems = 2)
+            saveAlias(fragment, alias)
+            await {
+                val actions = fragment.requireView().allViews.singleOrNull {
+                    it.contentDescription == host.getString(R.string.remote_dict_actions, alias)
+                } ?: return@await false
+                val checkbox = (actions.parent as View).allViews.filterIsInstance<CheckBox>()
+                    .singleOrNull { it.isShown && it.isEnabled && it.isChecked } ?: return@await false
+                checkbox.performClick()
+                assertFalse(checkbox.isChecked)
+                true
+            }
+            val disabled = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .single { it.name == target.stableName }
+            assertEquals(alias, disabled.displayName)
+            assertFalse(disabled.isEnabled)
+            recommendations(fragment) { dialog, rows ->
+                assertFalse(rows.single { it.text == target.alias }.isEnabled)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            }
+            dictionaryAction(fragment, alias, R.string.remote_dict_check_update, expectedItems = 2)
+            await {
+                val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+                if (dialog.window?.decorView?.hasWindowFocus() != true) return@await false
+                assertEquals(host.getString(R.string.remote_dict_check_update), dialog.getButton(AlertDialog.BUTTON_POSITIVE).text.toString())
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+                true
+            }
+            remove(target.stableName)
+            assertFalse(disabled.file.exists())
+            assertNull(store.read(target.stableName))
+            recommendations(fragment) { dialog, rows ->
+                val row = rows.single { it.text == target.alias }
+                assertTrue(row.isEnabled)
+                row.performClick()
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
+            assertEquals(pair + target, requested)
+            assertTrue(PinyinDictManager.listDictionaries().any { it.name == target.stableName })
+        } finally {
+            val job = onMain { field(fragment, "importJob") as? Job }
+            job?.cancel()
+            runBlocking { job?.join() }
+            created.forEach { remove(it) }
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name in created }.forEach(PinyinDictManager::delete)
+        }
     }
 
     private fun checkRemoteError(status: Int, expectedMessage: Int) = withActivity { host, nav ->
@@ -422,7 +563,7 @@ class PinyinDictionaryNavigationTest {
         }
     }
 
-    private fun submitUrl(fragment: PinyinDictionaryFragment, url: String) {
+    private fun chooseImportSource(fragment: PinyinDictionaryFragment, index: Int) {
         fun dialog() = field(fragment, "importDialog") as? AlertDialog
         await {
             val fab = fragment.requireView().allViews.filterIsInstance<FloatingActionButton>().singleOrNull()
@@ -432,15 +573,21 @@ class PinyinDictionaryNavigationTest {
         }
         await {
             val choices = dialog()?.listView ?: return@await false
-            val item = choices.getChildAt(1) ?: return@await false
+            val item = choices.getChildAt(index) ?: return@await false
             if (!choices.hasWindowFocus() || !item.isShown || !item.isLaidOut) return@await false
             assertEquals(3, choices.adapter.count)
-            assertEquals(fragment.getString(R.string.remote_dict_from_url), choices.adapter.getItem(1))
-            assertTrue(choices.performItemClick(item, 1, choices.adapter.getItemId(1)))
+            assertEquals(fragment.getString(R.string.remote_dict_recommended), choices.adapter.getItem(0))
+            assertEquals(fragment.getString(R.string.remote_dict_local_file), choices.adapter.getItem(1))
+            assertEquals(fragment.getString(R.string.remote_dict_from_url), choices.adapter.getItem(2))
+            assertTrue(choices.performItemClick(item, index, choices.adapter.getItemId(index)))
             true
         }
+    }
+
+    private fun submitUrl(fragment: PinyinDictionaryFragment, url: String) {
+        chooseImportSource(fragment, 2)
         await {
-            val current = dialog() ?: return@await false
+            val current = field(fragment, "importDialog") as? AlertDialog ?: return@await false
             val root = current.window?.decorView ?: return@await false
             val input = root.allViews.filterIsInstance<EditText>().singleOrNull() ?: return@await false
             val button = current.getButton(AlertDialog.BUTTON_POSITIVE) ?: return@await false

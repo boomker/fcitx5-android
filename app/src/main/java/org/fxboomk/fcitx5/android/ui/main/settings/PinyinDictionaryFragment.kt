@@ -16,6 +16,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -27,6 +29,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,7 @@ import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.reloadPinyinDict
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
+import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata.Source
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryTransfer
 import org.fxboomk.fcitx5.android.data.pinyin.RecommendedPinyinDictionary
 import org.fxboomk.fcitx5.android.data.pinyin.dict.BuiltinDictionary
@@ -55,10 +59,16 @@ import org.fxboomk.fcitx5.android.utils.importErrorDialog
 import org.fxboomk.fcitx5.android.utils.lazyRoute
 import org.fxboomk.fcitx5.android.utils.notificationManager
 import org.fxboomk.fcitx5.android.utils.queryFileName
+import splitties.dimensions.dp
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDictionary> {
+
+    internal var recommendedDictionaryLoader: (RecommendedPinyinDictionary, () -> Unit) -> LibIMEDictionary =
+        { recommendation, checkCancelled ->
+            checkNotNull(PinyinDictManager.importRecommended(recommendation, checkCancelled))
+        }
 
     private val args by lazyRoute<SettingsRoute.PinyinDict>()
 
@@ -197,14 +207,14 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         importDialog = MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.remote_dict_add_title)
             .setItems(arrayOf(
+                getString(R.string.remote_dict_recommended),
                 getString(R.string.remote_dict_local_file),
-                getString(R.string.remote_dict_from_url),
-                getString(R.string.remote_dict_recommended)
+                getString(R.string.remote_dict_from_url)
             )) { _, which ->
                 when (which) {
-                    0 -> launcher.launch("*/*")
-                    1 -> showUrlImportDialog()
-                    2 -> showRecommendations()
+                    0 -> showRecommendations()
+                    1 -> launcher.launch("*/*")
+                    2 -> showUrlImportDialog()
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -259,32 +269,55 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
     }
 
     private fun showRecommendations() {
-        val recommendations = RecommendedPinyinDictionary.entries
-        importDialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.remote_dict_recommended)
-            .setItems(recommendations.map { it.alias }.toTypedArray()) { _, which ->
-                val recommendation = recommendations[which]
-                val installed = ui.entries.filterIsInstance<LibIMEDictionary>().firstOrNull {
-                    it.name == recommendation.stableName &&
-                        (it.metadata?.source as? PinyinDictionaryMetadata.Source.Recommendation)?.id == recommendation.alias
+        val builder = MaterialAlertDialogBuilder(requireContext())
+        val ctx = builder.context
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(TextView(ctx).apply {
+                text = getString(R.string.remote_dict_recommended_description, RecommendedPinyinDictionary.REPOSITORY)
+                setPadding(0, 0, 0, dp(8))
+            })
+        }
+        val choices = RecommendedPinyinDictionary.entries.associateWith { recommendation ->
+            MaterialCheckBox(ctx).apply {
+                text = recommendation.alias
+                minimumHeight = dp(48)
+                isEnabled = ui.entries.none { entry ->
+                    entry is LibIMEDictionary && entry.name == recommendation.stableName &&
+                        (entry.metadata?.source as? Source.Recommendation)?.id == recommendation.alias
                 }
-                if (installed != null) showUpdateConfirmation(installed)
-                else if (hasNetworkPermission()) {
-                    importDialog = MaterialAlertDialogBuilder(requireContext())
-                        .setTitle(recommendation.alias)
-                        .setMessage(getString(R.string.remote_dict_recommended_description, RecommendedPinyinDictionary.REPOSITORY))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.remote_dict_download) { _, _ ->
-                            importDictionary(recommendation.alias, remote = true) {
-                                val jobContext = currentCoroutineContext()
-                                PinyinDictManager.importRecommended(recommendation, { jobContext.ensureActive() })
-                            }
-                        }
-                        .show()
+                content.addView(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        }
+        val dialog = builder.setTitle(R.string.remote_dict_recommended)
+            .setView(ScrollView(ctx).apply { addView(content) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.remote_dict_download, null)
+            .create()
+        dialog.setOnShowListener {
+            val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            confirm.isEnabled = false
+            choices.values.filter { it.isEnabled }.forEach { choice ->
+                choice.setOnCheckedChangeListener { _, _ ->
+                    confirm.isEnabled = choices.values.any { it.isEnabled && it.isChecked }
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            confirm.setOnClickListener {
+                val selected = choices.filterValues { it.isEnabled && it.isChecked }.keys
+                if (selected.isEmpty()) return@setOnClickListener
+                dialog.dismiss()
+                if (!hasNetworkPermission()) return@setOnClickListener
+                importDictionaries(selected.map { recommendation ->
+                    DictionaryImport(recommendation.alias) {
+                        val jobContext = currentCoroutineContext()
+                        recommendedDictionaryLoader(recommendation) { jobContext.ensureActive() }
+                    }
+                }, remote = true)
+            }
+        }
+        importDialog = dialog
+        dialog.show()
     }
 
     private fun showDictionaryActions(anchor: View, dictionary: LibIMEDictionary) {
@@ -393,14 +426,23 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
             error.stackTraceToString().replace(Regex("(?i)https?://\\S+"), "[URL]"))
     }
 
+    private data class DictionaryImport(val label: String, val load: suspend () -> LibIMEDictionary?)
+
     private fun importDictionary(
         label: String,
         remote: Boolean = false,
         updating: Boolean = false,
         onDuplicate: ((String) -> Unit)? = null,
         load: suspend () -> LibIMEDictionary?
+    ) = importDictionaries(listOf(DictionaryImport(label, load)), remote, updating, onDuplicate)
+
+    private fun importDictionaries(
+        imports: List<DictionaryImport>,
+        remote: Boolean,
+        updating: Boolean = false,
+        onDuplicate: ((String) -> Unit)? = null
     ) {
-        if (importJob?.isActive == true) return
+        if (importJob?.isActive == true || imports.isEmpty()) return
         val ctx = requireContext()
         val nm = ctx.notificationManager
         val model = viewModel
@@ -408,63 +450,74 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         val importing = getString(if (updating) R.string.remote_dict_check_update else R.string.importing)
         importJob = lifecycleScope.launch {
             val id = IMPORT_ID++
+            val failures = mutableListOf<String>()
+            var needsReload = false
             try {
-                NotificationCompat.Builder(ctx, CHANNEL_ID)
+                val notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_baseline_library_books_24)
                     .setContentTitle(title)
-                    .setContentText("$importing $label")
                     .setOngoing(true)
-                    .setProgress(100, 0, true)
+                    .setOnlyAlertOnce(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .build().let { nm.notify(id, it) }
-                withContext(Dispatchers.IO) {
-                    val imported = load()
-                    // Conversion is synchronous. If the Fragment is destroyed just after install,
-                    // still record the successful import and schedule the engine reload.
-                    withContext(NonCancellable + Dispatchers.Main.immediate) publish@{
-                        if (imported == null) {
-                            currentUi?.let {
-                                Toast.makeText(ctx, R.string.remote_dict_up_to_date, Toast.LENGTH_SHORT).show()
+                imports.forEachIndexed { index, item ->
+                    ensureActive()
+                    try {
+                        notification.setContentText("$importing ${item.label}")
+                            .setProgress(imports.size, index, imports.size == 1)
+                            .build().let { nm.notify(id, it) }
+                        withContext(Dispatchers.IO) {
+                            val imported = item.load()
+                            // Publish a completed install even if cancellation races with conversion.
+                            withContext(NonCancellable + Dispatchers.Main.immediate) publish@{
+                                if (imported == null) {
+                                    currentUi?.let {
+                                        Toast.makeText(ctx, R.string.remote_dict_up_to_date, Toast.LENGTH_SHORT).show()
+                                    }
+                                    return@publish
+                                }
+                                needsReload = true
+                                currentUi?.let { list ->
+                                    val idx = list.entries.indexOfFirst { it is LibIMEDictionary && it.name == imported.name }
+                                    if (idx < 0) list.addItem(item = imported) else list.updateItem(idx, imported)
+                                    resetDustman()
+                                }
+                                if (updating && currentUi != null) {
+                                    Toast.makeText(ctx, R.string.remote_dict_updated, Toast.LENGTH_SHORT).show()
+                                }
                             }
-                            return@publish
                         }
-                        currentUi?.let {
-                            val idx = it.entries.indexOfFirst { entry -> entry is LibIMEDictionary && entry.name == imported.name }
-                            if (idx < 0) it.addItem(item = imported) else it.updateItem(idx, imported)
-                            // This reload includes prior enabled/disabled changes as well.
-                            resetDustman()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (remote && e !is PinyinDictionaryTransfer.DuplicateDictionaryException &&
+                            e !is PinyinDictionaryTransfer.DownloadTooLargeException) logRemoteImportFailure(e)
+                        val message = when (e) {
+                            is PinyinDictionaryTransfer.DuplicateDictionaryException -> {
+                                val name = e.replaceableName
+                                if (name != null && onDuplicate != null && isAdded && view != null) {
+                                    onDuplicate(name)
+                                    return@forEachIndexed
+                                }
+                                R.string.dict_already_exists
+                            }
+                            is PinyinDictionaryTransfer.DownloadTooLargeException -> R.string.remote_dict_too_large
+                            is PinyinDictManager.RemoteDictionaryContentException -> R.string.remote_dict_invalid_content
+                            is IllegalArgumentException -> if (remote) R.string.remote_dict_invalid_content else R.string.invalid_dict
+                            else -> if (remote) R.string.remote_dict_download_failed else {
+                                if (isAdded && view != null) ctx.importErrorDialog(e)
+                                return@forEachIndexed
+                            }
                         }
-                        model.viewModelScope.launch {
-                            model.fcitx.runOnReady { reloadPinyinDict() }
-                        }
-                        if (updating && currentUi != null) {
-                            Toast.makeText(ctx, R.string.remote_dict_updated, Toast.LENGTH_SHORT).show()
-                        }
+                        val reason = ctx.getString(message)
+                        failures += if (imports.size == 1) reason else item.label + " — " + reason
                     }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: PinyinDictionaryTransfer.DuplicateDictionaryException) {
-                if (isAdded && view != null) {
-                    val name = e.replaceableName
-                    if (name != null && onDuplicate != null) onDuplicate(name)
-                    else ctx.importErrorDialog(R.string.dict_already_exists)
+                if (failures.isNotEmpty() && isAdded && view != null) {
+                    ctx.importErrorDialog(failures.joinToString("\n"))
                 }
-            } catch (e: PinyinDictionaryTransfer.DownloadTooLargeException) {
-                if (isAdded && view != null) ctx.importErrorDialog(R.string.remote_dict_too_large)
-            } catch (e: PinyinDictManager.RemoteDictionaryContentException) {
-                logRemoteImportFailure(e)
-                if (isAdded && view != null) ctx.importErrorDialog(R.string.remote_dict_invalid_content)
-            } catch (e: IllegalArgumentException) {
-                if (remote) logRemoteImportFailure(e)
-                if (isAdded && view != null) ctx.importErrorDialog(
-                    if (remote) R.string.remote_dict_invalid_content else R.string.invalid_dict)
-            } catch (e: Exception) {
-                if (remote) {
-                    logRemoteImportFailure(e)
-                    if (isAdded && view != null) ctx.importErrorDialog(R.string.remote_dict_download_failed)
-                } else if (isAdded && view != null) ctx.importErrorDialog(e)
             } finally {
+                // The activity owns the reload even if a later download was cancelled on navigation.
+                if (needsReload) model.viewModelScope.launch { model.fcitx.runOnReady { reloadPinyinDict() } }
                 nm.cancel(id)
             }
         }

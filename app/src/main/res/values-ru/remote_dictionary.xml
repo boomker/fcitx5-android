@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">Скачанный файл не является допустимым словарём или не содержит допустимых записей.</string>
     <string name="remote_dict_download_failed">Не удалось скачать словарь. Проверьте ссылку, подключение к сети и свободное место, затем повторите попытку.</string>
     <string name="remote_dict_recommended">Рекомендуемые словари</string>
-    <string name="remote_dict_recommended_description">Скачать словарь с %1$s и импортировать его? APK расширения не будет установлен.</string>
+    <string name="remote_dict_recommended_description">Скачать словарь с %1$s и импортировать его?</string>
     <string name="remote_dict_actions">Действия со словарём %1$s</string>
     <string name="remote_dict_alias">Отображаемое имя</string>
     <string name="remote_dict_invalid_alias">Введите не более 120 символов без управляющих символов.</string>

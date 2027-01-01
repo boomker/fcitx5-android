@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">Die heruntergeladene Datei ist kein gültiges Wörterbuch oder enthält keine gültigen Einträge.</string>
     <string name="remote_dict_download_failed">Das Wörterbuch konnte nicht heruntergeladen werden. Bitte Adresse, Netzwerkverbindung und freien Speicher prüfen und erneut versuchen.</string>
     <string name="remote_dict_recommended">Empfohlene Wörterbücher</string>
-    <string name="remote_dict_recommended_description">Von %1$s herunterladen und das Wörterbuch importieren? Die Plugin-APK wird nicht installiert.</string>
+    <string name="remote_dict_recommended_description">Von %1$s herunterladen und das Wörterbuch importieren?</string>
     <string name="remote_dict_actions">Wörterbuchaktionen für %1$s</string>
     <string name="remote_dict_alias">Anzeigename</string>
     <string name="remote_dict_invalid_alias">Bis zu 120 Zeichen ohne Steuerzeichen eingeben.</string>

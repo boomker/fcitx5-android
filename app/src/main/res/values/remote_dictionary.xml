@@ -12,7 +12,7 @@
     <string name="remote_dict_invalid_content">The downloaded file is not a valid dictionary or contains no valid entries.</string>
     <string name="remote_dict_download_failed">Could not download the dictionary. Check the URL, network connection and available storage, then try again.</string>
     <string name="remote_dict_recommended">Recommended dictionaries</string>
-    <string name="remote_dict_recommended_description">Download from %1$s and import the dictionary? The plugin APK will not be installed.</string>
+    <string name="remote_dict_recommended_description">Download from %1$s and import the dictionary?</string>
     <string name="remote_dict_actions">Dictionary actions for %1$s</string>
     <string name="remote_dict_alias">Display alias</string>
     <string name="remote_dict_invalid_alias">Use up to 120 characters without control characters.</string>
