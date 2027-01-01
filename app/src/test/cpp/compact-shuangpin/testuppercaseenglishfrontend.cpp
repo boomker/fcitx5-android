@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -551,6 +552,174 @@ static void runTest(bool reload) {
       press(static_cast<KeySym>(0x0200e500 + letter - 'a'));
     };
 
+    const auto selectExpandedWord = [&](const std::string &word) {
+      const auto candidates = frontend.getCandidates(0, 256);
+      const auto candidate = std::ranges::find_if(
+          candidates, [&](const auto &c) { return c.text == word; });
+      FCITX_ASSERT(candidate != candidates.end()) << "Missing " << word;
+      FCITX_ASSERT(commits.empty()) << commits;
+      FCITX_ASSERT(frontend.selectCandidate(candidate->nativeIndex)) << word;
+      FCITX_ASSERT(commits == std::vector<std::string>{word}) << commits;
+      commits.clear();
+    };
+
+    // Check the eligible horizontal row as well as the full, unpaged list.
+    {
+      RawConfig saved;
+      auto *engine = instance.inputMethodEngine(ic);
+      const auto &entry = *instance.inputMethodEntry(ic);
+      engine->getConfigForInputMethod(entry)->save(saved);
+      auto options = config;
+      options.setValueByPath("Learning", "True");
+      options.setValueByPath("SymbolsEnabled", "True");
+      options.setValueByPath("FoldSymbolCandidates", "True");
+      options.setValueByPath("PageSize", "6");
+      options.setValueByPath("WordCandidateLimit", "33");
+      options.setValueByPath("Number of sentence", "2");
+      options.setValueByPath("LongWordLengthLimit", "3");
+      options.setValueByPath("LongWordCandidateLimit", "5");
+      options.setValueByPath("EnglishLongWordCandidateLimit", "3");
+      options.setValueByPath("FirstPageSymbolQuota", "1");
+      options.setValueByPath("FirstPageMixedEnglishQuota", "1");
+      options.setValueByPath("FirstPageCorrectionQuota", "1");
+      options.setValueByPath("FirstPageAbbreviationQuota", "-1");
+      options.setValueByPath("FirstPageTwoKeyWordQuota", "1");
+      engine->setConfigForInputMethod(entry, options);
+      for (const bool compact : {false, true}) {
+        const auto row = [&](const char *word, std::string_view groups) {
+          frontend.resetInputContext();
+          press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+          if (compact) {
+            for (const char key : groups)
+              press(static_cast<KeySym>(0x0200e300 + key - 'a'));
+          } else {
+            type(word);
+          }
+          auto snapshot = frontend.getCandidateViewportSnapshot(6, true);
+          FCITX_ASSERT(snapshot.candidates.size() == 6) << word;
+          return snapshot;
+        };
+        for (const auto &[word, groups, expected] :
+             {std::tuple{"cant", "xabr", "can't"}, {"well", "wwll", "well"}}) {
+          const auto snapshot = row(word, groups);
+          std::vector<std::string> english;
+          for (const auto &item : snapshot.candidates) {
+            if (std::ranges::any_of(
+                    item.text, [](unsigned char c) { return std::isalpha(c); }))
+              english.push_back(item.text);
+          }
+          FCITX_ASSERT(english == std::vector<std::string>{expected})
+              << word << " compact=" << compact << ", observed " << english;
+          const auto match = std::ranges::find(snapshot.candidates, expected,
+                                               &CandidateEntity::text);
+          FCITX_ASSERT(frontend.selectCandidate(match->nativeIndex));
+          FCITX_ASSERT(commits == std::vector<std::string>{expected})
+              << commits;
+          commits.clear();
+        }
+        // BN, U and FG are shared by bug and buf.
+        const auto checkBug = [&](std::string_view learnedChinese = {}) {
+          const auto bug = row("bug", "buf").candidates;
+          const auto source =
+              std::ranges::find(bug, "bug", &CandidateEntity::text);
+          std::vector<std::string> texts;
+          for (const auto &item : bug)
+            texts.push_back(item.text);
+          FCITX_ASSERT(source == bug.begin() + 1 &&
+                       std::next(source)->text == "🐛" &&
+                       std::next(source)->symbolSourceId == source->nativeIndex)
+              << "compact=" << compact << ", observed " << texts;
+          if (!learnedChinese.empty()) {
+            FCITX_ASSERT(std::string_view(bug.front().text) == learnedChinese)
+                << "compact=" << compact << ", expected " << learnedChinese
+                << " first, observed " << texts;
+          }
+          FCITX_ASSERT(std::ranges::count_if(bug,
+                                             [](const auto &item) {
+                                               return item.symbolSourceId >= 0;
+                                             }) == 1)
+              << texts;
+          assertMixedHomepageEnglish("bug");
+        };
+        checkBug();
+        const auto bugSymbols = row("bug", "buf").candidates;
+        const auto emoji =
+            std::ranges::find(bugSymbols, "🐛", &CandidateEntity::text);
+        FCITX_ASSERT(emoji != bugSymbols.end());
+        FCITX_ASSERT(frontend.selectCandidate(emoji->nativeIndex));
+        FCITX_ASSERT(commits == std::vector<std::string>{"🐛"}) << commits;
+        commits.clear();
+        // Learned Chinese choices can bring their own symbols ahead of bug.
+        const auto flags = ic->capabilityFlags();
+        frontend.resetInputContext();
+        ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
+        // The two layouts share a history. Give each successive choice a
+        // clear frequency lead instead of relying on the tie breaker.
+        int repetitions = compact ? 4 : 1;
+        for (const auto *word : {"不管", "不过", "不光"}) {
+          for (int i = 0; i < repetitions; ++i) {
+            row("bug", "buf");
+            selectExpandedWord(word);
+            checkBug();
+          }
+          ++repetitions;
+          checkBug(word);
+          if (std::string_view(word) == "不管") {
+            frontend.resetInputContext();
+            options.setValueByPath("FirstPageMixedEnglishQuota", "0");
+            engine->setConfigForInputMethod(entry, options);
+            const auto chinese = row("bug", "buf").candidates;
+            const auto learned =
+                std::ranges::find(chinese, "不管", &CandidateEntity::text);
+            FCITX_ASSERT(learned != chinese.end() &&
+                         std::next(learned) != chinese.end() &&
+                         std::next(learned)->text == "🤷🏻" &&
+                         std::next(learned)->symbolSourceId ==
+                             learned->nativeIndex)
+                << "compact=" << compact;
+            FCITX_ASSERT(std::ranges::none_of(chinese, [](const auto &item) {
+              return item.text == "bug" || item.text == "🐛";
+            }));
+            frontend.resetInputContext();
+            options.setValueByPath("FirstPageMixedEnglishQuota", "1");
+            engine->setConfigForInputMethod(entry, options);
+          }
+        }
+        frontend.resetInputContext();
+        options.setValueByPath("FoldSymbolCandidates", "False");
+        engine->setConfigForInputMethod(entry, options);
+        checkBug();
+        frontend.resetInputContext();
+        options.setValueByPath("FoldSymbolCandidates", "True");
+        engine->setConfigForInputMethod(entry, options);
+        ic->setCapabilityFlags(flags);
+        const auto buf = row("buf", "buf");
+        FCITX_ASSERT(std::ranges::find(buf.candidates, "buffalo",
+                                       &CandidateEntity::text) ==
+                     buf.candidates.end());
+        const auto all = frontend.getCandidates(0, buf.total);
+        FCITX_ASSERT(all.size() == static_cast<size_t>(buf.total));
+        FCITX_ASSERT(std::ranges::none_of(
+            all, [](const auto &item) { return item.text == "buffalo"; }))
+            << "compact=" << compact;
+        frontend.resetInputContext();
+        press(static_cast<KeySym>(compact ? 0x0200e101 : 0x0200e100));
+        type("Buf");
+        const auto completions = frontend.getCandidates(0, 256);
+        for (const auto *word : {"Buffet", "Buffer"}) {
+          const auto candidate =
+              std::ranges::find(completions, word, &CandidateEntity::text);
+          FCITX_ASSERT(candidate != completions.end())
+              << "compact=" << compact << ", missing " << word;
+        }
+        FCITX_ASSERT(std::ranges::none_of(completions, [](const auto &item) {
+          return item.text == "Buffalo";
+        })) << "compact=" << compact;
+      }
+      frontend.resetInputContext();
+      engine->setConfigForInputMethod(entry, saved);
+    }
+
     // Only a configured maximum limits ordinary English alternatives.
     for (const auto *limit : {"-1", "0", "1", "2"}) {
       config.setValueByPath("FirstPageMixedEnglishQuota", limit);
@@ -704,7 +873,24 @@ static void runTest(bool reload) {
       } else {
         for (int index : {11, 1, 3}) groupKey(index);
       }
-      checkDeferredCompletion("key", "keyboard");
+      const auto shortInput = frontend.getCandidates(0, 4096);
+      FCITX_ASSERT(
+          std::ranges::find(shortInput, "key", &CandidateEntity::text) !=
+          shortInput.end());
+      FCITX_ASSERT(
+          std::ranges::find(shortInput, "keyboard", &CandidateEntity::text) ==
+          shortInput.end());
+      if (literal)
+        popupLetter('b');
+      else
+        groupKey(16);
+      const auto boundary = frontend.getCandidates(0, 256);
+      const auto keyboard =
+          std::ranges::find(boundary, "keyboard", &CandidateEntity::text);
+      FCITX_ASSERT(keyboard != boundary.end());
+      FCITX_ASSERT(frontend.selectCandidate(keyboard->nativeIndex));
+      FCITX_ASSERT(commits == std::vector<std::string>{"keyboard"}) << commits;
+      commits.clear();
     }
     frontend.resetInputContext();
     press(static_cast<KeySym>(0x0200e101));
@@ -712,7 +898,14 @@ static void runTest(bool reload) {
     // The shorter completion should still get the homepage slot.
     for (int index : {10, 7, 6})
       groupKey(index);
-    checkDeferredCompletion("happen", "happened");
+    assertMixedHomepageEnglish("happen");
+    const auto hap = frontend.getCandidates(0, 4096);
+    FCITX_ASSERT(std::ranges::find(hap, "happened", &CandidateEntity::text) ==
+                 hap.end());
+    frontend.resetInputContext();
+    for (int index : {5, 16, 12})
+      groupKey(index);
+    checkDeferredCompletion("only", "online");
 
     for (const bool compact : {false, true}) {
       frontend.resetInputContext();
@@ -1261,17 +1454,6 @@ static void runTest(bool reload) {
         << predictionNames;
     commits.clear();
 
-    const auto selectExpandedWord = [&](const std::string &word) {
-      const auto candidates = frontend.getCandidates(0, 256);
-      const auto candidate = std::ranges::find_if(candidates, [&](const auto &c) {
-        return c.text == word;
-      });
-      FCITX_ASSERT(candidate != candidates.end()) << "Missing " << word;
-      FCITX_ASSERT(commits.empty()) << commits;
-      FCITX_ASSERT(frontend.selectCandidate(candidate->nativeIndex)) << word;
-      FCITX_ASSERT(commits == std::vector<std::string>{word}) << commits;
-      commits.clear();
-    };
     const auto setLearning = [&](bool enabled, bool sensitive) {
       frontend.resetInputContext();
       config.setValueByPath("Prediction", "False");

@@ -2059,6 +2059,185 @@ class CandidateExpansionUiTest {
     }
 
     @Test
+    fun xiaohe26HorizontalRowShowsContractionAndBugEmojiWithoutOverlongCompletions() =
+        checkXiaoheEnglishCandidates(ShuangpinKeyboardLayout.Full)
+
+    @Test
+    fun xiaohe18HorizontalRowShowsContractionAndBugEmojiWithoutOverlongCompletions() =
+        checkXiaoheEnglishCandidates(ShuangpinKeyboardLayout.Compact18)
+
+    private fun checkXiaoheEnglishCandidates(layout: ShuangpinKeyboardLayout) {
+        val ime = "shuangpin-xiaohe"
+        // Only opt into writing learning history on a disposable emulator.
+        val learn = InstrumentationRegistry.getArguments().getString("xiaoheLearning") == "true"
+        val prefs = AppPrefs.getInstance()
+        val originalLayout = ShuangpinKeyboardLayouts.read(ime)
+        val mode = prefs.candidates.mode.getValue()
+        val uppercase = prefs.keyboard.keepLettersUppercase.getValue()
+        try {
+            onMain {
+                prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
+                prefs.keyboard.keepLettersUppercase.setValue(false)
+                ShuangpinKeyboardLayouts.write(ime, layout)
+            }
+            withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", allowLearning = learn, prepare = { connection ->
+                connection.runImmediately {
+                    val enabled = enabledIme().map { it.uniqueName }
+                    if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                    activateIme(ime)
+                    val settings = mapOf(
+                        "PreeditMode" to "Composing pinyin",
+                        "PinyinInPreedit" to "False",
+                        "SpellEnabled" to "True",
+                        "Prediction" to "False",
+                        "SymbolsEnabled" to "True",
+                        "FoldSymbolCandidates" to "True",
+                        "PageSize" to "6",
+                        "WordCandidateLimit" to "33",
+                        "Number of sentence" to "2",
+                        "LongWordLengthLimit" to "3",
+                        "LongWordCandidateLimit" to "5",
+                        "EnglishLongWordCandidateLimit" to "3",
+                        "FirstPageSymbolQuota" to "1",
+                        "FirstPageMixedEnglishQuota" to "1",
+                        "FirstPageCorrectionQuota" to "1",
+                        "FirstPageAbbreviationQuota" to "-1",
+                        "FirstPageTwoKeyWordQuota" to "1",
+                        "Learning" to "True",
+                        "EnglishWildcardEnabled" to "True",
+                    )
+                    setImConfig(ime, RawConfig().apply {
+                        settings.forEach { (key, value) -> getOrCreate(key).value = value }
+                    })
+                    val actual = getImConfig(ime)["cfg"]
+                    settings.forEach { (key, value) -> assertEquals(key, value, actual[key].value) }
+                }
+                await("active $ime") { connection.runImmediately { inputMethodEntryCached.uniqueName } == ime }
+            }) { session ->
+                fun tapRow(keys: String): List<String> {
+                    session.connection.runImmediately { reset() }
+                    instrumentation.waitForIdleSync()
+                    onMain { session.editor.setText("") }
+                    await("cleared composition before $keys") {
+                        session.editor.text.isEmpty() && session.connection.runImmediately {
+                            clientPreeditCached.isEmpty() && inputPanelCached.preedit.isEmpty()
+                        }
+                    }
+                    for (letter in keys) {
+                        val label = if (layout == ShuangpinKeyboardLayout.Compact18) {
+                            Shuangpin18Keys.groups.single { letter in it }
+                        } else letter.toString()
+                        session.pressLetterKey(label)
+                    }
+                    lateinit var words: List<String>
+                    await("$layout $keys horizontal row", diagnostics = {
+                        "editor=${session.editor.text}, ${session.rowDiagnostics()}"
+                    }) {
+                        if (session.editor.text.count { it != ' ' } != keys.length || !session.isPinRowReady()) {
+                            return@await false
+                        }
+                        words = session.visibleTexts()
+                        true
+                    }
+                    return words
+                }
+
+                val cant = tapRow("cant")
+                assertEquals("$layout cant row $cant", listOf("can't"), cant.filter { word ->
+                    word.all { it.code < 128 } && word.any { it.isLetter() }
+                })
+                session.expectCommit("can't") {
+                    if (!session.isPinRowReady()) return@expectCommit null
+                    session.visibleHolders().singleOrNull { it.text == "can't" }?.itemView
+                }
+
+                // On the compact layout both bug and buf tap bn, u, fg.
+                val compact = layout == ShuangpinKeyboardLayout.Compact18
+                val bugKeys = if (compact) "buf" else "bug"
+                fun checkBug(): List<String> {
+                    val bug = tapRow(bugKeys)
+                    val index = bug.indexOf("bug")
+                    assertTrue("$layout bug row $bug", index >= 0 && bug.getOrNull(index + 1) == "🐛")
+                    return bug
+                }
+                checkBug()
+                if (learn) {
+                    for ((i, word) in listOf("不管", "不过", "不光").withIndex()) {
+                        repeat(i + 1) {
+                            session.connection.runImmediately {
+                                val candidate = getCandidates(0, 256).first { it.text == word }
+                                assertTrue(select(candidate.nativeIndex))
+                            }
+                            await("committed $word") { session.editor.text.toString() == word }
+                            val row = checkBug()
+                            if (it == i) assertEquals("$layout learned $word row $row", word, row.first())
+                        }
+                    }
+                }
+                session.expectCommit("🐛") {
+                    if (!session.isPinRowReady()) return@expectCommit null
+                    session.visibleHolders().singleOrNull { it.text == "🐛" }?.itemView
+                }
+                val buf = tapRow("buf")
+                assertFalse("$layout buf row $buf", "buffalo" in buf)
+                session.assertNoExpandedCompletion("buf", "buffalo")
+                session.type("Buf")
+                // Literal English has just the input and three completions.
+                // All four fit in the row without an expanded adapter.
+                val literal = session.connection.runImmediately {
+                    val total = getCandidateViewportSnapshot(1).total
+                    getCandidates(0, total).map { it.text }.also { assertEquals(total, it.size) }
+                }
+                assertEquals(4, literal.size)
+                assertTrue("$layout Buf list $literal", literal.containsAll(listOf("Buf", "Buffet", "Buffer")))
+                assertFalse("$layout Buf list $literal", literal.any { it.equals("buffalo", ignoreCase = true) })
+                await("literal completions", diagnostics = { session.rowDiagnostics() }) {
+                    session.isPinRowReady() && session.visibleTexts() == literal
+                }
+                session.type("get*")
+                session.connection.runImmediately {
+                    assertTrue("wildcard must keep getting", getCandidates(0, 256).any { it.text == "getting" })
+                }
+            }
+        } finally {
+            onMain {
+                ShuangpinKeyboardLayouts.write(ime, originalLayout)
+                prefs.keyboard.keepLettersUppercase.setValue(uppercase)
+                prefs.candidates.mode.setValue(mode)
+            }
+        }
+    }
+
+    private fun UiSession.assertNoExpandedCompletion(keys: String, word: String) {
+        val first = awaitLuaRow(keys)
+        val expanded = expand()
+        await("expanded $keys candidates", diagnostics = { luaDiagnostics(expanded) }) {
+            expanded.adapter.offset == first.offset && expanded.adapter.snapshot().items.isNotEmpty()
+        }
+        onMain {
+            assertFalse(
+                "$keys expanded panel",
+                expanded.adapter.snapshot().items.any { it.text.equals(word, ignoreCase = true) },
+            )
+        }
+        connection.runImmediately {
+            val total = getCandidateViewportSnapshot(1).total
+            assertTrue("Expected more than the horizontal $keys row", total > first.visibleIndices.size)
+            val all = getCandidates(0, total)
+            assertEquals(total, all.size)
+            assertFalse("$word in full $keys list", all.any { it.text.equals(word, ignoreCase = true) })
+            // Paging can include folded symbols beyond the bulk count.
+            var offset = first.offset
+            do {
+                val page = getExpandedCandidates(offset, total, first.offset,
+                    first.excludedIndices.toIntArray(), first.visibleIndices.toIntArray())
+                assertFalse("$word in $keys expansion at $offset", page.any { it.text.equals(word, ignoreCase = true) })
+                offset += page.size
+            } while (page.size == total)
+        }
+    }
+
+    @Test
     fun shuangpinFirstPagesHonorCandidateQuotas() {
         val ime = "shuangpin-xiaohe"
         val pageSize = 7
@@ -2215,18 +2394,7 @@ class CandidateExpansionUiTest {
                 val keyFirstPage = typeFirstPage("key", compact = true)
                 assertFalse("keyboard must be withheld from the first floating page: $keyFirstPage",
                     "keyboard" in keyFirstPage)
-                val keyCandidates = allCandidates()
-                assertTrue("The full key list must retain keyboard", "keyboard" in keyCandidates)
-                var keyPage = session.floatingPage(floating)
-                var remainingPages = keyCandidates.size - 1
-                while (keyPage.hasNext && remainingPages > 0 && keyPage.candidates.none { it.text == "keyboard" }) {
-                    session.nextFloatingPage(floating)
-                    keyPage = session.floatingPage(floating)
-                    remainingPages--
-                }
-                keyPage = assertFloatingPage(session, floating, capacity = pageSize)
-                assertTrue("keyboard must appear on a later floating page",
-                    keyPage.hasPrev && keyPage.candidates.any { it.text == "keyboard" })
+                assertFalse("keyboard exceeds twice the length of key", "keyboard" in allCandidates())
 
                 // bh spells one complete Xiaohe syllable. Keep its exact
                 // characters ahead of spare abbreviation words, and defer the
@@ -2313,9 +2481,11 @@ class CandidateExpansionUiTest {
                     assertFalse("keyboard must be withheld from the horizontal first row: $visible",
                         "keyboard" in visible)
                 }
-                val expanded = session.expand()
-                val keyboard = session.expandedHolder(expanded, "keyboard")
-                session.expectCommit("keyboard", keyboard.itemView)
+                session.assertNoExpandedCompletion("key", "keyboard")
+                session.expectCommit("key") {
+                    if (!session.isPinRowReady()) return@expectCommit null
+                    session.visibleHolders().firstOrNull { it.text == "key" }?.itemView
+                }
 
                 session.connection.runImmediately {
                     val limited = getImConfig(ime)["cfg"].apply {
@@ -2472,6 +2642,7 @@ class CandidateExpansionUiTest {
 
     private fun withEditor(
         extraConfigFile: String? = null,
+        allowLearning: Boolean = false,
         prepare: (FcitxConnection) -> Unit = {},
         body: (UiSession) -> Unit,
     ) {
@@ -2501,7 +2672,7 @@ class CandidateExpansionUiTest {
                 editor = EditText(host).apply {
                     id = View.generateViewId()
                     inputType = InputType.TYPE_CLASS_TEXT
-                    imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    if (!allowLearning) imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                     hint = "Candidate expansion validation"
                 }
                 host.setContentView(editor)
