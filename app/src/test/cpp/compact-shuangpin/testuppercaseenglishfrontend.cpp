@@ -1692,6 +1692,30 @@ static void runTest(bool reload) {
         if (std::string_view(scheme) == "pinyin") restore(savedPinyin);
       }
       configure(true, -1);
+      // Replacing two spelling suggestions must preserve the file order of
+      // followers, including when the first page ends at their anchor.
+      for (const auto &[first, second] :
+           {std::pair{"bear", "near"}, std::pair{"near", "bear"}}) {
+        replace(std::string("beat,auto=") + first + "\nbeat,auto=" + second + "\n");
+        typeBwar();
+        const auto words = frontend.getCandidates(0, 512);
+        const auto anchor = std::ranges::find(words, "beat", &CandidateEntity::text);
+        FCITX_ASSERT(std::distance(anchor, words.end()) >= 3);
+        FCITX_ASSERT(anchor[1].text == first && anchor[2].text == second)
+            << first << second << anchor[1].text << anchor[2].text;
+        const int split = anchor->nativeIndex + 1;
+        const auto snapshot = frontend.getCandidateViewportSnapshot(split, true);
+        std::vector<int> visible;
+        for (int i = 0; i < split; ++i) visible.push_back(i);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(snapshot.revision, split, visible, -1));
+        const auto list = ic->inputPanel().candidateList();
+        list->toPageable()->next();
+        FCITX_ASSERT(list->size() >= 2 && list->candidate(0).text().toString() == first &&
+                     list->candidate(1).text().toString() == second);
+        const auto expanded = frontend.getExpandedCandidates(split, 2, split, {}, visible);
+        FCITX_ASSERT(expanded.size() == 2 && expanded[0].text == first && expanded[1].text == second);
+        commit(expanded[1].nativeIndex, second);
+      }
       replace("beat,auto=节拍\n");
       typeBwar(); // Group representatives bwar match the actual dictionary code beat.
       auto compact = frontend.getCandidates(0, 512);
