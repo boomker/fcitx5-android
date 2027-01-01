@@ -2,6 +2,7 @@
 <resources>
     <string name="custom_phrase_save_failed">Could not save custom phrases. Your changes are kept for retry.</string>
     <string name="custom_phrase_auto_follow">Follow the input code automatically</string>
+    <string name="custom_phrase_auto_follow_hint">Auto-follow places the phrase right after its input code, even across pages.</string>
     <string name="custom_phrase_file_hint">UTF-8 text, up to 4 MiB and 50,000 entries. Use one entry per line, e.g. nh,1=你好. Codes use case-sensitive English letters. A positive number sets the candidate position, a negative number disables the entry.\nUse auto to place a phrase after the matching code (http,auto=HTTP), or -auto to disable it.\n\nNew entries are appended in file order. For the same code and text, the existing entry or the first occurrence in the file wins.</string>
     <string name="custom_phrase_imported">Added: %1$d · Duplicates skipped: %2$d</string>
     <string name="custom_phrase_exported">Exported: %1$d</string>

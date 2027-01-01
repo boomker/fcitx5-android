@@ -2,6 +2,7 @@
 <resources>
     <string name="custom_phrase_save_failed">ユーザー辞書を保存できませんでした。変更は再試行のため保持されます。</string>
     <string name="custom_phrase_auto_follow">入力コードに自動追従</string>
+    <string name="custom_phrase_auto_follow_hint">自動追従では、ページをまたいでも入力コードの直後に語句が並びます。</string>
     <string name="custom_phrase_file_hint">UTF-8 テキスト、最大 4 MiB、5 万件。1 行に 1 件ずつ nh,1=你好 のように記述します。コードは英字のみで、大文字と小文字を区別します。正の数は候補の位置を指定し、負の数は項目を無効にします。\nauto でコードと一致する候補の直後に表示します（例：http,auto=HTTP）。-auto で無効にします。\n\nファイルの順に追加します。コードと語句が同じ場合は既存の項目を優先し、ファイル内では最初の項目を採用します。</string>
     <string name="custom_phrase_imported">%1$d 件追加し、重複する %2$d 件をスキップしました。</string>
     <string name="custom_phrase_exported">%1$d 件エクスポートしました。</string>

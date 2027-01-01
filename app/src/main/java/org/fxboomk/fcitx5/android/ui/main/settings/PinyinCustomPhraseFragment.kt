@@ -6,12 +6,15 @@ package org.fxboomk.fcitx5.android.ui.main.settings
 
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.MenuProvider
@@ -34,6 +37,8 @@ import org.fxboomk.fcitx5.android.ui.main.EditDeleteMenuProvider
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel.ButtonMode
 import org.fxboomk.fcitx5.android.utils.item
+import splitties.dimensions.dp
+import splitties.resources.styledColor
 import kotlin.math.min
 
 class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCustomPhrase> {
@@ -96,7 +101,18 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         ui.addOnItemChangedListener(this)
         ui.addTouchCallback()
         ui.setViewModel(viewModel)
-        return ui.root
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply {
+                setText(R.string.custom_phrase_auto_follow_hint)
+                textSize = 14f
+                setTextColor(context.styledColor(android.R.attr.textColorSecondary))
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(ui.root, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

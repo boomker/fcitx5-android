@@ -2,6 +2,7 @@
 <resources>
     <string name="custom_phrase_save_failed">无法保存自造词，修改已保留，可重试。</string>
     <string name="custom_phrase_auto_follow">自动跟随</string>
+    <string name="custom_phrase_auto_follow_hint">自动跟随：自造词紧跟同名原码候选，跨页也保持相邻。</string>
     <string name="custom_phrase_file_hint">UTF-8 文本，最多 4 MiB、5 万条。每行一条，格式为「编码,顺序=词条」，例如 nh,1=你好。编码只用英文字母，区分大小写。正数指定候选位置，负数表示停用。\n用 auto 紧跟与编码相同的候选，例如 http,auto=超文本传输协议。用 -auto 停用。\n\n按文件顺序追加。编码和词条都相同时保留已有条目，文件内重复只取第一条。</string>
     <string name="custom_phrase_imported">已添加 %1$d 条，跳过 %2$d 条重复项</string>
     <string name="custom_phrase_exported">已导出 %1$d 条自造词</string>

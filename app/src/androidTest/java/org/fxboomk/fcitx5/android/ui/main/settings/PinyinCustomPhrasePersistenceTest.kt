@@ -220,6 +220,48 @@ class PinyinCustomPhrasePersistenceTest {
     }
 
     @Test
+    fun autoFollowHintStaysAboveTheEmptyAndImportedList() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(emptyArray()).await()) }
+        lateinit var fragment: PinyinCustomPhraseFragment
+        instrumentation.runOnMainSync { fragment = attach(activity) }
+
+        fun checkHint(expected: List<PinyinCustomPhrase>) {
+            awaitUi("Auto-follow hint and list were not laid out for $expected") {
+                val root = fragment.requireView()
+                val hint = root.allViews.filterIsInstance<TextView>().singleOrNull {
+                    it.text.toString() == fragment.getString(R.string.custom_phrase_auto_follow_hint)
+                } ?: return@awaitUi false
+                val recycler = root.allViews.filterIsInstance<RecyclerView>().single()
+                if (!hint.isShown || hint.lineCount == 0 || !recycler.isShown || recycler.height == 0 ||
+                    (expected.isNotEmpty() && recycler.findViewHolderForAdapterPosition(0) == null)) {
+                    return@awaitUi false
+                }
+                assertEquals(expected, list(fragment).entries)
+                assertEquals(2, hint.maxLines)
+                assertTrue(hint.lineCount in 1..2)
+                val position = IntArray(2)
+                hint.getLocationInWindow(position)
+                val hintBottom = position[1] + hint.height
+                recycler.getLocationInWindow(position)
+                assertTrue("Hint overlaps the list", hintBottom <= position[1])
+                true
+            }
+        }
+        checkHint(emptyList())
+        val file = File.createTempFile("customphrase", ".txt", activity.cacheDir)
+        try {
+            file.writeText("HTTP,auto=跟随原码")
+            lateinit var job: Job
+            instrumentation.runOnMainSync { job = fragment.importFile(Uri.fromFile(file)) }
+            runBlocking { job.join() }
+            assertFalse(job.isCancelled)
+            checkHint(listOf(PinyinCustomPhrase("HTTP", 1, "跟随原码", autoFollow = true)))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun fileImportIsAtomicPreservesDisabledEntriesAndReloadsEngine() = withStorage { activity ->
         runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
         lateinit var fragment: PinyinCustomPhraseFragment
