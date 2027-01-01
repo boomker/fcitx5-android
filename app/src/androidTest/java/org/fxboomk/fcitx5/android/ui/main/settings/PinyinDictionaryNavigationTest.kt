@@ -10,6 +10,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
 import androidx.core.view.allViews
 import androidx.navigation.fragment.NavHostFragment
@@ -30,6 +31,7 @@ import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadataStore
 import org.fxboomk.fcitx5.android.data.pinyin.RecommendedPinyinDictionary
 import org.fxboomk.fcitx5.android.data.pinyin.dict.LibIMEDictionary
+import org.fxboomk.fcitx5.android.data.pinyin.dict.PinyinDictionary
 import org.fxboomk.fcitx5.android.ui.common.DynamicListAdapter
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
@@ -505,6 +507,133 @@ class PinyinDictionaryNavigationTest {
         }
         instrumentation.waitForIdleSync()
         onMain { assertNoImport(fragment, host) }
+    }
+
+    @Test fun conflictingToggleKeepsBothFilesAndReportsFailure() = withActivity { host, nav ->
+        val name = "toggle_" + System.nanoTime()
+        val dict = PinyinDictManager.importFromInputStream(
+            "启停 qi'ting 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        val original = dict.file.readBytes()
+        val target = dict.file.resolveSibling("$name.dict.disable")
+        val other = "keep disabled copy".toByteArray()
+        try {
+            onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+            val fragment = awaitDictionary(nav)
+            target.writeBytes(other)
+            onMain {
+                val list = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+                val index = (list.adapter as DynamicListAdapter<*>).entries.indexOfFirst {
+                    it is LibIMEDictionary && it.name == name
+                }
+                assertTrue(index >= 0)
+                list.scrollToPosition(index)
+            }
+            fun toggle(): CheckBox? {
+                val actions = fragment.requireView().allViews.singleOrNull {
+                    it.contentDescription == host.getString(R.string.remote_dict_actions, name)
+                } ?: return null
+                return (actions.parent as View).allViews.filterIsInstance<CheckBox>().singleOrNull { it.isShown }
+            }
+            await {
+                val box = toggle() ?: return@await false
+                assertTrue(box.isEnabled && box.isChecked)
+                box.performClick()
+                assertFalse(box.isChecked)
+                true
+            }
+            await { (field(fragment, "mutationJob") as? Job)?.isCompleted == true }
+            assertArrayEquals(original, dict.file.readBytes())
+            assertArrayEquals(other, target.readBytes())
+            await {
+                val texts = fragment.requireView().allViews.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertFalse("Failed toggle reported success", host.getString(R.string.edited_x, name) in texts)
+                toggle()?.isChecked == true && host.getString(R.string.save_failed) in texts
+            }
+        } finally {
+            target.delete()
+            PinyinDictManager.delete(dict)
+        }
+    }
+
+    @Test fun importingDisallowsMultiSelectUntilSuccess() = checkImportSelection(false)
+
+    @Test fun importingDisallowsMultiSelectUntilFailure() = checkImportSelection(true)
+
+    private fun checkImportSelection(fail: Boolean) = withActivity { host, nav ->
+        val name = "selection_" + System.nanoTime()
+        val added = name + "_added"
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val dict = PinyinDictManager.importFromInputStream(
+            "多选 duo'xuan 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+        val fragment = awaitDictionary(nav)
+        val list = onMain { fragment.requireView().allViews.filterIsInstance<RecyclerView>().single() }
+        @Suppress("UNCHECKED_CAST")
+        val adapter = onMain { list.adapter as DynamicListAdapter<PinyinDictionary> }
+        fun button(label: Int) = host.findViewById<Toolbar>(R.id.toolbar).allViews
+            .firstOrNull { it.isShown && it.contentDescription == host.getString(label) }
+        try {
+            onMain {
+                fragment.recommendedDictionaryLoader = { _, _, checkCancelled ->
+                    started.countDown()
+                    check(release.await(15, TimeUnit.SECONDS))
+                    checkCancelled()
+                    if (fail) throw IOException("test failure")
+                    PinyinDictManager.importFromInputStream(
+                        "下载 xia'zai 0\n".byteInputStream(), "$added.txt"
+                    ).getOrThrow()
+                }
+            }
+            recommendations(fragment) { dialog, rows ->
+                rows.first { it.isEnabled }.performClick()
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            }
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            await { button(R.string.edit)?.performClick() == true }
+            onMain { assertFalse("Entered multi-select during import", adapter.multiselect) }
+            // A row bound while downloading can be rebound without being recycled.
+            val holder = onMain {
+                val existing = adapter.entries.indexOfFirst { it.name == name }
+                adapter.onCreateViewHolder(list, 0).also { adapter.onBindViewHolder(it, existing) }
+            }
+            release.countDown()
+            await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
+            if (fail) {
+                await { importErrorRoots(host).singleOrNull()?.findViewById<View>(android.R.id.button1)?.performClick() == true }
+                await { importErrorRoots(host).isEmpty() }
+            }
+            val expected = if (fail) name else added
+            await { button(R.string.edit)?.performClick() == true }
+            val index = onMain {
+                val position = adapter.entries.indexOfFirst { it is LibIMEDictionary && it.name == expected }
+                assertTrue(position >= 0)
+                adapter.onBindViewHolder(holder, position)
+                assertTrue("Rebound multi-select checkbox stayed disabled", holder.multiselectCheckBox.isEnabled)
+                list.scrollToPosition(position)
+                position
+            }
+            await {
+                if (!adapter.multiselect || button(R.string.delete) == null) return@await false
+                val row = list.findViewHolderForAdapterPosition(index)?.itemView ?: return@await false
+                val box = row.allViews.filterIsInstance<CheckBox>().singleOrNull { it.isShown && it.isEnabled }
+                    ?: return@await false
+                box.performClick()
+                assertTrue(box.isChecked)
+                host.onBackPressedDispatcher.onBackPressed()
+                true
+            }
+            await { !adapter.multiselect && button(R.string.edit) != null }
+            assertTrue(dict.file.exists())
+        } finally {
+            release.countDown()
+            val job = onMain { field(fragment, "importJob") as? Job }
+            runBlocking { job?.join() }
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name == name || it.name == added }.forEach(PinyinDictManager::delete)
+        }
     }
 
     @Test fun selectedRecommendationsImportOnceAndStayDisabledUntilDeleted() = checkRecommendationBatch(false)

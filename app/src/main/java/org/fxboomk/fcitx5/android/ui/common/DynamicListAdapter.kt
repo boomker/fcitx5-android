@@ -104,9 +104,10 @@ abstract class DynamicListAdapter<T>(
                 initEditButton(editButton, item)
             }
 
+            multiselectCheckBox.setOnCheckedChangeListener(null)
             multiselectCheckBox.isChecked = item in selected
-
-            if (enableAddAndDelete && removable(item)) {
+            multiselectCheckBox.isEnabled = enableAddAndDelete && removable(item)
+            if (multiselectCheckBox.isEnabled) {
                 multiselectCheckBox.setOnCheckedChangeListener { _, isChecked ->
                     select(item, isChecked)
                 }
@@ -120,8 +121,6 @@ abstract class DynamicListAdapter<T>(
                     multiselectCheckBox.toggle()
                 }
             } else {
-                multiselectCheckBox.isEnabled = false
-                multiselectCheckBox.setOnCheckedChangeListener(null)
                 nameText.setOnClickListener(null)
             }
         }

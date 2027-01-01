@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -116,8 +117,15 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                         mutate(reload = true, work = {
                             if (isChecked) entry.enable() else entry.disable()
                             check(entry.isEnabled == isChecked)
-                        }) {
-                            list.indexItem(entry).takeIf { it >= 0 }?.let { list.updateItem(it, entry) }
+                        }) { success ->
+                            val index = list.indexItem(entry)
+                            if (index < 0) return@mutate
+                            if (success) {
+                                list.updateItem(index, entry)
+                            } else {
+                                list.notifyItemChanged(index)
+                                Snackbar.make(list.root, R.string.save_failed, Snackbar.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 } else {
@@ -197,7 +205,9 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         requireActivity().addMenuProvider(
             EditDeleteMenuProvider(
                 buttonMode = viewModel.toolbarButton,
-                editButtonAction = { ui.enterMultiSelect(requireActivity().onBackPressedDispatcher) },
+                editButtonAction = {
+                    if (importJob?.isActive != true) ui.enterMultiSelect(requireActivity().onBackPressedDispatcher)
+                },
                 deleteButtonAction = {
                     if (importJob?.isActive != true) {
                         ui.deleteSelected()
@@ -470,6 +480,7 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         onDuplicate: ((String) -> Unit)? = null
     ) {
         if (importJob?.isActive == true || imports.isEmpty()) return
+        currentUi?.takeIf { it.multiselect }?.exitMultiSelect()
         val ctx = requireContext()
         val nm = ctx.notificationManager
         val title = getString(R.string.pinyin_dict)
