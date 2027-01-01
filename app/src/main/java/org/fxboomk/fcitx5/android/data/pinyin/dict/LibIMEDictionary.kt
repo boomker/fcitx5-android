@@ -6,6 +6,8 @@ package org.fxboomk.fcitx5.android.data.pinyin.dict
 
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
+import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
+import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryTransfer
 import org.fxboomk.fcitx5.android.utils.errorArg
 import java.io.File
 
@@ -19,9 +21,14 @@ class LibIMEDictionary(file: File) : PinyinDictionary() {
 
     override val type: Type = Type.LibIME
 
+    internal var metadata: PinyinDictionaryMetadata? = null
+
+    val displayName: String
+        get() = metadata?.alias ?: (metadata?.source as? PinyinDictionaryMetadata.Source.Recommendation)?.id ?: name
+
     override val name: String
         get() = if (isEnabled) super.name
-        else file.name.substringBefore(".${type.ext}.$DISABLE")
+        else file.name.removeSuffix(".${type.ext}.$DISABLE")
 
     init {
         ensureFileExists()
@@ -36,22 +43,19 @@ class LibIMEDictionary(file: File) : PinyinDictionary() {
         }
     }
 
-    fun enable() {
-        if (isEnabled)
-            return
-        val newFile = file.resolveSibling(name + ".${type.ext}")
-        file.renameTo(newFile)
-        file = newFile
-        isEnabled = true
-    }
+    fun enable() = setEnabled(true)
 
-    fun disable() {
-        if (!isEnabled)
-            return
-        val newFile = file.resolveSibling(name + ".${type.ext}.$DISABLE")
-        file.renameTo(newFile)
-        file = newFile
-        isEnabled = false
+    fun disable() = setEnabled(false)
+
+    private fun setEnabled(enabled: Boolean) = synchronized(PinyinDictionaryTransfer) {
+        if (isEnabled != enabled) {
+            val suffix = if (enabled) "" else ".$DISABLE"
+            val newFile = file.resolveSibling("$name.${type.ext}$suffix")
+            if (!newFile.exists() && file.renameTo(newFile)) {
+                file = newFile
+                isEnabled = enabled
+            }
+        }
     }
 
     override fun toTextDictionary(dest: File): TextDictionary {

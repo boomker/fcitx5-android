@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">Add dictionary</string>
     <string name="remote_dict_local_file">Local file</string>
-    <string name="remote_dict_from_url">Download from URL</string>
+    <string name="remote_dict_from_url">Import from URL</string>
     <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
     <string name="remote_dict_url_description">Download a .dict, .txt or .scel dictionary (up to 64 MiB). HTTP and HTTPS URLs are supported.</string>
-    <string name="remote_dict_download">Download and add</string>
+    <string name="remote_dict_download">Import</string>
     <string name="remote_dict_invalid_url">Enter a valid HTTP or HTTPS URL without a username or password.</string>
     <string name="remote_dict_network_unavailable">This build does not have permission to access the network. Import a local file instead.</string>
     <string name="remote_dict_too_large">The dictionary download exceeds the 64 MiB limit.</string>
     <string name="remote_dict_invalid_content">The downloaded file is not a valid dictionary or contains no valid entries.</string>
     <string name="remote_dict_download_failed">Could not download the dictionary. Check the URL, network connection and available storage, then try again.</string>
+    <string name="remote_dict_recommended">Recommended dictionaries</string>
+    <string name="remote_dict_recommended_description">Download from %1$s and import the dictionary? The plugin APK will not be installed.</string>
+    <string name="remote_dict_actions">Dictionary actions for %1$s</string>
+    <string name="remote_dict_alias">Display alias</string>
+    <string name="remote_dict_invalid_alias">Use up to 120 characters without control characters.</string>
+    <string name="remote_dict_alias_failed">Could not save the alias.</string>
+    <string name="remote_dict_check_update">Check for updates</string>
+    <string name="remote_dict_update_description">Check the original source for %1$s and replace its dictionary if a download is available?</string>
+    <string name="remote_dict_up_to_date">The dictionary is up to date.</string>
+    <string name="remote_dict_updated">Dictionary updated.</string>
+    <string name="remote_dict_replace">Replace dictionary</string>
+    <string name="remote_dict_replace_description">Replace the existing dictionary %1$s with this file?</string>
 </resources>

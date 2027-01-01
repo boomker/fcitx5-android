@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">사전 추가</string>
     <string name="remote_dict_local_file">로컬 파일</string>
-    <string name="remote_dict_from_url">URL에서 다운로드</string>
+    <string name="remote_dict_from_url">URL에서 가져오기</string>
     <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
     <string name="remote_dict_url_description">.dict, .txt 또는 .scel 사전을 다운로드합니다(최대 64 MiB). HTTP 및 HTTPS URL을 지원합니다.</string>
-    <string name="remote_dict_download">다운로드 및 추가</string>
+    <string name="remote_dict_download">가져오기</string>
     <string name="remote_dict_invalid_url">사용자 이름이나 비밀번호가 없는 올바른 HTTP 또는 HTTPS URL을 입력하세요.</string>
     <string name="remote_dict_network_unavailable">이 버전에는 네트워크 접근 권한이 없습니다. 로컬 파일을 가져오세요.</string>
     <string name="remote_dict_too_large">사전 다운로드가 64 MiB 제한을 초과합니다.</string>
     <string name="remote_dict_invalid_content">다운로드한 파일이 올바른 사전이 아니거나 유효한 항목이 없습니다.</string>
     <string name="remote_dict_download_failed">사전을 다운로드하지 못했습니다. URL, 네트워크 연결 및 여유 저장 공간을 확인한 후 다시 시도하세요.</string>
+    <string name="remote_dict_recommended">추천 사전</string>
+    <string name="remote_dict_recommended_description">%1$s에서 다운로드하여 사전을 가져올까요? 플러그인 APK는 설치되지 않습니다.</string>
+    <string name="remote_dict_actions">%1$s 사전 작업</string>
+    <string name="remote_dict_alias">표시 별칭</string>
+    <string name="remote_dict_invalid_alias">제어 문자 없이 120자 이하로 입력하세요.</string>
+    <string name="remote_dict_alias_failed">별칭을 저장하지 못했습니다.</string>
+    <string name="remote_dict_check_update">업데이트 확인</string>
+    <string name="remote_dict_update_description">%1$s의 원본 출처를 확인하고 다운로드할 수 있는 사전으로 교체할까요?</string>
+    <string name="remote_dict_up_to_date">사전이 최신 상태입니다.</string>
+    <string name="remote_dict_updated">사전을 업데이트했습니다.</string>
+    <string name="remote_dict_replace">사전 교체</string>
+    <string name="remote_dict_replace_description">기존 사전 %1$s을 이 파일로 교체할까요?</string>
 </resources>

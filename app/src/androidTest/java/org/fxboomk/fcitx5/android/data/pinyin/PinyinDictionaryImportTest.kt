@@ -47,6 +47,27 @@ class PinyinDictionaryImportTest {
         assertFalse(result.isEnabled)
     }
 
+    @Test fun localReplacementKeepsRecommendationAndAliasButInvalidatesOriginalHash() = withImports { prefix, _ ->
+        val name = "${prefix}recommended"
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = PinyinDictionaryMetadataStore(File(context.noBackupFilesDir, "pinyin-dictionary-metadata"))
+        val source = PinyinDictionaryMetadata.Source.Recommendation("moegirl", 12, "a".repeat(64))
+        val initial = PinyinDictManager.importFromInputStream(
+            "旧词条 jiu'ci'tiao 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        try {
+            store.write(name, PinyinDictionaryMetadata(source, "推荐别名"))
+            val replaced = PinyinDictManager.importFromInputStream(
+                "本地词条 ben'di'ci'tiao 0\n".byteInputStream(), "$name.txt", name
+            ) {}.getOrThrow()
+            val expected = PinyinDictionaryMetadata(source.copy(sha256 = ""), "推荐别名")
+            assertEquals(expected, replaced.metadata)
+            assertEquals(expected, store.read(name))
+        } finally {
+            PinyinDictManager.delete(initial)
+        }
+    }
+
     @Test fun importedDictionaryExportsTextAndReportsWriteFailures() = withImports { prefix, directory ->
         val installed = PinyinDictManager.importFromInputStream(
             "远程测试 yuan'cheng'ce'shi 0\n".byteInputStream(), "${prefix}roundtrip.txt"

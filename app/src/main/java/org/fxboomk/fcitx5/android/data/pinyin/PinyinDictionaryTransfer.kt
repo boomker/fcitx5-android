@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fxboomk.fcitx5.android.data.pinyin
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -13,12 +14,19 @@ import java.net.URLDecoder
 /** File boundaries shared by local imports and remote downloads. No converter writes to a live dictionary. */
 internal object PinyinDictionaryTransfer {
     const val MAX_DOWNLOAD_BYTES = 64L * 1024 * 1024
+    private const val MAX_INDEX_BYTES = 1024L * 1024
     private const val TIMEOUT_MS = 15_000
     private const val TOTAL_TIMEOUT_MS = 60_000L
     private val extensions = listOf(".dict.disable", ".dict", ".scel", ".txt")
 
-    class DuplicateDictionaryException : IOException("Dictionary already exists")
+    class DuplicateDictionaryException(val replaceableName: String? = null) : IOException("Dictionary already exists")
     class DownloadTooLargeException : IOException("Dictionary download exceeds 64 MiB")
+
+    enum class Existing { Reject, Require }
+
+    private enum class DownloadKind(val fixedFileName: String?, val totalTimeoutMs: Long = TOTAL_TIMEOUT_MS) {
+        Url(null), Index("index-v2.json"), Apk("plugin.apk", 10 * 60_000L)
+    }
 
     fun dictionaryName(fileName: String): String {
         require(fileName.isNotBlank() && fileName.toByteArray(Charsets.UTF_8).size <= 240 &&
@@ -77,26 +85,52 @@ internal object PinyinDictionaryTransfer {
         }
     }
 
-    /** Serialize the final collision check and rename, including concurrent local/remote imports. */
-    @Synchronized
-    fun install(directory: File, sourceName: String, convert: (File) -> Unit): File {
+    private fun destination(directory: File, name: String, existing: Existing): File {
+        val enabled = File(directory, "$name.dict")
+        val disabled = File(directory, "$name.dict.disable")
+        if (enabled.exists() && disabled.exists()) throw DuplicateDictionaryException()
+        val current = listOf(enabled, disabled).firstOrNull { it.exists() }
+        if (current != null) {
+            if (!current.isFile) throw DuplicateDictionaryException()
+            if (existing == Existing.Reject) throw DuplicateDictionaryException(name)
+            return current
+        }
+        if (existing == Existing.Require) throw IOException("Dictionary no longer exists")
+        return enabled
+    }
+
+    /** Convert in the target directory, then publish with a single rename on the same filesystem. */
+    fun install(
+        directory: File,
+        sourceName: String,
+        existing: Existing = Existing.Reject,
+        checkCancelled: () -> Unit = {},
+        beforeCommit: () -> (() -> Unit)? = { null },
+        convert: (File) -> Unit
+    ): File {
         val name = dictionaryName(sourceName)
-        val target = File(directory, "$name.dict")
-        if (target.exists() || File(directory, "$name.dict.disable").exists()) throw DuplicateDictionaryException()
+        synchronized(this) { destination(directory, name, existing) }
         val staging = temporaryDirectory(directory)
         try {
             val converted = File(staging, "converted.dict")
             convert(converted)
             if (!converted.isFile || converted.length() == 0L) throw IOException("Dictionary conversion produced no data")
-            if (target.exists() || File(directory, "$name.dict.disable").exists()) throw DuplicateDictionaryException()
-            if (!converted.renameTo(target)) throw IOException("Cannot install dictionary")
-            return target
+            return synchronized(this) {
+                checkCancelled()
+                val target = destination(directory, name, existing)
+                val rollback = beforeCommit()
+                if (!converted.renameTo(target)) {
+                    rollback?.invoke()
+                    throw IOException("Cannot install dictionary")
+                }
+                target
+            }
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    fun copyBounded(input: InputStream, output: OutputStream, limit: Long, checkCancelled: () -> Unit) {
+    fun copyBounded(input: InputStream, output: OutputStream, limit: Long, checkCancelled: () -> Unit): Long {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var count = 0L
         while (true) {
@@ -108,20 +142,73 @@ internal object PinyinDictionaryTransfer {
             output.write(buffer, 0, read)
         }
         checkCancelled()
+        return count
     }
 
-    fun <T> withDownload(value: String, cache: File, checkCancelled: () -> Unit = {}, consume: (File) -> T): T {
+    fun <T> withDownload(value: String, cache: File, checkCancelled: () -> Unit = {}, consume: (File) -> T): T =
+        downloadFile(value, cache, DownloadKind.Url, MAX_DOWNLOAD_BYTES, checkCancelled, System::nanoTime, consume)
+
+    fun downloadRepositoryIndex(
+        url: String, checkCancelled: () -> Unit, nanoTime: () -> Long = System::nanoTime
+    ): String {
+        val index = ByteArrayOutputStream()
+        download(url, DownloadKind.Index, MAX_INDEX_BYTES, checkCancelled, nanoTime) { index }
+        return index.toString("UTF-8")
+    }
+
+    fun <T> withRepositoryApk(
+        url: String,
+        cache: File,
+        limit: Long,
+        checkCancelled: () -> Unit,
+        nanoTime: () -> Long = System::nanoTime,
+        consume: (File) -> T
+    ): T = downloadFile(url, cache, DownloadKind.Apk, limit, checkCancelled, nanoTime, consume)
+
+    private fun <T> downloadFile(
+        value: String,
+        cache: File,
+        kind: DownloadKind,
+        limit: Long,
+        checkCancelled: () -> Unit,
+        nanoTime: () -> Long,
+        consume: (File) -> T
+    ): T {
+        val directory = temporaryDirectory(cache)
+        try {
+            val (name, count) = download(value, kind, limit, checkCancelled, nanoTime) {
+                File(directory, it).outputStream()
+            }
+            val file = File(directory, name)
+            if (file.length() != count) throw IOException("Incomplete dictionary download")
+            checkCancelled()
+            return consume(file)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun download(
+        value: String,
+        kind: DownloadKind,
+        limit: Long,
+        checkCancelled: () -> Unit,
+        nanoTime: () -> Long,
+        openOutput: (String) -> OutputStream
+    ): Pair<String, Long> {
         var uri = validateUrl(value)
-        val started = System.nanoTime()
+        val original = uri
+        val started = nanoTime()
         fun checkDeadline() {
             checkCancelled()
-            if ((System.nanoTime() - started) / 1_000_000 >= TOTAL_TIMEOUT_MS) throw SocketTimeoutException("Dictionary download timed out")
+            if ((nanoTime() - started) / 1_000_000 >= kind.totalTimeoutMs) throw SocketTimeoutException("Dictionary download timed out")
         }
         repeat(6) { redirect ->
             checkDeadline()
             val connection = uri.toURL().openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false
+                connection.useCaches = false
                 connection.connectTimeout = TIMEOUT_MS
                 connection.readTimeout = TIMEOUT_MS
                 connection.setRequestProperty("Accept-Encoding", "identity")
@@ -132,24 +219,23 @@ internal object PinyinDictionaryTransfer {
                     val location = connection.getHeaderField("Location") ?: throw IOException("Missing redirect URL")
                     val next = validateUrl(uri.resolve(location).toString())
                     require(!(uri.scheme.equals("https", true) && next.scheme.equals("http", true))) { "Insecure download redirect" }
+                    if (kind != DownloadKind.Url &&
+                        (!next.host.equals(original.host, true) || next.port != original.port)) {
+                        throw IOException("Dictionary repository redirected outside its origin")
+                    }
                     uri = next
                 } else {
                     if (status != HttpURLConnection.HTTP_OK) throw IOException("HTTP $status")
-                    if (connection.contentLengthLong > MAX_DOWNLOAD_BYTES) throw DownloadTooLargeException()
-                    val name = remoteFileName(uri.toString(), connection.getHeaderField("Content-Disposition"))
-                    val directory = temporaryDirectory(cache)
-                    try {
-                        val file = File(directory, name)
-                        connection.inputStream.use { input ->
-                            file.outputStream().use { output -> copyBounded(input, output, MAX_DOWNLOAD_BYTES, ::checkDeadline) }
-                        }
-                        if (file.length() == 0L) throw IOException("Empty dictionary download")
-                        if (connection.contentLengthLong >= 0 && file.length() != connection.contentLengthLong) throw IOException("Incomplete dictionary download")
-                        checkDeadline()
-                        return consume(file)
-                    } finally {
-                        directory.deleteRecursively()
+                    val length = connection.contentLengthLong
+                    if (length > limit) throw DownloadTooLargeException()
+                    val name = kind.fixedFileName ?: remoteFileName(uri.toString(), connection.getHeaderField("Content-Disposition"))
+                    val count = connection.inputStream.use { input ->
+                        openOutput(name).use { output -> copyBounded(input, output, limit, ::checkDeadline) }
                     }
+                    if (count == 0L) throw IOException("Empty dictionary download")
+                    if (length >= 0 && count != length) throw IOException("Incomplete dictionary download")
+                    checkDeadline()
+                    return name to count
                 }
             } finally {
                 connection.disconnect()

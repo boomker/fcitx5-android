@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">添加词库</string>
     <string name="remote_dict_local_file">本地文件</string>
-    <string name="remote_dict_from_url">从 URL 下载</string>
+    <string name="remote_dict_from_url">从URL导入</string>
     <string name="remote_dict_url_hint">https://example.com/词库.txt</string>
     <string name="remote_dict_url_description">下载 .dict、.txt 或 .scel 词库，最大 64 MiB。支持 HTTP 和 HTTPS 链接。</string>
-    <string name="remote_dict_download">下载并添加</string>
+    <string name="remote_dict_download">导入</string>
     <string name="remote_dict_invalid_url">请输入有效的 HTTP 或 HTTPS 链接，不可包含用户名或密码。</string>
     <string name="remote_dict_network_unavailable">此版本没有网络访问权限，请通过本地文件导入。</string>
     <string name="remote_dict_too_large">词库下载超过 64 MiB 大小限制。</string>
     <string name="remote_dict_invalid_content">下载的文件不是有效词库，或不包含有效词条。</string>
     <string name="remote_dict_download_failed">词库下载失败，请检查链接、网络连接和可用存储空间后重试。</string>
+    <string name="remote_dict_recommended">推荐词库</string>
+    <string name="remote_dict_recommended_description">要从 %1$s 下载并导入词库吗？不会安装插件 APK。</string>
+    <string name="remote_dict_actions">%1$s 的词库操作</string>
+    <string name="remote_dict_alias">显示别名</string>
+    <string name="remote_dict_invalid_alias">请输入不含控制字符且不超过 120 个字符的别名。</string>
+    <string name="remote_dict_alias_failed">无法保存别名。</string>
+    <string name="remote_dict_check_update">检查更新</string>
+    <string name="remote_dict_update_description">要检查 %1$s 的原始来源并下载可用的词库覆盖现有内容吗？</string>
+    <string name="remote_dict_up_to_date">词库已是最新版本。</string>
+    <string name="remote_dict_updated">词库已更新。</string>
+    <string name="remote_dict_replace">覆盖词库</string>
+    <string name="remote_dict_replace_description">要用此文件覆盖已有词库 %1$s 吗？</string>
 </resources>

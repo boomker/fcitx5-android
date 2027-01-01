@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">Wörterbuch hinzufügen</string>
     <string name="remote_dict_local_file">Lokale Datei</string>
-    <string name="remote_dict_from_url">Von URL herunterladen</string>
+    <string name="remote_dict_from_url">Von URL importieren</string>
     <string name="remote_dict_url_hint">https://example.com/woerterbuch.txt</string>
     <string name="remote_dict_url_description">Wörterbücher im Format .dict, .txt oder .scel bis 64 MiB herunterladen. HTTP- und HTTPS-Adressen werden unterstützt.</string>
-    <string name="remote_dict_download">Herunterladen und hinzufügen</string>
+    <string name="remote_dict_download">Importieren</string>
     <string name="remote_dict_invalid_url">Eine gültige HTTP- oder HTTPS-Adresse ohne Benutzername oder Passwort eingeben.</string>
     <string name="remote_dict_network_unavailable">Diese Version hat keinen Netzwerkzugriff. Bitte eine lokale Datei importieren.</string>
     <string name="remote_dict_too_large">Das Wörterbuch überschreitet die Downloadgrenze von 64 MiB.</string>
     <string name="remote_dict_invalid_content">Die heruntergeladene Datei ist kein gültiges Wörterbuch oder enthält keine gültigen Einträge.</string>
     <string name="remote_dict_download_failed">Das Wörterbuch konnte nicht heruntergeladen werden. Bitte Adresse, Netzwerkverbindung und freien Speicher prüfen und erneut versuchen.</string>
+    <string name="remote_dict_recommended">Empfohlene Wörterbücher</string>
+    <string name="remote_dict_recommended_description">Von %1$s herunterladen und das Wörterbuch importieren? Die Plugin-APK wird nicht installiert.</string>
+    <string name="remote_dict_actions">Wörterbuchaktionen für %1$s</string>
+    <string name="remote_dict_alias">Anzeigename</string>
+    <string name="remote_dict_invalid_alias">Bis zu 120 Zeichen ohne Steuerzeichen eingeben.</string>
+    <string name="remote_dict_alias_failed">Der Anzeigename konnte nicht gespeichert werden.</string>
+    <string name="remote_dict_check_update">Nach Updates suchen</string>
+    <string name="remote_dict_update_description">Die ursprüngliche Quelle für %1$s prüfen und ein verfügbares Wörterbuch als Ersatz herunterladen?</string>
+    <string name="remote_dict_up_to_date">Das Wörterbuch ist auf dem neuesten Stand.</string>
+    <string name="remote_dict_updated">Wörterbuch aktualisiert.</string>
+    <string name="remote_dict_replace">Wörterbuch ersetzen</string>
+    <string name="remote_dict_replace_description">Das vorhandene Wörterbuch %1$s durch diese Datei ersetzen?</string>
 </resources>

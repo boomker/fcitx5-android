@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.View
 import android.view.inspector.WindowInspector
+import android.widget.ListView
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -13,12 +15,15 @@ import androidx.core.view.allViews
 import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.Job
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
+import org.fxboomk.fcitx5.android.data.pinyin.dict.LibIMEDictionary
+import org.fxboomk.fcitx5.android.ui.common.DynamicListAdapter
 import org.fxboomk.fcitx5.android.ui.main.MainActivity
 import org.fxboomk.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fxboomk.fcitx5.android.utils.navigateWithAnim
@@ -29,6 +34,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** Exercises the real settings entry and route arguments, including shared content URIs. */
@@ -141,8 +147,255 @@ class PinyinDictionaryNavigationTest {
                 }
             }
         } finally {
-            PinyinDictManager.listDictionaries().filter { it.name == name }.forEach { it.file.delete() }
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name == name }.forEach(PinyinDictManager::delete)
         }
+    }
+
+    private fun dictionaryAction(
+        fragment: PinyinDictionaryFragment, description: String, action: Int, expectedItems: Int
+    ) {
+        onMain {
+            val list = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+            val entries = (list.adapter as DynamicListAdapter<*>).entries
+            val index = entries.indexOfFirst { it is LibIMEDictionary && it.displayName == description }
+            assertTrue("Missing dictionary $description", index >= 0)
+            list.scrollToPosition(index)
+        }
+        await {
+            val button = fragment.requireView().allViews.singleOrNull {
+                it.contentDescription == fragment.getString(R.string.remote_dict_actions, description)
+            } ?: return@await false
+            if (!button.isShown || !button.isLaidOut) return@await false
+            assertTrue(button.performClick())
+            true
+        }
+        await {
+            val row = WindowInspector.getGlobalWindowViews().asSequence()
+                .filter { it.hasWindowFocus() }.flatMap { it.allViews }.filterIsInstance<TextView>()
+                .firstOrNull { it.text == fragment.getString(action) } ?: return@await false
+            val list = generateSequence(row as View) { it.parent as? View }
+                .filterIsInstance<ListView>().firstOrNull() ?: return@await false
+            assertEquals(expectedItems, list.adapter.count)
+            val position = list.getPositionForView(row)
+            val item = list.getChildAt(position - list.firstVisiblePosition) ?: return@await false
+            assertTrue(list.performItemClick(item, position, list.adapter.getItemId(position)))
+            true
+        }
+    }
+
+    private fun saveAlias(fragment: PinyinDictionaryFragment, alias: String) {
+        await {
+            val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+            val root = dialog.window?.decorView ?: return@await false
+            if (!root.hasWindowFocus()) return@await false
+            val input = root.allViews.filterIsInstance<EditText>().single()
+            input.setText(alias)
+            assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            assertNull(input.error)
+            true
+        }
+    }
+
+    @Test fun newAndLegacyLocalDictionariesOfferOnlyAliasAndCanRevertToFilename() = withActivity { host, nav ->
+        val name = "local_alias_${System.nanoTime()}"
+        val directory = File(host.cacheDir, "clipboard_shared").apply { mkdirs() }
+        val file = File(directory, "$name.txt").apply { writeText("本地词库 ben'di'ci'ku 0\n") }
+        fun installed() = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>().single { it.name == name }
+        try {
+            val uri = FileProvider.getUriForFile(host, "${host.packageName}.fileprovider", file)
+            onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict(uri)) }
+            val fresh = awaitDictionary(nav)
+            await { (field(fresh, "importJob") as? Job)?.isCompleted == true }
+            val original = installed().file
+            fun edit(fragment: PinyinDictionaryFragment, before: String, value: String, after: String) {
+                dictionaryAction(fragment, before, R.string.remote_dict_alias, expectedItems = 1)
+                saveAlias(fragment, value)
+                val current = installed()
+                assertEquals(original, current.file)
+                assertEquals(after, current.displayName)
+                assertNull(current.metadata?.source)
+            }
+            edit(fresh, name, "  本地别名  ", "本地别名")
+            edit(fresh, "本地别名", "", name)
+            assertNull(installed().metadata)
+            onMain { assertTrue(nav.navController.popBackStack()) }
+            await { nav.childFragmentManager.primaryNavigationFragment !is PinyinDictionaryFragment }
+            // Reopen a pre-existing .dict with no metadata, as on an upgrade.
+            onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+            val reopened = awaitDictionary(nav)
+            edit(reopened, name, "已有词库", "已有词库")
+            onMain { assertNoImport(reopened, host) }
+        } finally {
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name == name }.forEach(PinyinDictManager::delete)
+            file.delete()
+        }
+    }
+
+    @Test fun urlUpdateKeepsAliasDisabledIdentityAndLastGoodContent() = withActivity { host, nav ->
+        onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+        val fragment = awaitDictionary(nav)
+        val name = "url_update_${System.nanoTime()}"
+        val alias = "测试别名"
+        fun installed() = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>().single { it.name == name }
+        try {
+            val response = AtomicReference(Triple(200, "旧词条 jiu'ci'tiao 0\n", "$name.txt"))
+            withHttpResponses(3, response::get) { base ->
+                submitUrl(fragment, "$base/source?token=private")
+                await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
+                dictionaryAction(fragment, name, R.string.remote_dict_alias, expectedItems = 2)
+                saveAlias(fragment, alias)
+                assertEquals(alias, installed().displayName)
+                await {
+                    val actions = fragment.requireView().allViews.singleOrNull {
+                        it.contentDescription == host.getString(R.string.remote_dict_actions, alias)
+                    } ?: return@await false
+                    val row = actions.parent as View
+                    val checkbox = row.allViews.filterIsInstance<CheckBox>()
+                        .singleOrNull { it.isShown && it.isEnabled && it.isChecked } ?: return@await false
+                    // CompoundButton toggles before dispatching an optional OnClickListener.
+                    checkbox.performClick()
+                    assertFalse("Clicking the dictionary checkbox must uncheck it", checkbox.isChecked)
+                    true
+                }
+                assertFalse(installed().isEnabled)
+                val target = installed().file
+                fun update() {
+                    dictionaryAction(fragment, alias, R.string.remote_dict_check_update, expectedItems = 2)
+                    await {
+                        val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+                        if (dialog.window?.decorView?.hasWindowFocus() != true) return@await false
+                        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+                        true
+                    }
+                    await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
+                }
+                // A confirmed local overlay keeps the original URL available for a later explicit update.
+                val source = requireNotNull(installed().metadata?.source)
+                val overlay = PinyinDictManager.importFromInputStream(
+                    "本地词条 ben'di'ci'tiao 0\n".byteInputStream(), "$name.txt", name
+                ) {}.getOrThrow()
+                assertEquals(target, overlay.file)
+                assertFalse(overlay.isEnabled)
+                assertEquals(alias, installed().displayName)
+                assertEquals(source, installed().metadata?.source)
+                val body = "更新词条 geng'xin'ci'tiao 0\n"
+                val attachment = "${name}_version2.txt"
+                response.set(Triple(200, body, attachment))
+                update()
+                val after = installed()
+                assertEquals(alias, after.displayName)
+                assertEquals(target, after.file)
+                assertFalse(after.isEnabled)
+                val export = File(host.cacheDir, "$name.txt")
+                try {
+                    after.toTextDictionary(export)
+                    assertEquals(body.trim(), export.readText().trim())
+                } finally {
+                    export.delete()
+                }
+                val goodBytes = target.readBytes()
+                response.set(Triple(200, "<html>not a dictionary</html>", attachment))
+                update()
+                await { importErrorRoots(host).isNotEmpty() }
+                assertArrayEquals(goodBytes, target.readBytes())
+                assertEquals(alias, installed().displayName)
+                assertFalse(installed().isEnabled)
+            }
+        } finally {
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name == name }.forEach(PinyinDictManager::delete)
+        }
+    }
+
+    @Test fun localSharedDictionaryPromptsBeforeOverwritingAndPreservesEnabledState() = withActivity { host, nav ->
+        val directory = File(host.cacheDir, "clipboard_shared").apply { mkdirs() }
+        listOf(true, false).forEach { enabled ->
+            val name = "local_overlay_${System.nanoTime()}"
+            val source = File(directory, "$name.txt").apply { writeText("覆盖测试 fu'gai'ce'shi 0\n") }
+            val initial = PinyinDictManager.importFromInputStream(
+                "旧词条 jiu'ci'tiao 0\n".byteInputStream(), source.name
+            ).getOrThrow()
+            if (!enabled) initial.disable()
+            val originalBytes = initial.file.readBytes()
+            try {
+                val alias = "覆盖别名"
+                PinyinDictManager.rename(initial, alias)
+                listOf(false, true).forEach { confirm ->
+                    onMain {
+                        val uri = FileProvider.getUriForFile(host, "${host.packageName}.fileprovider", source)
+                        nav.navController.navigateWithAnim(SettingsRoute.PinyinDict(uri))
+                    }
+                    val fragment = awaitDictionary(nav)
+                    await {
+                        val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+                        if (dialog.window?.decorView?.hasWindowFocus() != true ||
+                            (field(fragment, "importJob") as? Job)?.isCompleted != true) return@await false
+                        assertEquals(fragment.getString(R.string.remote_dict_replace), dialog.getButton(AlertDialog.BUTTON_POSITIVE).text.toString())
+                        assertArrayEquals(originalBytes, initial.file.readBytes())
+                        assertTrue(dialog.getButton(if (confirm) AlertDialog.BUTTON_POSITIVE else AlertDialog.BUTTON_NEGATIVE).performClick())
+                        true
+                    }
+                    await { (field(fragment, "importJob") as? Job)?.isCompleted == true &&
+                        (field(fragment, "importDialog") as? AlertDialog)?.isShowing != true }
+                    assertTrue(onMain { importErrorRoots(host).isEmpty() })
+                    val installed = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>().single { it.name == name }
+                    assertEquals(enabled, installed.isEnabled)
+                    assertEquals(alias, installed.displayName)
+                    assertNull(installed.metadata?.source)
+                    assertEquals(initial.file, installed.file)
+                    if (confirm) {
+                        val export = File(host.cacheDir, "$name.txt")
+                        try {
+                            installed.toTextDictionary(export)
+                            assertEquals(source.readText().trim(), export.readText().trim())
+                        } finally {
+                            export.delete()
+                        }
+                    } else assertArrayEquals(originalBytes, installed.file.readBytes())
+                    onMain { assertTrue(nav.navController.popBackStack()) }
+                    await { nav.childFragmentManager.primaryNavigationFragment !is PinyinDictionaryFragment }
+                }
+            } finally {
+                PinyinDictManager.delete(initial)
+                source.delete()
+            }
+        }
+    }
+
+    @Test fun openingAndCancellingRecommendationDoesNotStartAnImport() = withActivity { host, nav ->
+        onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+        val fragment = awaitDictionary(nav)
+        fun choose(index: Int, expected: String) = await {
+            val list = (field(fragment, "importDialog") as? AlertDialog)?.listView ?: return@await false
+            val row = list.getChildAt(index) ?: return@await false
+            if (!list.hasWindowFocus() || !row.isShown) return@await false
+            assertEquals(expected, list.adapter.getItem(index))
+            assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
+            true
+        }
+        onMain {
+            val fab = fragment.requireView().allViews.filterIsInstance<FloatingActionButton>().single()
+            assertTrue(fab.performClick())
+        }
+        choose(2, host.getString(R.string.remote_dict_recommended))
+        await {
+            val choices = (field(fragment, "importDialog") as? AlertDialog)?.listView ?: return@await false
+            if (!choices.hasWindowFocus()) return@await false
+            assertNoImport(fragment, host)
+            assertEquals(listOf("moegirl", "wikipedia", "wikisource"), (0 until choices.adapter.count).map(choices.adapter::getItem))
+            true
+        }
+        choose(0, "moegirl")
+        await {
+            val dialog = field(fragment, "importDialog") as? AlertDialog ?: return@await false
+            if (dialog.window?.decorView?.hasWindowFocus() != true) return@await false
+            assertNoImport(fragment, host)
+            assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            true
+        }
+        onMain { assertNoImport(fragment, host) }
     }
 
     private fun checkRemoteError(status: Int, expectedMessage: Int) = withActivity { host, nav ->
@@ -181,7 +434,7 @@ class PinyinDictionaryNavigationTest {
             val choices = dialog()?.listView ?: return@await false
             val item = choices.getChildAt(1) ?: return@await false
             if (!choices.hasWindowFocus() || !item.isShown || !item.isLaidOut) return@await false
-            assertEquals(2, choices.adapter.count)
+            assertEquals(3, choices.adapter.count)
             assertEquals(fragment.getString(R.string.remote_dict_from_url), choices.adapter.getItem(1))
             assertTrue(choices.performItemClick(item, 1, choices.adapter.getItemId(1)))
             true
@@ -201,14 +454,18 @@ class PinyinDictionaryNavigationTest {
         }
     }
 
-    private fun withHttpResponse(status: Int, body: String, filename: String? = null, test: (String) -> Unit) {
+    private fun withHttpResponse(status: Int, body: String, filename: String? = null, test: (String) -> Unit) =
+        withHttpResponses(1, { Triple(status, body, filename) }, test)
+
+    private fun withHttpResponses(count: Int, responseFor: () -> Triple<Int, String, String?>, test: (String) -> Unit) {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-            val response = body.toByteArray(Charsets.UTF_8)
             val serve = FutureTask {
-                server.accept().use { client ->
+                repeat(count) { server.accept().use { client ->
                     client.soTimeout = 5_000
                     val reader = client.getInputStream().bufferedReader()
                     while (reader.readLine()?.isNotEmpty() == true) { }
+                    val (status, body, filename) = responseFor()
+                    val response = body.toByteArray(Charsets.UTF_8)
                     val attachment = filename?.let { "Content-Disposition: attachment;filename=\"$it\"\r\n" }.orEmpty()
                     val header = "HTTP/1.1 $status Response\r\n${attachment}Content-Length: ${response.size}\r\nConnection: close\r\n\r\n"
                     client.getOutputStream().apply {
@@ -216,7 +473,7 @@ class PinyinDictionaryNavigationTest {
                         write(response)
                         flush()
                     }
-                }
+                } }
             }
             thread(name = "dictionary-error-response", isDaemon = true) { serve.run() }
             test("http://127.0.0.1:${server.localPort}")

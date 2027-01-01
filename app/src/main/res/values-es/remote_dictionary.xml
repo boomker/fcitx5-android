@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">Añadir diccionario</string>
     <string name="remote_dict_local_file">Archivo local</string>
-    <string name="remote_dict_from_url">Descargar desde URL</string>
+    <string name="remote_dict_from_url">Importar desde URL</string>
     <string name="remote_dict_url_hint">https://example.com/diccionario.txt</string>
     <string name="remote_dict_url_description">Descarga un diccionario .dict, .txt o .scel de hasta 64 MiB. Se admiten enlaces HTTP y HTTPS.</string>
-    <string name="remote_dict_download">Descargar y añadir</string>
+    <string name="remote_dict_download">Importar</string>
     <string name="remote_dict_invalid_url">Introduce una URL HTTP o HTTPS válida sin nombre de usuario ni contraseña.</string>
     <string name="remote_dict_network_unavailable">Esta versión no tiene permiso para acceder a la red. Importa un archivo local.</string>
     <string name="remote_dict_too_large">La descarga del diccionario supera el límite de 64 MiB.</string>
     <string name="remote_dict_invalid_content">El archivo descargado no es un diccionario válido o no contiene entradas válidas.</string>
     <string name="remote_dict_download_failed">No se pudo descargar el diccionario. Comprueba el enlace, la conexión de red y el espacio disponible, e inténtalo de nuevo.</string>
+    <string name="remote_dict_recommended">Diccionarios recomendados</string>
+    <string name="remote_dict_recommended_description">¿Descargar desde %1$s e importar el diccionario? No se instalará el APK del complemento.</string>
+    <string name="remote_dict_actions">Acciones del diccionario %1$s</string>
+    <string name="remote_dict_alias">Alias visible</string>
+    <string name="remote_dict_invalid_alias">Usa hasta 120 caracteres sin caracteres de control.</string>
+    <string name="remote_dict_alias_failed">No se pudo guardar el alias.</string>
+    <string name="remote_dict_check_update">Buscar actualizaciones</string>
+    <string name="remote_dict_update_description">¿Consultar la fuente original de %1$s y reemplazar el diccionario si hay una descarga disponible?</string>
+    <string name="remote_dict_up_to_date">El diccionario está actualizado.</string>
+    <string name="remote_dict_updated">Diccionario actualizado.</string>
+    <string name="remote_dict_replace">Reemplazar diccionario</string>
+    <string name="remote_dict_replace_description">¿Reemplazar el diccionario existente %1$s con este archivo?</string>
 </resources>

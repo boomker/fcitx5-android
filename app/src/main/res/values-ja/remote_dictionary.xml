@@ -2,13 +2,25 @@
 <resources>
     <string name="remote_dict_add_title">辞書を追加</string>
     <string name="remote_dict_local_file">ローカルファイル</string>
-    <string name="remote_dict_from_url">URL からダウンロード</string>
+    <string name="remote_dict_from_url">URL からインポート</string>
     <string name="remote_dict_url_hint">https://example.com/dictionary.txt</string>
     <string name="remote_dict_url_description">.dict、.txt、.scel 形式の辞書をダウンロードします（最大 64 MiB）。HTTP と HTTPS に対応しています。</string>
-    <string name="remote_dict_download">ダウンロードして追加</string>
+    <string name="remote_dict_download">インポート</string>
     <string name="remote_dict_invalid_url">ユーザー名やパスワードを含まない、有効な HTTP または HTTPS の URL を入力してください。</string>
     <string name="remote_dict_network_unavailable">このバージョンにはネットワークへのアクセス権限がありません。ローカルファイルをインポートしてください。</string>
     <string name="remote_dict_too_large">辞書のダウンロードが上限の 64 MiB を超えています。</string>
     <string name="remote_dict_invalid_content">ダウンロードしたファイルは有効な辞書ではないか、有効な項目が含まれていません。</string>
     <string name="remote_dict_download_failed">辞書をダウンロードできませんでした。URL、ネットワーク接続、空き容量を確認して再試行してください。</string>
+    <string name="remote_dict_recommended">おすすめの辞書</string>
+    <string name="remote_dict_recommended_description">%1$s からダウンロードして辞書をインポートしますか？プラグインの APK はインストールされません。</string>
+    <string name="remote_dict_actions">%1$s の辞書操作</string>
+    <string name="remote_dict_alias">表示名</string>
+    <string name="remote_dict_invalid_alias">制御文字を含まない 120 文字以内の名前を入力してください。</string>
+    <string name="remote_dict_alias_failed">表示名を保存できませんでした。</string>
+    <string name="remote_dict_check_update">更新を確認</string>
+    <string name="remote_dict_update_description">%1$s の取得元を確認し、ダウンロードできる辞書で置き換えますか？</string>
+    <string name="remote_dict_up_to_date">辞書は最新です。</string>
+    <string name="remote_dict_updated">辞書を更新しました。</string>
+    <string name="remote_dict_replace">辞書を置き換える</string>
+    <string name="remote_dict_replace_description">既存の辞書 %1$s をこのファイルで置き換えますか？</string>
 </resources>
