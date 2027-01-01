@@ -72,7 +72,12 @@ class BlockedWordsSettingsTest {
                 assertEquals(listOf("你好", "好"), getBlockedCandidates("pinyin", false))
                 val results = SettingsSearchIndex.fcitxItems(context, this)
                     .filter { it.route is SettingsRoute.BlockedWords }
-                val schemes = enabledIme().map { it.uniqueName }.filterNot { it == "rime" }
+                val schemes = enabledIme().map { it.uniqueName }.filterNot { it == "rime" }.toMutableList()
+                if ("pinyin" !in schemes && addons().any {
+                        it.uniqueName == "pinyin" && it.enabled && it.isConfigurable
+                    }) {
+                    schemes.add("pinyin")
+                }
                 assertTrue(schemes.isNotEmpty())
                 assertEquals(schemes.map { SettingsRoute.BlockedWords(it) }, results.map { it.route })
                 assertTrue(results.all { it.matches(context.getString(R.string.unblock_candidate)) })
@@ -131,6 +136,7 @@ class BlockedWordsSettingsTest {
                 } else {
                     onMain { nav.navController.navigateWithAnim(SettingsRoute.InputMethodConfig(scheme, scheme)) }
                 }
+                val lexicon = host.getString(R.string.pinyin_config_section_lexicon)
                 val label = host.getString(R.string.manage_blocked_words)
                 await {
                     val page = if (scheme == custom) {
@@ -138,9 +144,22 @@ class BlockedWordsSettingsTest {
                             ?.filterIsInstance<CustomShuangpinPreferencesFragment>()?.firstOrNull()
                     } else current() as? InputMethodConfigFragment
                     val screen = page?.preferenceScreen ?: return@await false
-                    val row = (0 until screen.preferenceCount).map(screen::getPreference)
-                        .singleOrNull { it.title == label } ?: return@await false
-                    row.performClick()
+                    val rows = (0 until screen.preferenceCount).map(screen::getPreference)
+                    val section = rows.singleOrNull { it.title == lexicon } ?: return@await false
+                    assertTrue(rows.none { it.title == label })
+                    section.performClick()
+                    true
+                }
+                await {
+                    val page = current() as? ConfigSectionFragment ?: return@await false
+                    val screen = page.preferenceScreen ?: return@await false
+                    if (!page.isResumed) return@await false
+                    assertEquals(lexicon, page.getPageTitle())
+                    val rows = (0 until screen.preferenceCount).map(screen::getPreference)
+                    val customPhrase = rows.single { it.key == "CustomPhrase" }
+                    val blocked = rows.single { it.title == label }
+                    assertEquals(rows.indexOf(customPhrase) + 1, rows.indexOf(blocked))
+                    blocked.performClick()
                     true
                 }
                 await {
@@ -674,6 +693,8 @@ class BlockedWordsSettingsTest {
             } finally {
                 source.delete()
             }
+            onMain { assertTrue(nav.navController.popBackStack()) }
+            await { current() is ConfigSectionFragment && current()?.isResumed == true }
             onMain { assertTrue(nav.navController.popBackStack()) }
             await { current() is InputMethodConfigFragment && current()?.isResumed == true }
             open("shuangpin-xiaohe")

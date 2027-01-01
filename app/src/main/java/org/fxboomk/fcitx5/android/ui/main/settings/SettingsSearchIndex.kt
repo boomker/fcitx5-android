@@ -385,20 +385,23 @@ object SettingsSearchIndex {
                     fcitx.getGlobalConfig()
                 )
             )
-            fcitx.enabledIme().forEach { ime ->
+            val enabled = fcitx.enabledIme()
+            for (ime in enabled) {
                 val custom = CustomShuangpinSchemeStore.isCustomScheme(ime.uniqueName)
+                val layout = AddonConfigLayouts.getForInputMethod(context, ime.uniqueName)
+                val name = if (custom) CustomShuangpinSchemeStore.displayName(context) else ime.displayName
                 if (ime.uniqueName != "rime") {
-                    add(SettingsSearchResult(
-                        title = context.getString(R.string.manage_blocked_words),
-                        path = listOf(if (custom) CustomShuangpinSchemeStore.displayName(context) else ime.displayName),
-                        route = SettingsRoute.BlockedWords(ime.uniqueName),
-                        keywords = listOf(context.getString(R.string.unblock_candidate))
-                    ))
+                    val path = mutableListOf(name)
+                    if (custom) path.add(context.getString(R.string.custom_shuangpin_tab_preferences))
+                    if (layout?.blockedWordsInputMethod != null) {
+                        path.add(context.getString(R.string.pinyin_config_section_lexicon))
+                    }
+                    add(blockedWordsItem(context, ime.uniqueName, path))
                 }
                 if (custom) {
                     add(
                         SettingsSearchResult(
-                            title = CustomShuangpinSchemeStore.displayName(context),
+                            title = name,
                             path = listOf(context.getString(R.string.input_methods)),
                             route = SettingsRoute.CustomShuangpin,
                             summary = context.getString(R.string.custom_shuangpin)
@@ -408,20 +411,17 @@ object SettingsSearchIndex {
                     addAll(
                         rawConfigItems(
                             context,
-                            CustomShuangpinSchemeStore.displayName(context),
+                            name,
                             SettingsRoute.CustomShuangpin,
                             fcitx.getImConfig(ime.uniqueName),
                             tab = CustomShuangpinFragment.TAB_PREFERENCES,
                             extraPath = listOf(
                                 context.getString(R.string.custom_shuangpin_tab_preferences)
                             ),
-                            layout = AddonConfigLayouts.getForInputMethod(
-                                context,
-                                ime.uniqueName
-                            )
+                            layout = layout
                         )
                     )
-                    return@forEach
+                    continue
                 }
                 addAll(
                     rawConfigItems(
@@ -429,31 +429,39 @@ object SettingsSearchIndex {
                         ime.displayName,
                         SettingsRoute.InputMethodConfig(ime.displayName, ime.uniqueName),
                         fcitx.getImConfig(ime.uniqueName),
-                        layout = AddonConfigLayouts.getForInputMethod(
-                            context,
-                            ime.uniqueName
-                        )
+                        layout = layout
                     )
                 )
             }
-            fcitx.addons()
-                .filter { it.enabled && it.isConfigurable }
-                .forEach { addon ->
-                    val raw = fcitx.getAddonConfig(addon.uniqueName)
-                    if (PreferenceScreenFactory.hasVisibleOptions(raw)) {
-                        val addonName = AddonDisplayNames.of(context, addon)
-                        addAll(
-                            rawConfigItems(
-                                context,
-                                addonName,
-                                SettingsRoute.AddonConfig(addonName, addon.uniqueName),
-                                raw,
-                                layout = AddonConfigLayouts.get(context, addon.uniqueName)
-                            )
-                        )
-                    }
-                }
+            for (addon in fcitx.addons()) {
+                if (!addon.enabled || !addon.isConfigurable) continue
+                val raw = fcitx.getAddonConfig(addon.uniqueName)
+                if (!PreferenceScreenFactory.hasVisibleOptions(raw)) continue
+                val addonName = AddonDisplayNames.of(context, addon)
+                val layout = AddonConfigLayouts.get(context, addon.uniqueName)
+                val items = rawConfigItems(
+                    context,
+                    addonName,
+                    SettingsRoute.AddonConfig(addonName, addon.uniqueName),
+                    raw,
+                    layout = layout
+                )
+                addAll(items)
+                val scheme = layout?.blockedWordsInputMethod ?: continue
+                if (enabled.any { it.uniqueName == scheme }) continue
+                val customPhrase = items.firstOrNull { it.preferenceKey == "CustomPhrase" } ?: continue
+                val path = listOf(context.getString(R.string.addons)) + customPhrase.path
+                add(blockedWordsItem(context, scheme, path))
+            }
         }
+
+    private fun blockedWordsItem(context: Context, scheme: String, path: List<String>) =
+        SettingsSearchResult(
+            title = context.getString(R.string.manage_blocked_words),
+            path = path,
+            route = SettingsRoute.BlockedWords(scheme),
+            keywords = listOf(context.getString(R.string.unblock_candidate))
+        )
 
     /**
      * Items living in the "Syllable mapping" tab of the custom shuangpin page.

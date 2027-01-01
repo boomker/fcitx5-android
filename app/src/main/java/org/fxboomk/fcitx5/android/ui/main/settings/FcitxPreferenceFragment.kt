@@ -150,10 +150,10 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
         lifecycleScope.withLoadingDialog(context) {
             raw = fcitx.runOnReady { obtainConfig(this) }
             configLoaded = raw.findByName("cfg") != null && raw.findByName("desc") != null
+            val layout = if (configLoaded) {
+                getConfigLayout(context)?.copy(preeditStyleScope = getPreeditStyleScope())
+            } else null
             preferenceScreen = if (configLoaded) {
-                val layout = getConfigLayout(context)?.copy(
-                    preeditStyleScope = getPreeditStyleScope()
-                )
                 val section = getConfigSection()
                 hasQuotaSettings = layout?.hasQuotaSettings(section) == true
                 PreferenceScreenFactory.create(
@@ -199,7 +199,7 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
                     preference.order = -1
                     preferenceScreen.addPreference(preference)
                 }
-                if (uniqueName != "rime") {
+                if (uniqueName != "rime" && layout?.blockedWordsInputMethod == null) {
                     preferenceScreen.addPreference(R.string.manage_blocked_words, onClick = {
                         preferenceFragmentManager.primaryNavigationFragment
                             ?.navigateWithAnim(SettingsRoute.BlockedWords(uniqueName))

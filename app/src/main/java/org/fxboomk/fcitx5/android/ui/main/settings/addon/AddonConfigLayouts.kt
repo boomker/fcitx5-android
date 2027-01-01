@@ -29,7 +29,8 @@ object AddonConfigLayouts {
 
     fun get(context: Context, uniqueName: String): ConfigLayout? = when (uniqueName) {
         "androidkeyboard" -> englishKeyboard
-        "pinyin" -> PinyinConfigLayout.get(context)
+        // Blocked words are scheme-specific. The addon edits full pinyin only.
+        "pinyin" -> getForInputMethod(context, uniqueName)
         "rime" -> RimeConfigLayout.get()
         "table" -> WubiConfigLayout.getGlobal()
         else -> null
@@ -50,7 +51,7 @@ object AddonConfigLayouts {
         if (uniqueName == "keyboard-us") return englishKeyboard
         if (uniqueName == "wbx") return WubiConfigLayout.get()
         return when (engineAddonForInputMethod(uniqueName)) {
-            "pinyin" -> PinyinConfigLayout.get(context)
+            "pinyin" -> PinyinConfigLayout.get(context).copy(blockedWordsInputMethod = uniqueName)
             "rime" -> RimeConfigLayout.get()
             else -> null
         }

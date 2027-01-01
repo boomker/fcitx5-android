@@ -52,7 +52,9 @@ data class ConfigLayout(
     /** Layouts for nested custom options, keyed by fcitx option name. */
     val children: Map<String, ConfigLayout> = emptyMap(),
     /** First-page limits grouped inside the candidate settings. */
-    val firstPageQuotas: List<String> = emptyList()
+    val firstPageQuotas: List<String> = emptyList(),
+    /** Scheme owning the blocked words link next to CustomPhrase. */
+    val blockedWordsInputMethod: String? = null
 ) {
     // The unlisted-options fallback already uses sections.size.
     val quotaSectionIndex: Int get() = sections.size + 1

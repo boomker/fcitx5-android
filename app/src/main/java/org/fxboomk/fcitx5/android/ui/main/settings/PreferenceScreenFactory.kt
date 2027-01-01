@@ -26,6 +26,7 @@ import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.ui.common.preference.ResettableSwitchPreference
 import org.fxboomk.fcitx5.android.utils.AppUtil
 import org.fxboomk.fcitx5.android.utils.CollapsiblePreferenceCategory
+import org.fxboomk.fcitx5.android.utils.addPreference
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor.ConfigBool
 import org.fxboomk.fcitx5.android.utils.config.ConfigDescriptor.ConfigCustom
@@ -199,6 +200,12 @@ object PreferenceScreenFactory {
         others.forEach { descriptor ->
             general(context, fragmentManager, cfg.findByName(descriptor.name), screen,
                 descriptor, store, save, layout)
+            if (descriptor.name == "CustomPhrase" && layout.blockedWordsInputMethod != null) {
+                screen.addPreference(R.string.manage_blocked_words, onClick = {
+                    fragmentManager.primaryNavigationFragment
+                        ?.navigateWithAnim(SettingsRoute.BlockedWords(layout.blockedWordsInputMethod))
+                })
+            }
         }
         if (quotas.isEmpty()) return
         if (!quotaPage) {
