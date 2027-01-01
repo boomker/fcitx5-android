@@ -85,7 +85,7 @@ internal object PinyinDictionaryTransfer {
         }
     }
 
-    private fun destination(directory: File, name: String, existing: Existing): File {
+    fun destination(directory: File, name: String, existing: Existing): File {
         val enabled = File(directory, "$name.dict")
         val disabled = File(directory, "$name.dict.disable")
         if (enabled.exists() && disabled.exists()) throw DuplicateDictionaryException()

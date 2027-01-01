@@ -44,24 +44,44 @@ object PinyinDictManager {
             }
         }
         builtin.sortBy { it.name }
-        val user = mutableListOf<PinyinDictionary>()
-        pinyinDicDir.listFiles()?.forEach {
-            PinyinDictionary.new(it)?.let { dict ->
-                if (dict is LibIMEDictionary) {
-                    dict.metadata = readMetadata(dict.name)
-                    user.add(dict)
+        // Another screen can still be deleting or toggling dictionaries.
+        // Snapshot their paths under the transfer lock, then verify contents off-lock.
+        val user = synchronized(PinyinDictionaryTransfer) {
+            pinyinDicDir.listFiles().orEmpty().mapNotNull { file ->
+                if (PinyinDictionary.Type.fromFileName(file.name) != PinyinDictionary.Type.LibIME ||
+                    !file.isFile) return@mapNotNull null
+                try {
+                    LibIMEDictionary(file)
+                } catch (e: IllegalStateException) {
+                    if (file.exists()) throw e
+                    null // External storage changed after enumeration.
                 }
             }
         }
-        user.sortBy { it.name }
-        return builtin + user
+        user.forEach { dict ->
+            try {
+                dict.metadata = metadata.readVerified(dict.name, dict.file, listing = true)
+            } catch (_: Exception) {
+                // A malformed property can contain a URL token. Never log its value or the exception.
+                Timber.w("Cannot read pinyin dictionary metadata for %s", dict.name)
+                dict.metadataUnavailable = true
+            }
+        }
+        return builtin + user.sortedBy { it.name }
     }
 
-    private fun readMetadata(name: String): PinyinDictionaryMetadata? = try {
-        metadata.read(name)
-    } catch (_: Exception) {
-        // Leave a dictionary with unreadable metadata usable as an ordinary dictionary.
-        null
+    private fun verifySource(name: String, expected: Source): PinyinDictionaryMetadata {
+        val record = metadata.read(name)
+        if (record?.source != expected) {
+            throw IOException("Dictionary source changed")
+        }
+        val target = PinyinDictionaryTransfer.destination(pinyinDicDir, name, Existing.Require)
+        val actual = PinyinDictionaryMetadata.fingerprint(target)
+        if (record.installedSha256 != null && record.installedSha256 != actual) {
+            throw IOException("Dictionary content changed")
+        }
+        // Older records have no digest. Bind this update to the bytes present before download.
+        return record.copy(installedSha256 = actual)
     }
 
     private fun install(
@@ -70,7 +90,7 @@ object PinyinDictManager {
         existing: Existing = Existing.Reject,
         checkCancelled: () -> Unit = {},
         source: Source? = null,
-        expectedSource: Source? = null,
+        expected: PinyinDictionaryMetadata? = null,
         defaultAlias: String? = null
     ): LibIMEDictionary {
         if (builtinPinyinDictDir.resolve("$name.dict").exists()) {
@@ -79,20 +99,31 @@ object PinyinDictManager {
         val raw =
             PinyinDictionary.new(file) ?: errorArg(R.string.exception_dict_filename, file.path)
         var updatedMetadata: PinyinDictionaryMetadata? = null
+        var fingerprint: String? = null
+        var modified: Long? = null
         val installed = PinyinDictionaryTransfer.install(pinyinDicDir, "$name.dict", existing, checkCancelled, {
-            val previous = readMetadata(name).takeIf { existing != Existing.Reject }
-            if (expectedSource != null && previous?.source != expectedSource) {
-                throw IOException("Dictionary source changed during download")
-            }
+            val before = if (expected != null) {
+                val current = verifySource(name, checkNotNull(expected.source))
+                if (current.installedSha256 != expected.installedSha256) {
+                    throw IOException("Dictionary changed during download")
+                }
+                metadata.read(name)
+            } else if (existing == Existing.Require) {
+                val target = PinyinDictionaryTransfer.destination(pinyinDicDir, name, existing)
+                metadata.readVerified(name, target)
+            } else metadata.read(name)
+            val previous = before.takeIf { existing != Existing.Reject }
             val previousSource = previous?.source
             updatedMetadata = when {
                 source != null -> PinyinDictionaryMetadata(source, if (previous == null) defaultAlias else previous.alias)
                 previous != null && previousSource is Source.Recommendation -> previous.copy(source = previousSource.copy(sha256 = ""))
                 else -> previous
             }
-            if (updatedMetadata == previous && existing != Existing.Reject) null
+            if (source != null || previous?.installedSha256 != null) {
+                updatedMetadata = updatedMetadata?.copy(installedSha256 = fingerprint, installedModified = modified)
+            }
+            if (updatedMetadata == before) null
             else {
-                val before = if (existing == Existing.Reject) readMetadata(name) else previous
                 val rollback = { metadata.write(name, before) }
                 metadata.write(name, updatedMetadata)
                 rollback
@@ -100,6 +131,11 @@ object PinyinDictManager {
         }) {
             if (raw is LibIMEDictionary) pinyinDictValidate(file.absolutePath)
             raw.toLibIMEDictionary(it)
+            // Hash the installed format, not the APK or text source, outside the commit lock.
+            if (source != null || existing == Existing.Require) {
+                fingerprint = PinyinDictionaryMetadata.fingerprint(it)
+                modified = it.lastModified()
+            }
         }
         val new = LibIMEDictionary(installed).also { it.metadata = updatedMetadata }
         Timber.d("Converted $raw to $new")
@@ -127,27 +163,36 @@ object PinyinDictManager {
         address: String, checkCancelled: () -> Unit, replaceName: String? = null
     ): LibIMEDictionary {
         val source = Source.Url(address)
+        val expected = replaceName?.let { verifySource(it, source) }
         return PinyinDictionaryTransfer.withDownload(address, appContext.cacheDir, checkCancelled) { file ->
             remoteContent {
                 if (replaceName == null) install(file, checkCancelled = checkCancelled, source = source)
-                else install(file, replaceName, Existing.Require, checkCancelled, source, expectedSource = source)
+                else install(file, replaceName, Existing.Require, checkCancelled, source, expected)
             }
         }
     }
 
     internal fun importRecommended(
         recommendation: RecommendedPinyinDictionary, checkCancelled: () -> Unit,
-        previous: Source.Recommendation? = null
+        previous: Source.Recommendation? = null,
+        index: RecommendedPinyinDictionary.BatchIndex? = null
     ): LibIMEDictionary? {
         val cache = appContext.cacheDir
-        val release = recommendation.fetchRelease(checkCancelled)
+        val expected = previous?.let { verifySource(recommendation.stableName, it) }
+        val release = index?.release(recommendation) ?: recommendation.fetchRelease(checkCancelled)
         if (previous != null && (release.version < previous.version ||
-                release.version == previous.version && release.sha256 == previous.sha256)) return null
+                release.version == previous.version && release.sha256 == previous.sha256)) {
+            val current = verifySource(recommendation.stableName, previous)
+            if (current.installedSha256 != expected?.installedSha256) throw IOException("Dictionary changed during update")
+            if (release.version < previous.version || metadata.read(recommendation.stableName)?.installedSha256 != null) {
+                return null
+            }
+        }
         val source = Source.Recommendation(recommendation.alias, release.version, release.sha256)
         return recommendation.withDictionary(release, cache, checkCancelled) { file ->
             remoteContent {
                 install(file, recommendation.stableName, if (previous == null) Existing.Reject else Existing.Require,
-                    checkCancelled, source, previous, recommendation.alias)
+                    checkCancelled, source, expected, recommendation.alias)
             }
         }
     }
@@ -165,6 +210,7 @@ object PinyinDictManager {
         if (dictionary.file.parentFile != pinyinDicDir || !dictionary.file.isFile) {
             throw IOException("Missing user dictionary")
         }
+        metadata.readVerified(dictionary.name, dictionary.file)
         dictionary.metadata = metadata.setAlias(dictionary.name, alias)
     }
 
@@ -172,7 +218,7 @@ object PinyinDictManager {
         if (dictionary.file.delete()) {
             runCatching { metadata.write(dictionary.name, null) }
                 .onFailure { Timber.w("Could not remove pinyin dictionary metadata") }
-        }
+        } else if (dictionary.file.exists()) throw IOException("Cannot remove dictionary")
     }
 
     fun sougouDictConv(src: String, dest: String) {

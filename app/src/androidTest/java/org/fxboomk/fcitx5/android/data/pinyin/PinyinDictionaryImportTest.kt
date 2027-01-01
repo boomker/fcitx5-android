@@ -7,9 +7,34 @@ import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 /** Runs real libime parsing and transactional installation through the app JNI. */
 class PinyinDictionaryImportTest {
+    @Test fun listingDuringAnotherScreensToggleSeesTheCommittedFile() = withImports { prefix, _ ->
+        val name = "${prefix}toggle"
+        val dictionary = PinyinDictManager.importFromInputStream(
+            "词库 ci'ku 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        val started = CountDownLatch(1)
+        val listing = FutureTask {
+            started.countDown()
+            PinyinDictManager.listDictionaries().single { it.name == name }
+        }
+        synchronized(PinyinDictionaryTransfer) {
+            thread { listing.run() }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertThrows(TimeoutException::class.java) { listing.get(250, TimeUnit.MILLISECONDS) }
+            dictionary.disable()
+        }
+        assertFalse(dictionary.isEnabled)
+        assertEquals(dictionary.file, listing.get(5, TimeUnit.SECONDS).file)
+    }
+
     @Test fun htmlDisguisedAsBinaryOrTextAndEmptyTextAreRejectedWithoutInstalling() = withImports { prefix, _ ->
         listOf(
             "html.dict" to "<html><body>server error</body></html>",

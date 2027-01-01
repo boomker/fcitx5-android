@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">Wörterbuch aktualisiert.</string>
     <string name="remote_dict_replace">Wörterbuch ersetzen</string>
     <string name="remote_dict_replace_description">Das vorhandene Wörterbuch %1$s durch diese Datei ersetzen?</string>
+    <string name="remote_dict_metadata_unavailable">%1$s (Quellinformationen nicht verfügbar)</string>
 </resources>

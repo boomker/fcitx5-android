@@ -21,8 +21,17 @@ internal enum class RecommendedPinyinDictionary(val alias: String, plugin: Strin
 
     data class Release(val version: Long, val apkName: String, val size: Long, val sha256: String)
 
-    fun latestRelease(index: String): Release {
-        val root = Json.parseToJsonElement(index) as? JsonObject ?: throw IOException("Invalid F-Droid index")
+    class BatchIndex(private val download: () -> String) {
+        private val index by lazy {
+            runCatching { Json.parseToJsonElement(download()) as? JsonObject ?: throw IOException("Invalid F-Droid index") }
+        }
+
+        fun release(dictionary: RecommendedPinyinDictionary): Release = dictionary.latestRelease(index.getOrThrow())
+    }
+
+    fun latestRelease(index: String): Release = BatchIndex { index }.release(this)
+
+    private fun latestRelease(root: JsonObject): Release {
         val versions = root.obj("packages").obj(packageName).obj("versions")
         val newest = versions.values.asSequence().map { item ->
             val release = item as? JsonObject ?: throw IOException("Invalid F-Droid release")
@@ -41,9 +50,7 @@ internal enum class RecommendedPinyinDictionary(val alias: String, plugin: Strin
         return Release(newest.first, name, size, sha256)
     }
 
-    fun fetchRelease(checkCancelled: () -> Unit): Release = latestRelease(
-        PinyinDictionaryTransfer.downloadRepositoryIndex("$REPOSITORY/index-v2.json", checkCancelled)
-    )
+    fun fetchRelease(checkCancelled: () -> Unit): Release = batchIndex(checkCancelled).release(this)
 
     fun <T> withDictionary(
         release: Release, cache: File, checkCancelled: () -> Unit, consume: (File) -> T
@@ -83,6 +90,10 @@ internal enum class RecommendedPinyinDictionary(val alias: String, plugin: Strin
     }
 
     companion object {
+        fun batchIndex(checkCancelled: () -> Unit) = BatchIndex {
+            PinyinDictionaryTransfer.downloadRepositoryIndex("$REPOSITORY/index-v2.json", checkCancelled)
+        }
+
         const val REPOSITORY = "https://f5a.torus.icu/fdroid/repo"
         internal const val ASSETS = "assets/usr/share/fcitx5/pinyin/dictionaries/"
         private const val MAX_APK_ENTRIES = 4096

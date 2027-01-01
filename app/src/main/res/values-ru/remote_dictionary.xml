@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">Словарь обновлён.</string>
     <string name="remote_dict_replace">Заменить словарь</string>
     <string name="remote_dict_replace_description">Заменить существующий словарь %1$s этим файлом?</string>
+    <string name="remote_dict_metadata_unavailable">%1$s (данные источника недоступны)</string>
 </resources>

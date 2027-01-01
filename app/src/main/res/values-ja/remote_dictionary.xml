@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">辞書を更新しました。</string>
     <string name="remote_dict_replace">辞書を置き換える</string>
     <string name="remote_dict_replace_description">既存の辞書 %1$s をこのファイルで置き換えますか？</string>
+    <string name="remote_dict_metadata_unavailable">%1$s（取得元の情報を読み込めません）</string>
 </resources>

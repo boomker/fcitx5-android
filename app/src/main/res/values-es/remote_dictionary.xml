@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">Diccionario actualizado.</string>
     <string name="remote_dict_replace">Reemplazar diccionario</string>
     <string name="remote_dict_replace_description">¿Reemplazar el diccionario existente %1$s con este archivo?</string>
+    <string name="remote_dict_metadata_unavailable">%1$s (información de origen no disponible)</string>
 </resources>

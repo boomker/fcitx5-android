@@ -31,6 +31,25 @@ class RecommendedPinyinDictionaryTest {
         assertThrows(IOException::class.java) { dictionary.latestRelease(index.replace("/${dictionary.packageName}-", "/../")) }
     }
 
+    @Test fun batchSharesAnIndexAndContinuesAfterAMissingPackage() {
+        var requests = 0
+        val selected = RecommendedPinyinDictionary.entries
+        val index = RecommendedPinyinDictionary.BatchIndex {
+            requests++
+            val hash = "a".repeat(64)
+            val packages = selected.drop(1).joinToString { dictionary ->
+                val id = dictionary.packageName
+                """"$id":{"versions":{"current":{"manifest":{"versionCode":7},
+                    "file":{"name":"/$id-7.apk","sha256":"$hash","size":10}}}}"""
+            }
+            """{"packages":{$packages}}"""
+        }
+        assertEquals(0, requests)
+        assertThrows(IOException::class.java) { index.release(selected.first()) }
+        selected.drop(1).forEach { assertEquals(7L, index.release(it).version) }
+        assertEquals(1, requests)
+    }
+
     @Test fun extractionUsesExactAssetDirectoryAndRejectsWrongHashOrMultipleDictionaries() {
         val dictionary = RecommendedPinyinDictionary.Moegirl
         val apk = temporary.newFile("package.apk")

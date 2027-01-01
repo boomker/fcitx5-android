@@ -15,6 +15,7 @@ import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -28,7 +29,6 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.viewModelScope
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
@@ -38,9 +38,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.fxboomk.fcitx5.android.FcitxApplication
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.reloadPinyinDict
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata.Source
@@ -54,20 +58,19 @@ import org.fxboomk.fcitx5.android.ui.common.OnItemChangedListener
 import org.fxboomk.fcitx5.android.ui.main.EditDeleteMenuProvider
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel.ButtonMode
-import org.fxboomk.fcitx5.android.utils.NaiveDustman
 import org.fxboomk.fcitx5.android.utils.importErrorDialog
 import org.fxboomk.fcitx5.android.utils.lazyRoute
 import org.fxboomk.fcitx5.android.utils.notificationManager
 import org.fxboomk.fcitx5.android.utils.queryFileName
 import splitties.dimensions.dp
 import timber.log.Timber
-import java.util.concurrent.atomic.AtomicBoolean
 
 class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDictionary> {
 
-    internal var recommendedDictionaryLoader: (RecommendedPinyinDictionary, () -> Unit) -> LibIMEDictionary =
-        { recommendation, checkCancelled ->
-            checkNotNull(PinyinDictManager.importRecommended(recommendation, checkCancelled))
+    internal var recommendedDictionaryLoader:
+        (RecommendedPinyinDictionary, RecommendedPinyinDictionary.BatchIndex, () -> Unit) -> LibIMEDictionary =
+        { recommendation, index, checkCancelled ->
+            checkNotNull(PinyinDictManager.importRecommended(recommendation, checkCancelled, index = index))
         }
 
     private val args by lazyRoute<SettingsRoute.PinyinDict>()
@@ -75,14 +78,15 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
     private val viewModel: MainViewModel by activityViewModels()
 
     private val launcher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) importFromUri(uri)
+        if (uri != null) viewLifecycleOwner.lifecycleScope.launch {
+            loadJob?.join()
+            importFromUri(uri)
+        }
     }
 
-    private val dustman = NaiveDustman<Boolean>()
-
-    private val busy: AtomicBoolean = AtomicBoolean(false)
-
-    private var uiInitialized = false
+    private var loadJob: Job? = null
+    private var mutationJob: Job? = null
+    private var reloadPending = false
 
     private var importJob: Job? = null
     private var importDialog: AlertDialog? = null
@@ -91,25 +95,30 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
     private var currentUi: BaseDynamicListUi<PinyinDictionary>? = null
 
     private val ui: BaseDynamicListUi<PinyinDictionary>
-        get() = currentUi ?: createUi().also { currentUi = it }
+        get() = checkNotNull(currentUi)
 
-    private fun createUi(): BaseDynamicListUi<PinyinDictionary> =
+    private fun createUi(entries: List<PinyinDictionary>): BaseDynamicListUi<PinyinDictionary> =
         object : BaseDynamicListUi<PinyinDictionary>(
             requireContext(),
             Mode.Custom(),
-            PinyinDictManager.listDictionaries(),
+            entries,
             initCheckBox = { entry ->
                 setOnCheckedChangeListener(null)
                 if (entry is LibIMEDictionary) {
                     isEnabled = true
                     isChecked = entry.isEnabled
                     setOnCheckedChangeListener { _, isChecked ->
-                        val index = ui.indexItem(entry)
-                        if (index < 0) return@setOnCheckedChangeListener
-                        if (importJob?.isActive != true) {
-                            if (isChecked) entry.enable() else entry.disable()
+                        val list = currentUi ?: return@setOnCheckedChangeListener
+                        if (importJob?.isActive == true) {
+                            list.indexItem(entry).takeIf { it >= 0 }?.let { list.notifyItemChanged(it) }
+                            return@setOnCheckedChangeListener
                         }
-                        ui.updateItem(index, entry)
+                        mutate(reload = true, work = {
+                            if (isChecked) entry.enable() else entry.disable()
+                            check(entry.isEnabled == isChecked)
+                        }) {
+                            list.indexItem(entry).takeIf { it >= 0 }?.let { list.updateItem(it, entry) }
+                        }
                     }
                 } else {
                     isChecked = true
@@ -117,11 +126,11 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                 }
             },
             initSettingsButton = { entry ->
-                if (entry is LibIMEDictionary) {
+                if (entry is LibIMEDictionary && !entry.metadataUnavailable) {
                     visibility = View.VISIBLE
                     contentDescription = getString(R.string.remote_dict_actions, entry.displayName)
                     setOnClickListener {
-                        if (importJob?.isActive != true) showDictionaryActions(this, entry)
+                        if (!busy) showDictionaryActions(this, entry)
                     }
                 } else {
                     visibility = View.GONE
@@ -140,16 +149,18 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                     showImportSourceDialog()
                 }
                 setViewModel(viewModel)
-                removable = { e -> e !is BuiltinDictionary }
+                removable = { e -> e !is BuiltinDictionary && importJob?.isActive != true }
             }
 
             override fun updateFAB() {
                 // do nothing
             }
 
-            override fun showEntry(x: PinyinDictionary): String = (x as? LibIMEDictionary)?.displayName ?: x.name
-        }.also {
-            uiInitialized = true
+            override fun showEntry(x: PinyinDictionary): String = when {
+                x !is LibIMEDictionary -> x.name
+                x.metadataUnavailable -> ctx.getString(R.string.remote_dict_metadata_unavailable, x.name)
+                else -> x.displayName
+            }
         }
 
     override fun onCreateView(
@@ -158,18 +169,29 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         savedInstanceState: Bundle?
     ): View {
         createNotificationChannel()
-        ui.addOnItemChangedListener(this)
-        resetDustman()
-        return ui.root
+        return FrameLayout(requireContext())
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         sharedUriHandled = sharedUriHandled || savedInstanceState?.getBoolean("pinyin_dictionary_shared_uri_handled") == true
+        viewModel.toolbarButton.value = ButtonMode.NONE
+        loadJob = viewLifecycleOwner.lifecycleScope.launch {
+            mutationJob?.join()
+            importJob?.join()
+            val entries = withContext(Dispatchers.IO) { PinyinDictManager.listDictionaries() }
+            currentUi = createUi(entries)
+            ui.addOnItemChangedListener(this@PinyinDictionaryFragment)
+            (view as FrameLayout).addView(ui.root)
+            bindList()
+        }
+    }
+
+    private fun bindList() {
         if (!sharedUriHandled) {
             sharedUriHandled = true
             args.uri?.takeIf { it.isNotBlank() }?.let { importFromUri(Uri.parse(it)) }
         }
-        super.onViewCreated(view, savedInstanceState)
         viewModel.toolbarButton.value =
             if (ui.entries.isNotEmpty()) ButtonMode.EDIT else ButtonMode.NONE
         requireActivity().addMenuProvider(
@@ -202,7 +224,7 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
     }
 
     private fun showImportSourceDialog() {
-        if (importJob?.isActive == true) return
+        if (busy) return
         val ctx = requireContext()
         importDialog = MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.remote_dict_add_title)
@@ -308,10 +330,13 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                 if (selected.isEmpty()) return@setOnClickListener
                 dialog.dismiss()
                 if (!hasNetworkPermission()) return@setOnClickListener
+                var index: RecommendedPinyinDictionary.BatchIndex? = null
                 importDictionaries(selected.map { recommendation ->
                     DictionaryImport(recommendation.alias) {
                         val jobContext = currentCoroutineContext()
-                        recommendedDictionaryLoader(recommendation) { jobContext.ensureActive() }
+                        val shared = index ?: RecommendedPinyinDictionary.batchIndex { jobContext.ensureActive() }
+                            .also { index = it }
+                        recommendedDictionaryLoader(recommendation, shared) { jobContext.ensureActive() }
                     }
                 }, remote = true)
             }
@@ -363,15 +388,17 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                     input.error = getString(R.string.remote_dict_invalid_alias)
                     return@setOnClickListener
                 }
-                try {
-                    PinyinDictManager.rename(dictionary, alias)
-                } catch (_: Exception) {
-                    // Legacy filenames and damaged metadata may also fail validation.
-                    input.error = getString(R.string.remote_dict_alias_failed)
-                    return@setOnClickListener
+                val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                save.isEnabled = false
+                mutate(reload = false, work = { PinyinDictManager.rename(dictionary, alias) }) { success ->
+                    if (success) {
+                        ui.indexItem(dictionary).takeIf { it >= 0 }?.let { ui.updateItem(it, dictionary) }
+                        dialog.dismiss()
+                    } else {
+                        save.isEnabled = true
+                        input.error = getString(R.string.remote_dict_alias_failed)
+                    }
                 }
-                ui.indexItem(dictionary).takeIf { it >= 0 }?.let { ui.updateItem(it, dictionary) }
-                dialog.dismiss()
             }
         }
         importDialog = dialog
@@ -445,10 +472,10 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         if (importJob?.isActive == true || imports.isEmpty()) return
         val ctx = requireContext()
         val nm = ctx.notificationManager
-        val model = viewModel
         val title = getString(R.string.pinyin_dict)
         val importing = getString(if (updating) R.string.remote_dict_check_update else R.string.importing)
         importJob = lifecycleScope.launch {
+            mutationJob?.join()
             val id = IMPORT_ID++
             val failures = mutableListOf<String>()
             var needsReload = false
@@ -479,7 +506,7 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                                 currentUi?.let { list ->
                                     val idx = list.entries.indexOfFirst { it is LibIMEDictionary && it.name == imported.name }
                                     if (idx < 0) list.addItem(item = imported) else list.updateItem(idx, imported)
-                                    resetDustman()
+                                    reloadPending = false
                                 }
                                 if (updating && currentUi != null) {
                                     Toast.makeText(ctx, R.string.remote_dict_updated, Toast.LENGTH_SHORT).show()
@@ -516,9 +543,8 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
                     ctx.importErrorDialog(failures.joinToString("\n"))
                 }
             } finally {
-                // The activity owns the reload even if a later download was cancelled on navigation.
-                if (needsReload) model.viewModelScope.launch { model.fcitx.runOnReady { reloadPinyinDict() } }
                 nm.cancel(id)
+                if (needsReload) reloadInstalledDictionaries()
             }
         }
     }
@@ -528,7 +554,7 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         importDialog = null
         currentUi?.removeItemChangedListener()
         currentUi = null
-        uiInitialized = false
+        loadJob = null
         super.onDestroyView()
     }
 
@@ -537,75 +563,78 @@ class PinyinDictionaryFragment : Fragment(), OnItemChangedListener<PinyinDiction
         super.onSaveInstanceState(outState)
     }
 
-    private fun reloadDict() {
-        if (!dustman.dirty) return
-        resetDustman()
-        // Save the reference to NotificationManager, because reloadDict() could be called
-        // right before the Fragment detached from Activity, and at the time reload completes,
-        // Fragment is no longer attached to a Context, thus unable to cancel the notification.
-        val nm = requireContext().notificationManager
-        lifecycleScope.launch {
-            if (busy.compareAndSet(false, true)) {
-                val id = RELOAD_ID++
-                NotificationCompat.Builder(requireContext(), CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_baseline_library_books_24)
-                    .setContentTitle(getString(R.string.pinyin_dict))
-                    .setContentText(getString(R.string.reloading))
-                    .setOngoing(true)
-                    .setProgress(100, 0, true)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .build().let { nm.notify(id, it) }
-                viewModel.fcitx.runOnReady {
-                    reloadPinyinDict()
+    private val busy: Boolean
+        get() = importJob?.isActive == true || mutationJob?.isActive == true
+
+    private fun mutate(reload: Boolean, work: () -> Unit, publish: (Boolean) -> Unit) {
+        val owner = currentUi ?: return
+        val previous = mutationJob
+        if (reload) reloadPending = true
+        mutationJob = FcitxApplication.getInstance().coroutineScope.launch {
+            previous?.join()
+            val success = try {
+                withContext(Dispatchers.IO) { work() }
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Timber.w("Pinyin dictionary change failed")
+                false
+            }
+            if (currentUi === owner) publish(success)
+        }
+    }
+
+    override fun onItemRemoved(idx: Int, item: PinyinDictionary) {
+        onItemRemovedBatch(listOf(idx to item))
+    }
+
+    override fun onItemRemovedBatch(indexed: List<Pair<Int, PinyinDictionary>>) {
+        val failed = mutableListOf<Pair<Int, PinyinDictionary>>()
+        mutate(reload = true, work = {
+            for (item in indexed) {
+                try {
+                    PinyinDictManager.delete(item.second as LibIMEDictionary)
+                } catch (_: Exception) {
+                    failed.add(item)
                 }
-                nm.cancel(id)
-                busy.set(false)
+            }
+        }) {
+            if (failed.isNotEmpty()) {
+                ui.addItemsBatch(failed)
+                Toast.makeText(requireContext(), R.string.import_error, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun resetDustman() {
-        dustman.reset(ui.entries.mapNotNull { it as? LibIMEDictionary }
-            .associate { it.name to it.isEnabled })
-    }
-
-    override fun onItemAdded(idx: Int, item: PinyinDictionary) {
-        item as LibIMEDictionary
-        dustman.addOrUpdate(item.name, item.isEnabled)
-    }
-
-    override fun onItemRemoved(idx: Int, item: PinyinDictionary) {
-        item as LibIMEDictionary
-        PinyinDictManager.delete(item)
-        dustman.remove(item.name)
-    }
-
-    override fun onItemRemovedBatch(indexed: List<Pair<Int, PinyinDictionary>>) {
-        batchRemove(indexed)
-    }
-
-    override fun onItemUpdated(idx: Int, old: PinyinDictionary, new: PinyinDictionary) {
-        new as LibIMEDictionary
-        dustman.addOrUpdate(new.name, new.isEnabled)
-    }
-
     override fun onStop() {
-        reloadDict()
-        if (uiInitialized) {
-            ui.exitMultiSelect()
+        if (reloadPending) {
+            reloadPending = false
+            val pending = mutationJob
+            FcitxApplication.getInstance().coroutineScope.launch {
+                pending?.join()
+                reloadInstalledDictionaries()
+            }
         }
+        currentUi?.exitMultiSelect()
         super.onStop()
     }
 
-    override fun onDestroy() {
-        if (uiInitialized) {
-            ui.removeItemChangedListener()
-        }
-        super.onDestroy()
-    }
-
     companion object {
-        private var RELOAD_ID = 0
+        private val reloadLock = Mutex()
+
+        // A completed install must reach the engine even if the activity has been cleared.
+        private suspend fun reloadInstalledDictionaries() = withContext(NonCancellable + Dispatchers.IO) {
+            reloadLock.withLock {
+                val client = PinyinDictionaryFragment::class.java.name
+                try {
+                    FcitxDaemon.connect(client).runOnReady { reloadPinyinDict() }
+                } finally {
+                    FcitxDaemon.disconnect(client)
+                }
+            }
+        }
+
         private var IMPORT_ID = 0
         const val CHANNEL_ID = "pinyin_dict"
     }

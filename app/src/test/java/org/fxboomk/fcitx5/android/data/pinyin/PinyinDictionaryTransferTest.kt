@@ -137,6 +137,27 @@ class PinyinDictionaryTransferTest {
         assertTrue(directory.listFiles()!!.isEmpty())
     }
 
+    @Test fun restoredOrUncommittedBytesCannotReuseAnotherDictionarySource() {
+        val store = PinyinDictionaryMetadataStore(temporaryFolder.newFolder())
+        val dictionary = temporaryFolder.newFile("words.dict")
+        val newer = temporaryFolder.newFile("converted.dict").apply { writeText("new") }
+        for (source in listOf(
+            PinyinDictionaryMetadata.Source.Recommendation("moegirl", 2, "a".repeat(64)),
+            PinyinDictionaryMetadata.Source.Url("https://example.com/private?token=secret")
+        )) {
+            dictionary.writeText("old")
+            val metadata = PinyinDictionaryMetadata(source, "alias", PinyinDictionaryMetadata.fingerprint(newer))
+            store.write("words", metadata) // Interrupted after metadata commit and before dictionary rename.
+            assertThrows(IOException::class.java) { store.readVerified("words", dictionary) }
+            dictionary.writeText("new")
+            assertEquals(metadata, store.readVerified("words", dictionary))
+            store.setAlias("words", "renamed")
+            assertEquals(metadata.copy(alias = "renamed"), store.readVerified("words", dictionary))
+            dictionary.writeText("old") // Older backup with the same filename and size.
+            assertThrows(IOException::class.java) { store.readVerified("words", dictionary) }
+        }
+    }
+
     @Test fun settingAnAliasDoesNotReplaceUnreadableSourceMetadata() {
         val directory = temporaryFolder.newFolder()
         val store = PinyinDictionaryMetadataStore(directory)

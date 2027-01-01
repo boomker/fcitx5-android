@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">사전을 업데이트했습니다.</string>
     <string name="remote_dict_replace">사전 교체</string>
     <string name="remote_dict_replace_description">기존 사전 %1$s을 이 파일로 교체할까요?</string>
+    <string name="remote_dict_metadata_unavailable">%1$s (출처 정보를 읽을 수 없음)</string>
 </resources>

@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">Dictionary updated.</string>
     <string name="remote_dict_replace">Replace dictionary</string>
     <string name="remote_dict_replace_description">Replace the existing dictionary %1$s with this file?</string>
+    <string name="remote_dict_metadata_unavailable">%1$s (source information unavailable)</string>
 </resources>

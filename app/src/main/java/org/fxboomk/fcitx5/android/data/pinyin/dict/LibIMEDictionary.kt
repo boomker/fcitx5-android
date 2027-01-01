@@ -22,6 +22,7 @@ class LibIMEDictionary(file: File) : PinyinDictionary() {
     override val type: Type = Type.LibIME
 
     internal var metadata: PinyinDictionaryMetadata? = null
+    internal var metadataUnavailable = false
 
     val displayName: String
         get() = metadata?.alias ?: (metadata?.source as? PinyinDictionaryMetadata.Source.Recommendation)?.id ?: name

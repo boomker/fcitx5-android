@@ -23,4 +23,5 @@
     <string name="remote_dict_updated">词库已更新。</string>
     <string name="remote_dict_replace">覆盖词库</string>
     <string name="remote_dict_replace_description">要用此文件覆盖已有词库 %1$s 吗？</string>
+    <string name="remote_dict_metadata_unavailable">%1$s（来源信息不可用）</string>
 </resources>

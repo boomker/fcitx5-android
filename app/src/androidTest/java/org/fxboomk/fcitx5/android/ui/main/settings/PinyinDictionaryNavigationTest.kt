@@ -22,6 +22,9 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.fxboomk.fcitx5.android.R
+import org.fxboomk.fcitx5.android.core.KeyStates
+import org.fxboomk.fcitx5.android.core.reloadPinyinDict
+import org.fxboomk.fcitx5.android.daemon.FcitxDaemon
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictManager
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadata
 import org.fxboomk.fcitx5.android.data.pinyin.PinyinDictionaryMetadataStore
@@ -35,8 +38,10 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -200,6 +205,37 @@ class PinyinDictionaryNavigationTest {
             assertNull(input.error)
             true
         }
+        await { (field(fragment, "importDialog") as? AlertDialog)?.isShowing != true }
+    }
+
+    @Test fun damagedSourceIsVisibleWithoutDisablingOrRewritingTheDictionary() = withActivity { host, nav ->
+        val name = "broken_meta_" + System.nanoTime()
+        val dictionary = PinyinDictManager.importFromInputStream(
+            "测试 ce'shi 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        val bytes = dictionary.file.readBytes()
+        val directory = File(host.noBackupFilesDir, "pinyin-dictionary-metadata").apply { mkdirs() }
+        val record = File(directory, name).apply { writeText("type=unknown") }
+        try {
+            onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+            val fragment = awaitDictionary(nav)
+            val label = host.getString(R.string.remote_dict_metadata_unavailable, name)
+            await {
+                val recycler = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
+                val adapter = recycler.adapter as DynamicListAdapter<*>
+                val index = adapter.entries.indexOfFirst { it is LibIMEDictionary && it.name == name }
+                if (index < 0) return@await false
+                recycler.scrollToPosition(index)
+                recycler.allViews.filterIsInstance<TextView>().any { it.text == label }
+            }
+            val item = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>().single { it.name == name }
+            assertNull(item.metadata)
+            assertTrue(item.isEnabled)
+            assertEquals("type=unknown", record.readText())
+            assertArrayEquals(bytes, item.file.readBytes())
+        } finally {
+            PinyinDictManager.delete(dictionary)
+        }
     }
 
     @Test fun newAndLegacyLocalDictionariesOfferOnlyAliasAndCanRevertToFilename() = withActivity { host, nav ->
@@ -238,6 +274,68 @@ class PinyinDictionaryNavigationTest {
         }
     }
 
+    @Test fun restoredBytesWithUnchangedTimestampCannotBeRenamedOrReportedCurrent() = withActivity { host, _ ->
+        val store = PinyinDictionaryMetadataStore(File(host.noBackupFilesDir, "pinyin-dictionary-metadata"))
+        val installed = PinyinDictManager.listDictionaries().map { it.name }
+        val available = RecommendedPinyinDictionary.entries.filter { it.stableName !in installed && store.read(it.stableName) == null }
+        assumeTrue("An unused recommendation slot is needed", available.isNotEmpty())
+        val recommendation = available.first()
+        val name = recommendation.stableName
+        val item = PinyinDictManager.importFromInputStream(
+            "测试 ce'shi 0\n".byteInputStream(), "$name.txt"
+        ).getOrThrow()
+        try {
+            val hash = "a".repeat(64)
+            val source = PinyinDictionaryMetadata.Source.Recommendation(recommendation.alias, 7, hash)
+            val stamp = item.file.lastModified()
+            val original = item.file.readBytes()
+            val record = PinyinDictionaryMetadata(source, "alias", PinyinDictionaryMetadata.fingerprint(item.file), stamp)
+            store.write(name, record)
+            val id = recommendation.packageName
+            val index = RecommendedPinyinDictionary.BatchIndex {
+                """{"packages":{"$id":{"versions":{"current":{"manifest":{"versionCode":7},
+                    "file":{"name":"/$id-7.apk","sha256":"$hash","size":10}}}}}}"""
+            }
+            fun update() = PinyinDictManager.importRecommended(recommendation, {}, source, index)
+            assertNull(update())
+            val restored = original.clone().apply { this[0] = (this[0].toInt() xor 1).toByte() }
+            item.file.writeBytes(restored)
+            assertTrue(item.file.setLastModified(stamp))
+            assertThrows(IOException::class.java) { update() }
+            assertThrows(IOException::class.java) { PinyinDictManager.rename(item, "new alias") }
+            assertArrayEquals(restored, item.file.readBytes())
+            assertEquals(record, store.read(name))
+            item.file.writeBytes(original)
+            assertNull(update())
+        } finally {
+            PinyinDictManager.delete(item)
+        }
+    }
+
+    @Test fun urlUpdateCannotReplaceBytesRestoredDuringDownload() = withActivity { host, _ ->
+        val name = "restore_" + System.nanoTime()
+        val store = PinyinDictionaryMetadataStore(File(host.noBackupFilesDir, "pinyin-dictionary-metadata"))
+        val item = PinyinDictManager.importFromInputStream("测试 ce'shi 0\n".byteInputStream(), "$name.txt").getOrThrow()
+        try {
+            val stamp = item.file.lastModified()
+            val restored = item.file.readBytes().apply { this[0] = (this[0].toInt() xor 1).toByte() }
+            withHttpResponses(1, {
+                item.file.writeBytes(restored)
+                assertTrue(item.file.setLastModified(stamp))
+                Triple(200, "更新 geng'xin 0\n", "$name.txt")
+            }) { address ->
+                val source = PinyinDictionaryMetadata.Source.Url(address)
+                val record = PinyinDictionaryMetadata(source, "alias", PinyinDictionaryMetadata.fingerprint(item.file), stamp)
+                store.write(name, record)
+                assertThrows(IOException::class.java) { PinyinDictManager.importFromUrl(address, {}, name) }
+                assertArrayEquals(restored, item.file.readBytes())
+                assertEquals(record, store.read(name))
+            }
+        } finally {
+            PinyinDictManager.delete(item)
+        }
+    }
+
     @Test fun urlUpdateKeepsAliasDisabledIdentityAndLastGoodContent() = withActivity { host, nav ->
         onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
         val fragment = awaitDictionary(nav)
@@ -264,6 +362,7 @@ class PinyinDictionaryNavigationTest {
                     assertFalse("Clicking the dictionary checkbox must uncheck it", checkbox.isChecked)
                     true
                 }
+                await { (field(fragment, "mutationJob") as? Job)?.isCompleted == true }
                 assertFalse(installed().isEnabled)
                 val target = installed().file
                 fun update() {
@@ -412,6 +511,93 @@ class PinyinDictionaryNavigationTest {
 
     @Test fun failedRecommendationIsReportedAndDoesNotBlockTheNextSelection() = checkRecommendationBatch(true)
 
+    @Test fun closingDuringSecondDownloadReloadsTheFirstInstalledDictionary() = withActivity { host, nav ->
+        val client = "DictionaryBatchReloadTest"
+        val uid = -310203
+        val name = "batch_exit_" + System.nanoTime()
+        val word = "青翡云栈"
+        val second = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val connection = FcitxDaemon.connect(client)
+        val enabled = connection.runImmediately { enabledIme().map { it.uniqueName } }
+        val previous = connection.runImmediately { currentIme().uniqueName }
+        var job: Job? = null
+        var lastProbe = ""
+        fun hasWord() = connection.runImmediately {
+            activate(uid, client)
+            focus(true)
+            activateIme("pinyin")
+            reset()
+            for (letter in "qingfeiyunzhan") {
+                sendKey(letter, states = KeyStates.Virtual.states)
+                sendKey(letter, states = KeyStates.Virtual.states, up = true)
+            }
+            val candidates = getCandidates(0, 256)
+            lastProbe = "ime=${currentIme().uniqueName}, preedit=$clientPreeditCached, " +
+                "candidates=${candidates.take(5).map { it.text }}"
+            candidates.any { it.text == word }.also { reset() }
+        }
+        try {
+            if ("pinyin" !in enabled) connection.runImmediately { setEnabledIme((enabled + "pinyin").toTypedArray()) }
+            assertFalse(hasWord())
+            onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
+            val fragment = awaitDictionary(nav)
+            var first = true
+            onMain {
+                fragment.recommendedDictionaryLoader = { _, _, checkCancelled ->
+                    if (!first) {
+                        second.countDown()
+                        check(release.await(15, TimeUnit.SECONDS))
+                        checkCancelled()
+                        error("Second download should have been cancelled")
+                    }
+                    first = false
+                    PinyinDictManager.importFromInputStream(
+                        "$word qing'fei'yun'zhan 0\n".byteInputStream(), "$name.txt"
+                    ).getOrThrow()
+                }
+            }
+            recommendations(fragment) { dialog, rows ->
+                val available = rows.filter { it.isEnabled }
+                assumeTrue("Two available recommendations are needed", available.size >= 2)
+                available.take(2).forEach { it.performClick() }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                job = field(fragment, "importJob") as Job
+            }
+            assertTrue(second.await(10, TimeUnit.SECONDS))
+            onMain { host.finish() }
+            await { host.isDestroyed }
+            release.countDown()
+            runBlocking { job!!.join() }
+            assertTrue(job!!.isCancelled)
+            assertTrue(PinyinDictManager.listDictionaries().any { it.name == name })
+            // The native worker publishes the trie asynchronously after the reload request.
+            // Probe from the instrumentation thread without requesting another reload.
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            var found = hasWord()
+            while (!found && SystemClock.uptimeMillis() < deadline) {
+                SystemClock.sleep(50)
+                found = hasWord()
+            }
+            assertTrue("Installed dictionary missing from live pinyin engine after exit: $lastProbe", found)
+        } finally {
+            release.countDown()
+            job?.cancel()
+            runBlocking { job?.join() }
+            PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
+                .filter { it.name == name }.forEach(PinyinDictManager::delete)
+            connection.runImmediately {
+                reset()
+                reloadPinyinDict()
+                setEnabledIme(enabled.toTypedArray())
+                if (previous in enabled) activateIme(previous)
+                focus(false)
+                deactivate(uid)
+            }
+            FcitxDaemon.disconnect(client)
+        }
+    }
+
     private fun checkRecommendationBatch(failFirst: Boolean) = withActivity { host, nav ->
         onMain { nav.navController.navigateWithAnim(SettingsRoute.PinyinDict()) }
         val fragment = awaitDictionary(nav)
@@ -424,6 +610,7 @@ class PinyinDictionaryNavigationTest {
         assumeTrue("Two unused recommendation slots are needed", available.size >= 2)
         val pair = listOf(available.first(), available.last())
         val requested = mutableListOf<RecommendedPinyinDictionary>()
+        val indexes = mutableListOf<RecommendedPinyinDictionary.BatchIndex>()
         val created = mutableSetOf<String>()
         fun remove(name: String) = onMain<Unit> {
             val list = fragment.requireView().allViews.filterIsInstance<RecyclerView>().single()
@@ -434,7 +621,8 @@ class PinyinDictionaryNavigationTest {
         try {
             // Replace only the network loader. Exercise the real conversion, metadata, list and deletion paths.
             onMain {
-                fragment.recommendedDictionaryLoader = { recommendation, checkCancelled ->
+                fragment.recommendedDictionaryLoader = { recommendation, index, checkCancelled ->
+                    indexes += index
                     requested += recommendation
                     checkCancelled()
                     check(recommendation in pair)
@@ -463,6 +651,7 @@ class PinyinDictionaryNavigationTest {
             }
             await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
             assertEquals(pair, requested)
+            assertSame("Selections must share one index", indexes.first(), indexes.last())
             if (failFirst) {
                 await {
                     val root = importErrorRoots(host).singleOrNull() ?: return@await false
@@ -500,6 +689,7 @@ class PinyinDictionaryNavigationTest {
                 assertFalse(checkbox.isChecked)
                 true
             }
+            await { (field(fragment, "mutationJob") as? Job)?.isCompleted == true }
             val disabled = PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
                 .single { it.name == target.stableName }
             assertEquals(alias, disabled.displayName)
@@ -517,6 +707,7 @@ class PinyinDictionaryNavigationTest {
                 true
             }
             remove(target.stableName)
+            await { (field(fragment, "mutationJob") as? Job)?.isCompleted == true }
             assertFalse(disabled.file.exists())
             assertNull(store.read(target.stableName))
             recommendations(fragment) { dialog, rows ->
@@ -528,12 +719,15 @@ class PinyinDictionaryNavigationTest {
             }
             await { (field(fragment, "importJob") as? Job)?.isCompleted == true }
             assertEquals(pair + target, requested)
+            assertNotSame("A new batch must refresh the index", indexes.first(), indexes.last())
             assertTrue(PinyinDictManager.listDictionaries().any { it.name == target.stableName })
         } finally {
             val job = onMain { field(fragment, "importJob") as? Job }
             job?.cancel()
             runBlocking { job?.join() }
             created.forEach { remove(it) }
+            val mutation = onMain { field(fragment, "mutationJob") as? Job }
+            runBlocking { mutation?.join() }
             PinyinDictManager.listDictionaries().filterIsInstance<LibIMEDictionary>()
                 .filter { it.name in created }.forEach(PinyinDictManager::delete)
         }
@@ -630,7 +824,10 @@ class PinyinDictionaryNavigationTest {
     }
 
     private fun awaitDictionary(nav: NavHostFragment): PinyinDictionaryFragment {
-        await { (nav.childFragmentManager.primaryNavigationFragment as? PinyinDictionaryFragment)?.isResumed == true }
+        await {
+            val fragment = nav.childFragmentManager.primaryNavigationFragment as? PinyinDictionaryFragment
+            fragment?.isResumed == true && fragment.requireView().allViews.any { it is RecyclerView && it.adapter != null }
+        }
         instrumentation.waitForIdleSync()
         return onMain { nav.childFragmentManager.primaryNavigationFragment as PinyinDictionaryFragment }
     }
