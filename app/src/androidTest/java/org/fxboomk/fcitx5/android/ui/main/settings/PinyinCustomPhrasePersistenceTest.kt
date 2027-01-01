@@ -183,6 +183,25 @@ class PinyinCustomPhrasePersistenceTest {
     }
 
     @Test
+    fun batchRestoreThenEditAndLeavePersistsOnlyTheLatestState() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        val fragment = attach(activity)
+        val edited = phrase.copy(value = "撤销后立即编辑")
+        instrumentation.runOnMainSync {
+            val adapter = list(fragment)
+            adapter.addItemsBatch(listOf(1 to prefixControl, 0 to phrase))
+            assertEquals(listOf(phrase, prefixControl, retained), adapter.entries)
+            adapter.updateItem(0, edited)
+            activity.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+        }
+        assertPersisted(listOf(edited, prefixControl, retained))
+        CustomPhraseEngineProbe(instrumentation, FcitxDaemon.connect(CLIENT)).run(activity) {
+            assertEquals(edited.value, awaitCandidates("HTTP").first().text)
+            assertEquals(prefixControl.value, awaitCandidates("HTTZ").first().text)
+        }
+    }
+
+    @Test
     fun restoringManyInterleavedRowsQueuesOneSaveAndKeepsOrder() = withStorage { activity ->
         val all = List(1024) { phrase.copy(order = it + 1, value = "词组$it") }
         val kept = all.filterIndexed { index, _ -> index % 2 != 0 }
