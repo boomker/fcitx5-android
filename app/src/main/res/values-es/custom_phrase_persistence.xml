@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="custom_phrase_save_failed">No se pudieron guardar las frases personalizadas. Los cambios se conservan para reintentar.</string>
+    <string name="custom_phrase_auto_follow">Seguir automáticamente al código</string>
+    <string name="custom_phrase_file_hint">Texto UTF-8 de hasta 4 MiB y 50 000 entradas. Una entrada por línea, por ejemplo nh,1=你好. El código usa letras de la A a la Z y distingue mayúsculas y minúsculas. Un número positivo indica la posición de la sugerencia y uno negativo desactiva la entrada.\nUsa auto para colocar la frase tras el código coincidente (http,auto=HTTP) o -auto para desactivarla.\n\nSe añaden las entradas en el orden del archivo. Si coinciden el código y el texto, se conserva la entrada existente o la primera del archivo.</string>
+    <string name="custom_phrase_imported">Entradas añadidas: %1$d · Duplicados omitidos: %2$d</string>
+    <string name="custom_phrase_exported">Entradas exportadas: %1$d</string>
+    <string name="custom_phrase_import_failed">No se pudo importar. Comprueba el formato, el tamaño y la cantidad de entradas.</string>
+    <string name="custom_phrase_import_changed">La lista cambió durante la importación. Vuelve a intentarlo.</string>
+    <string name="custom_phrase_export_failed">No se pudieron exportar las frases personalizadas.</string>
+    <string name="custom_phrase_invalid_line">Error de formato en la línea %1$d. No se importó ninguna entrada.</string>
 </resources>

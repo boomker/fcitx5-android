@@ -8,6 +8,7 @@ import android.text.InputFilter
 import android.text.InputType
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.CheckBox
 import android.widget.EditText
 import androidx.fragment.app.DialogFragment
 import org.fxboomk.fcitx5.android.R
@@ -26,6 +27,7 @@ import kotlin.math.absoluteValue
 class PinyinCustomPhraseEditorDialog : DialogFragment() {
     private lateinit var keyField: EditText
     private lateinit var orderField: EditText
+    private lateinit var autoFollow: CheckBox
     private lateinit var phraseField: EditText
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -62,10 +64,21 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
         keyField.setText(savedInstanceState?.getString("key") ?: entry?.getString("key").orEmpty())
         orderField.setText(savedInstanceState?.getString("order") ?: entry?.getInt("order")?.absoluteValue?.toString() ?: "1")
         phraseField.setText(savedInstanceState?.getString("value") ?: entry?.getString("value").orEmpty())
+        autoFollow = CheckBox(context).apply {
+            id = R.id.pinyin_custom_phrase_auto_follow
+            setText(R.string.custom_phrase_auto_follow)
+            isChecked = savedInstanceState?.getBoolean("autoFollow") ?: (entry?.getBoolean("autoFollow") == true)
+            orderLayout.isEnabled = !isChecked
+            setOnCheckedChangeListener { _, checked ->
+                orderLayout.isEnabled = !checked
+                if (checked) orderField.error = null
+            }
+        }
         val layout = context.verticalLayout {
             setPaddingDp(20, 10, 20, 0)
             add(keyLayout, lParams(matchParent))
             add(orderLayout, lParams(matchParent))
+            add(autoFollow, lParams(matchParent))
             add(phraseLayout, lParams(matchParent))
         }
         return AlertDialog.Builder(context)
@@ -86,7 +99,7 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
                 return@onClick false
             }
             keyField.error = null
-            val order = orderField.str.ifBlank { "1" }.toIntOrNull()
+            val order = if (autoFollow.isChecked) 1 else orderField.str.ifBlank { "1" }.toIntOrNull()
             if (order == null || order < 1) {
                 orderField.error = getString(R.string.invalid_value)
                 orderField.requestFocus()
@@ -107,6 +120,7 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
                 putString("key", key)
                 // Editing a disabled phrase keeps its enabled state.
                 putInt("order", if ((original?.getInt("order") ?: 1) < 0) -order else order)
+                putBoolean("autoFollow", autoFollow.isChecked)
                 putString("value", phrase)
                 putBundle("original", original)
             })
@@ -119,6 +133,7 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("key", keyField.str)
         outState.putString("order", orderField.str)
+        outState.putBoolean("autoFollow", autoFollow.isChecked)
         outState.putString("value", phraseField.str)
         super.onSaveInstanceState(outState)
     }
@@ -128,6 +143,7 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
 
         fun phrase(bundle: Bundle) = PinyinCustomPhrase(
             bundle.getString("key")!!, bundle.getInt("order"), bundle.getString("value")!!,
+            autoFollow = bundle.getBoolean("autoFollow"),
         )
 
         fun newInstance(
@@ -148,6 +164,7 @@ class PinyinCustomPhraseEditorDialog : DialogFragment() {
                     Bundle().apply {
                         putString("key", it.key)
                         putInt("order", it.order)
+                        putBoolean("autoFollow", it.autoFollow)
                         putString("value", it.value)
                     }
                 })

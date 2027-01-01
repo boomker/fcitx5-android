@@ -2,6 +2,7 @@
 package org.fxboomk.fcitx5.android.ui.main.settings
 
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
@@ -9,6 +10,7 @@ import android.widget.TextView
 import androidx.core.view.allViews
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
 import org.fxboomk.fcitx5.android.R
@@ -214,6 +216,65 @@ class PinyinCustomPhrasePersistenceTest {
             assertEquals(listOf(retained), list(fragment).entries)
             activity.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
             assertEquals(listOf(retained), CustomPhraseManager.load()!!.toList())
+        }
+    }
+
+    @Test
+    fun fileImportIsAtomicPreservesDisabledEntriesAndReloadsEngine() = withStorage { activity ->
+        runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(retained)).await()) }
+        lateinit var fragment: PinyinCustomPhraseFragment
+        instrumentation.runOnMainSync { fragment = attach(activity) }
+        val file = File.createTempFile("customphrase", ".txt", activity.cacheDir)
+        val uri = Uri.fromFile(file)
+        fun runAndWait(action: (Uri) -> Job) {
+            lateinit var job: Job
+            instrumentation.runOnMainSync { job = action(uri) }
+            runBlocking { job.join() }
+            assertFalse(job.isCancelled)
+            instrumentation.waitForIdleSync()
+        }
+        try {
+            file.writeText("HTTP,1=超文本传输协议\nbroken line")
+            runAndWait(fragment::importFile)
+            assertPersisted(listOf(retained))
+            instrumentation.runOnMainSync { assertEquals(listOf(retained), list(fragment).entries) }
+
+            file.writeText("zzyy,1=保留的禁用自造词\nHTTP,1=超文本传输协议\n" +
+                "HTTP,2=超文本传输协议\nHTTZ,1=保留同前缀词组")
+            runAndWait(fragment::importFile)
+            val merged = listOf(retained, phrase, prefixControl)
+            runAndWait(fragment::exportFile)
+            assertEquals(merged.map { "${it.key},${it.order}=${it.value}" }, file.readLines())
+            runAndWait(fragment::importFile)
+            instrumentation.runOnMainSync { assertEquals(merged, list(fragment).entries) }
+            assertPersisted(listOf(phrase, prefixControl, retained))
+            CustomPhraseEngineProbe(instrumentation, FcitxDaemon.connect(CLIENT)).run(activity) {
+                assertEquals(phrase.value, awaitCandidates("HTTP").first().text)
+                assertEquals(prefixControl.value, awaitCandidates("HTTZ").first().text)
+                assertTrue(awaitCandidates("zzyy").none { it.text == retained.value })
+            }
+
+            val automatic = PinyinCustomPhrase("HTTP", 1, "跟随原码", autoFollow = true)
+            val disabled = automatic.copy(value = "停用跟随").copyEnabled(false)
+            val extra = listOf("HTTP,auto=跟随原码", "HTTP,-auto=停用跟随")
+            file.writeText(extra.joinToString("\n"))
+            runAndWait(fragment::importFile)
+            runAndWait(fragment::exportFile)
+            assertEquals(extra, file.readLines().takeLast(2))
+            runAndWait(fragment::importFile)
+            instrumentation.runOnMainSync {
+                assertEquals(merged + automatic + disabled, list(fragment).entries)
+                assertTrue(list(fragment).showEntry(automatic).contains(activity.getString(R.string.custom_phrase_auto_follow)))
+            }
+            assertEquals(listOf(phrase, automatic, disabled, prefixControl, retained),
+                CustomPhraseManager.load()!!.toList())
+            CustomPhraseEngineProbe(instrumentation, FcitxDaemon.connect(CLIENT)).run(activity) {
+                val words = awaitCandidates("HTTP").map { it.text }
+                assertEquals(listOf(phrase.value, "HTTP", automatic.value), words.take(3))
+                assertFalse(disabled.value in words)
+            }
+        } finally {
+            file.delete()
         }
     }
 

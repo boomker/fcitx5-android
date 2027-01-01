@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="custom_phrase_save_failed">Eigene Ausdrücke konnten nicht gespeichert werden. Änderungen bleiben für einen erneuten Versuch erhalten.</string>
+    <string name="custom_phrase_auto_follow">Automatisch dem Eingabecode folgen</string>
+    <string name="custom_phrase_file_hint">UTF-8-Text, bis zu 4 MiB und 50.000 Einträge. Ein Eintrag pro Zeile, z. B. nh,1=你好. Codes bestehen aus englischen Buchstaben. Groß- und Kleinschreibung wird beachtet. Positive Zahlen geben die Kandidatenposition an, negative deaktivieren den Eintrag.\nMit auto folgt der Eintrag dem passenden Code (http,auto=HTTP). Mit -auto wird er deaktiviert.\n\nNeue Einträge werden in Dateireihenfolge angehängt. Bei gleichem Code und Text bleibt der vorhandene oder der erste Eintrag der Datei erhalten.</string>
+    <string name="custom_phrase_imported">Hinzugefügt: %1$d · Übersprungene Duplikate: %2$d</string>
+    <string name="custom_phrase_exported">Exportiert: %1$d</string>
+    <string name="custom_phrase_import_failed">Import fehlgeschlagen. Bitte Dateiformat, Größe und Anzahl der Einträge prüfen.</string>
+    <string name="custom_phrase_import_changed">Die Liste wurde während des Imports geändert. Bitte erneut versuchen.</string>
+    <string name="custom_phrase_export_failed">Eigene Phrasen konnten nicht exportiert werden.</string>
+    <string name="custom_phrase_invalid_line">Fehler in Zeile %1$d. Es wurden keine Einträge importiert.</string>
 </resources>

@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="custom_phrase_save_failed">Не удалось сохранить пользовательские фразы. Изменения сохранены для повторной попытки.</string>
+    <string name="custom_phrase_auto_follow">Автоматически следовать за кодом</string>
+    <string name="custom_phrase_file_hint">Текст UTF-8 до 4 МиБ и 50 000 записей. По одной записи в строке, например nh,1=你好. Код состоит из английских букв с учётом регистра. Положительное число задаёт позицию в списке кандидатов, отрицательное отключает запись.\nЗначение auto ставит фразу сразу за совпадающим кодом (http,auto=HTTP), а -auto отключает её.\n\nЗаписи добавляются в порядке следования в файле. Если код и текст совпадают, сохраняется существующая запись или первая из файла.</string>
+    <string name="custom_phrase_imported">Добавлено: %1$d · Пропущено повторов: %2$d</string>
+    <string name="custom_phrase_exported">Экспортировано: %1$d</string>
+    <string name="custom_phrase_import_failed">Не удалось импортировать данные. Проверьте формат, размер файла и количество записей.</string>
+    <string name="custom_phrase_import_changed">Список изменился во время импорта. Повторите попытку.</string>
+    <string name="custom_phrase_export_failed">Не удалось экспортировать пользовательские фразы.</string>
+    <string name="custom_phrase_invalid_line">Ошибка формата в строке %1$d. Записи не импортированы.</string>
 </resources>

@@ -4,6 +4,7 @@ package org.fxboomk.fcitx5.android.ui.main.settings
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.SystemClock
+import android.widget.CheckBox
 import android.widget.EditText
 import androidx.core.view.allViews
 import androidx.fragment.app.DialogFragment
@@ -11,6 +12,7 @@ import androidx.navigation.fragment.NavHostFragment
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CapabilityFlag
 import org.fxboomk.fcitx5.android.core.CapabilityFlags
 import org.fxboomk.fcitx5.android.core.KeyStates
@@ -103,6 +105,29 @@ class CandidateCustomPhraseEditorTest {
                 assertTrue("Saving the additional phrase hid the existing phrase: $state",
                     retained.value in candidates)
             }
+        }
+    }
+
+    @Test
+    fun candidateEditorSavesAutomaticOrderAndPreservesItWhenDisabled() = withStorage {
+        val expected = PinyinCustomPhrase("http", 1, "超文本传输协议", autoFollow = true)
+        withEditor(expected.value) { _, dialog ->
+            instrumentation.runOnMainSync {
+                val fields = fields(dialog)
+                fields[0].setText(expected.key)
+                fields[1].setText("0")
+                requireNotNull(dialog.findViewById<CheckBox>(R.id.pinyin_custom_phrase_auto_follow)).performClick()
+                assertFalse(fields[1].isEnabled)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            runBlocking { CustomPhraseManager.awaitPendingSave() }
+            assertTrue(expected in CustomPhraseManager.load().orEmpty())
+            val disabled = expected.copyEnabled(false)
+            runBlocking { assertTrue(CustomPhraseManager.save(arrayOf(disabled)).await()) }
+            assertEquals(disabled, CustomPhraseManager.load()!!.single())
+            val storage = context.createDeviceProtectedStorageContext()
+            val file = File(storage.getExternalFilesDir(null) ?: storage.filesDir, "data/pinyin/customphrase")
+            assertEquals("http,-auto=超文本传输协议", file.readLines().single())
         }
     }
 

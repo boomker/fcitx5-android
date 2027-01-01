@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="custom_phrase_save_failed">無法儲存自造詞，修改已保留，可重試。</string>
+    <string name="custom_phrase_auto_follow">自動跟隨</string>
+    <string name="custom_phrase_file_hint">UTF-8 文字檔，最多 4 MiB、5 萬筆。每行一筆，格式為「編碼,順序=詞條」，例如 nh,1=你好。編碼只用英文字母，區分大小寫。正數指定候選位置，負數表示停用。\n用 auto 緊跟與編碼相同的候選，例如 http,auto=超文字傳輸協定。用 -auto 停用。\n\n依檔案順序新增。編碼和詞條都相同時保留現有項目，檔案內重複時只取第一筆。</string>
+    <string name="custom_phrase_imported">已新增 %1$d 筆，略過 %2$d 筆重複項目</string>
+    <string name="custom_phrase_exported">已匯出 %1$d 筆自造詞</string>
+    <string name="custom_phrase_import_failed">無法匯入，請檢查檔案格式、大小和筆數</string>
+    <string name="custom_phrase_import_changed">匯入期間清單已變更，請重試</string>
+    <string name="custom_phrase_export_failed">無法匯出自造詞</string>
+    <string name="custom_phrase_invalid_line">第 %1$d 行格式有誤，未匯入任何項目</string>
 </resources>

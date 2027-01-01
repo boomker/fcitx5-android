@@ -4,23 +4,36 @@
  */
 package org.fxboomk.fcitx5.android.ui.main.settings
 
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.data.pinyin.CustomPhraseManager
+import org.fxboomk.fcitx5.android.data.pinyin.customphrase.CustomPhraseFile
 import org.fxboomk.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase
 import org.fxboomk.fcitx5.android.ui.common.BaseDynamicListUi
 import org.fxboomk.fcitx5.android.ui.common.OnItemChangedListener
 import org.fxboomk.fcitx5.android.ui.main.EditDeleteMenuProvider
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel
 import org.fxboomk.fcitx5.android.ui.main.MainViewModel.ButtonMode
+import org.fxboomk.fcitx5.android.utils.item
 import kotlin.math.min
 
 class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCustomPhrase> {
@@ -33,13 +46,25 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
     private var queuedItems: List<PinyinCustomPhrase>? = null
     private var saveRevision = 0L
 
+    private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importFile(uri)
+    }
+    private val createFile = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) exportFile(uri)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        val initialEntries = CustomPhraseManager.load()?.toList().orEmpty()
+        savedItems = CustomPhraseManager.load()?.toList().orEmpty()
+        queuedItems = null
+        ++saveRevision
+        return FrameLayout(requireContext()).apply { addView(createList(savedItems)) }
+    }
+
+    private fun createList(initialEntries: List<PinyinCustomPhrase>): View {
         ui = object : BaseDynamicListUi<PinyinCustomPhrase>(
             requireContext(),
             Mode.FreeAdd("", converter = { PinyinCustomPhrase("", 1, "") }),
@@ -53,9 +78,10 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
             }
         ) {
             override fun showEntry(x: PinyinCustomPhrase): String {
-                val s = x.serialize()
+                val autoLabel = if (x.autoFollow) ctx.getString(R.string.custom_phrase_auto_follow) else ""
+                val s = x.serialize(autoLabel)
                 val firstLF = s.indexOf('\n')
-                val endIndex = min(if (firstLF > 0) firstLF else s.length, 20)
+                val endIndex = min(if (firstLF > 0) firstLF else s.length, 20 + autoLabel.length)
                 return if (endIndex == s.length) s else s.take(endIndex) + "…"
             }
 
@@ -69,9 +95,6 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         }
         ui.addOnItemChangedListener(this)
         ui.addTouchCallback()
-        savedItems = initialEntries
-        queuedItems = null
-        ++saveRevision
         ui.setViewModel(viewModel)
         return ui.root
     }
@@ -98,17 +121,87 @@ class PinyinCustomPhraseFragment : Fragment(), OnItemChangedListener<PinyinCusto
         }
         viewModel.toolbarButton.value =
             if (ui.entries.isNotEmpty()) ButtonMode.EDIT else ButtonMode.NONE
-        requireActivity().addMenuProvider(
-            EditDeleteMenuProvider(
-                buttonMode = viewModel.toolbarButton,
-                editButtonAction = { ui.enterMultiSelect(requireActivity().onBackPressedDispatcher) },
-                deleteButtonAction = { ui.deleteSelected(); ui.exitMultiSelect() },
-                menuHost = requireActivity(),
-                lifecycleOwner = viewLifecycleOwner,
-            ),
-            viewLifecycleOwner,
-            Lifecycle.State.STARTED
+        val editMenu = EditDeleteMenuProvider(
+            buttonMode = viewModel.toolbarButton,
+            editButtonAction = { ui.enterMultiSelect(requireActivity().onBackPressedDispatcher) },
+            deleteButtonAction = { ui.deleteSelected(); ui.exitMultiSelect() },
+            menuHost = requireActivity(),
+            lifecycleOwner = viewLifecycleOwner,
         )
+        requireActivity().addMenuProvider(object : MenuProvider by editMenu {
+            override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                editMenu.onCreateMenu(menu, menuInflater)
+                if (ui.multiselect) return
+                menu.item(R.string.import_from_file) {
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.import_)
+                        .setMessage(R.string.custom_phrase_file_hint)
+                        .setPositiveButton(R.string.import_from_file) { _, _ ->
+                            openFile.launch(arrayOf("*/*"))
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+                menu.item(R.string.export) { createFile.launch("customphrase.txt") }
+                    .isEnabled = ui.entries.isNotEmpty()
+            }
+        }, viewLifecycleOwner, Lifecycle.State.STARTED)
+    }
+
+    internal fun importFile(uri: Uri) = viewLifecycleOwner.lifecycleScope.launch {
+        val context = requireContext()
+        val existing = ui.entries.toList()
+        val (added, skipped) = try {
+            withContext(Dispatchers.IO) {
+                val input = checkNotNull(context.contentResolver.openInputStream(uri))
+                val incoming = input.use(CustomPhraseFile::read)
+                val added = CustomPhraseFile.additions(existing, incoming)
+                added to (incoming.size - added.size)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val message = if (e is CustomPhraseFile.InvalidLine) {
+                getString(R.string.custom_phrase_invalid_line, e.number)
+            } else getString(R.string.custom_phrase_import_failed)
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        if (existing != ui.entries) {
+            Toast.makeText(context, R.string.custom_phrase_import_changed, Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        if (added.isNotEmpty()) {
+            // Rebind once. Calling addItem for each row would save and show undo for every entry.
+            ui.exitMultiSelect()
+            ui.removeItemChangedListener()
+            val container = requireView() as FrameLayout
+            container.removeAllViews()
+            container.addView(createList(existing + added))
+            viewModel.toolbarButton.value = ButtonMode.EDIT
+            saveConfig()
+            CustomPhraseManager.awaitPendingSave()
+            if (CustomPhraseManager.hasPendingChanges()) return@launch // Manager reports save failures.
+        }
+        val message = getString(R.string.custom_phrase_imported, added.size, skipped)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    internal fun exportFile(uri: Uri) = viewLifecycleOwner.lifecycleScope.launch {
+        val context = requireContext()
+        val snapshot = ui.entries.toList()
+        val message = try {
+            withContext(Dispatchers.IO) {
+                val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                output.bufferedWriter(Charsets.UTF_8).use { CustomPhraseFile.write(it, snapshot) }
+            }
+            getString(R.string.custom_phrase_exported, snapshot.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            getString(R.string.custom_phrase_export_failed)
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
     private fun showPhraseEditor(

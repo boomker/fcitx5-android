@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="custom_phrase_save_failed">사용자 문구를 저장하지 못했습니다. 다시 시도할 수 있도록 변경 사항이 유지됩니다.</string>
+    <string name="custom_phrase_auto_follow">입력 코드 자동 따라가기</string>
+    <string name="custom_phrase_file_hint">UTF-8 텍스트, 최대 4 MiB, 5만 항목. 한 줄에 하나씩 nh,1=你好 형식으로 입력하세요. 코드는 영문자만 사용하며 대소문자를 구분합니다. 양수는 후보 위치를 지정하고 음수는 항목을 비활성화합니다.\nauto를 쓰면 코드와 일치하는 후보 바로 뒤에 표시됩니다(예: http,auto=HTTP). -auto로 비활성화합니다.\n\n파일 순서대로 추가합니다. 코드와 문구가 모두 같으면 기존 항목을 유지하고 파일 안에서는 첫 번째 항목만 사용합니다.</string>
+    <string name="custom_phrase_imported">%1$d개 추가, 중복 %2$d개 건너뜀</string>
+    <string name="custom_phrase_exported">%1$d개 항목을 내보냈습니다.</string>
+    <string name="custom_phrase_import_failed">가져올 수 없습니다. 파일 형식, 크기 및 항목 수를 확인하세요.</string>
+    <string name="custom_phrase_import_changed">가져오는 동안 목록이 변경되었습니다. 다시 시도하세요.</string>
+    <string name="custom_phrase_export_failed">사용자 정의 구문을 내보낼 수 없습니다.</string>
+    <string name="custom_phrase_invalid_line">%1$d번째 줄의 형식이 잘못되어 아무 항목도 가져오지 않았습니다.</string>
 </resources>
