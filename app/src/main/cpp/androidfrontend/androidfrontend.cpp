@@ -34,6 +34,8 @@ FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportState,
                              std::optional<std::span<const int>>(fcitx::InputContext *, std::uint64_t &, bool &))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportOrder,
                              std::vector<int>(fcitx::InputContext *, bool &))
+FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateFollowingIndices,
+                             std::span<const int>(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidateViewportGeneration,
                              std::uint64_t(fcitx::InputContext *))
 FCITX_ADDON_DECLARE_FUNCTION(PinyinEngine, candidatePinyinAnnotationOnTop,
@@ -734,9 +736,18 @@ public:
             const auto source = indices.find(words[i]->sourceCandidate());
             if (source != indices.end()) sources[i] = source->second;
         }
+        std::span<const int> following;
+        if (auto *addon = candidateViewportAddon()) {
+            try {
+                following = addon->call<IPinyinEngine::candidateFollowingIndices>(this);
+            } catch (const std::runtime_error &error) {
+                if (std::string_view(error.what()) !=
+                    IPinyinEngine::candidateFollowingIndices::Name::data()) throw;
+            }
+        }
         const auto order = expandedCandidateOrder(
                 sources, firstHiddenIndex, excludedIndices, visibleIndices,
-                [&](int index) { return isLuaCandidate(*words[index]); });
+                [&](int index) { return isLuaCandidate(*words[index]); }, following);
         const size_t start = static_cast<size_t>(offset - firstHiddenIndex);
         // Count folded alternatives before slicing. Only materialize the
         // requested rows, including a page that starts inside a symbol group.

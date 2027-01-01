@@ -1526,6 +1526,171 @@ static void runTest(bool reload) {
           return word.text == text;
         });
       };
+      // Exercise the real spell provider, native bulk indices, measured first
+      // row, page split and actual commits. Only the three fixed slots are seeded.
+      const std::string fixed = "http,1=甲\nhttp,1=乙\nhttp,1=丙\n";
+      const std::string automatic = "http,auto=超文本传输协议\nhttp,auto=#超文本传输协议\n"
+                                    "http,auto=第二条\nhttp,-auto=已停用\nhttp,auto=http\n";
+      const auto configure = [&](bool spell, int quota) {
+        frontend.resetInputContext();
+        RawConfig options;
+        options.setValueByPath("SpellEnabled", spell ? "True" : "False");
+        options.setValueByPath("Prediction", "False");
+        options.setValueByPath("Learning", "True");
+        options.setValueByPath("PageSize", "6");
+        options.setValueByPath("SymbolsEnabled", "True");
+        options.setValueByPath("FoldSymbolCandidates", "True");
+        options.setValueByPath("FirstPageMixedEnglishQuota", std::to_string(quota));
+        for (const auto *name : {"FirstPageSymbolQuota", "FirstPageAbbreviationQuota",
+                                 "FirstPageCorrectionQuota", "FirstPageTwoKeyWordQuota",
+                                 "LongWordCandidateLimit", "EnglishLongWordCandidateLimit"})
+          options.setValueByPath(name, "0");
+        instance.inputMethodEngine(ic)->setConfigForInputMethod(
+            *instance.inputMethodEntry(ic), options);
+      };
+      const auto textList = [](const auto &words) {
+        std::vector<std::string> result;
+        for (const auto &item : words) result.push_back(item.text);
+        return result;
+      };
+      const auto complete = [&] {
+        const auto *bulk = ic->inputPanel().candidateList()->toBulk();
+        const auto words = frontend.getCandidates(0, bulk->totalSize());
+        FCITX_ASSERT(static_cast<int>(words.size()) == bulk->totalSize());
+        return textList(words);
+      };
+      const auto commit = [&](int index, const std::string &expected) {
+        commits.clear();
+        FCITX_ASSERT(frontend.selectCandidate(index));
+        FCITX_ASSERT(commits == std::vector<std::string>{expected}) << commits;
+        FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+        commits.clear();
+      };
+      RawConfig savedPinyin, savedShuangpin;
+      const auto restore = [&](const RawConfig &saved) {
+        frontend.resetInputContext();
+        instance.inputMethodEngine(ic)->setConfigForInputMethod(*instance.inputMethodEntry(ic), saved);
+      };
+      for (const auto *scheme : {"pinyin", "shuangpin"}) {
+        instance.setCurrentInputMethod(ic, scheme, true);
+        press(static_cast<KeySym>(0x0200e100));
+        instance.inputMethodEngine(ic)->getConfigForInputMethod(*instance.inputMethodEntry(ic))->save(
+            std::string_view(scheme) == "pinyin" ? savedPinyin : savedShuangpin);
+        ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit) | CapabilityFlag::Sensitive);
+        configure(true, 0);
+        replace(fixed);
+        candidates("http");
+        const auto originalRow = frontend.getCandidateViewportSnapshot(6, true);
+        auto expected = complete();
+        FCITX_ASSERT(expected.size() > 6 && expected[3] == "http") << scheme;
+        expected.insert(expected.begin() + 4, {"超文本传输协议", "第二条"});
+        replace(fixed + automatic);
+        // Refresh this very composition. Re-decoding from scratch can break
+        // ties differently among hundreds of low-ranking Shuangpin results.
+        press(FcitxKey_Left);
+        FCITX_ASSERT(!contains(frontend.getCandidates(0, 256), "超文本传输协议"));
+        press(FcitxKey_End);
+        auto words = frontend.getCandidates(0, 256);
+        const auto actual = complete();
+        FCITX_ASSERT(actual.size() == expected.size()) << scheme << actual.size() << expected.size();
+        for (size_t index = 0; index < expected.size(); ++index) {
+          FCITX_ASSERT(actual[index] == expected[index])
+              << scheme << " index " << index << " got " << actual[index] << " expected " << expected[index];
+        }
+        const auto row = frontend.getCandidateViewportSnapshot(6, true);
+        FCITX_ASSERT(!contains(row.candidates, "http") &&
+                     textList(row.candidates) == textList(originalRow.candidates))
+            << scheme << textList(row.candidates) << textList(originalRow.candidates);
+        FCITX_ASSERT(row.eligibleCount == originalRow.eligibleCount);
+        commit(words[4].nativeIndex, "超文本传输协议");
+
+        // Learn the actual spelling to make it eligible for the first row.
+        // The original three fixed slots and the raw code must not move.
+        ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));
+        configure(true, 1);
+        replace(fixed);
+        words = candidates("http");
+        FCITX_ASSERT(words[3].text == "http");
+        commit(words[3].nativeIndex, "http");
+        words = candidates("http");
+        const auto baseline = frontend.getCandidateViewportSnapshot(6, true);
+        FCITX_ASSERT(baseline.candidates.size() >= 4 && baseline.candidates[3].text == "http")
+            << scheme << textList(baseline.candidates);
+        replace(fixed + automatic);
+        words = candidates("http");
+        const auto visible = frontend.getCandidateViewportSnapshot(6, true);
+        const std::vector<std::string> prefix = {"甲", "乙", "丙", "http", "超文本传输协议", "第二条"};
+        FCITX_ASSERT(textList(visible.candidates) == prefix) << textList(visible.candidates);
+        FCITX_ASSERT(std::ranges::count(complete(), "http") == 1);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(visible.revision, 4, {0, 1, 2, 3}, -1));
+        const auto list = ic->inputPanel().candidateList();
+        FCITX_ASSERT(list->size() == 4 && list->candidate(3).text().toString() == "http");
+        list->toPageable()->next();
+        FCITX_ASSERT(list->candidate(0).text().toString() == "超文本传输协议");
+        FCITX_ASSERT(list->candidate(1).text().toString() == "第二条");
+        const auto expanded = frontend.getExpandedCandidates(4, 2, 4, {}, {0, 1, 2, 3});
+        FCITX_ASSERT(expanded.size() == 2 && expanded[0].text == prefix[4] &&
+                     expanded[1].text == prefix[5]);
+        commit(expanded[0].nativeIndex, prefix[4]);
+
+        // A zero English quota defers the entire run, even after learning.
+        configure(true, 0);
+        words = candidates("http");
+        const auto limited = frontend.getCandidateViewportSnapshot(6, true);
+        FCITX_ASSERT(limited.candidates.size() >= 4 && !contains(limited.candidates, "http") &&
+                     !contains(limited.candidates, prefix[4]) && !contains(limited.candidates, prefix[5]))
+            << scheme << textList(limited.candidates);
+        FCITX_ASSERT(words.size() >= 6 && words[3].text == "http" && words[4].text == prefix[4] &&
+                     words[5].text == prefix[5]);
+        const int fourth = limited.candidates[3].nativeIndex;
+        FCITX_ASSERT(fourth > 5);
+        FCITX_ASSERT(frontend.setCandidateViewportIfCurrent(limited.revision, 4, {0, 1, 2, fourth}, -1));
+        const auto paged = ic->inputPanel().candidateList();
+        FCITX_ASSERT(paged->size() == 4 &&
+                     paged->candidate(3).text().toString() == limited.candidates[3].text);
+        paged->toPageable()->next();
+        const auto rest = frontend.getExpandedCandidates(3, 3, 3, {fourth}, {0, 1, 2, fourth});
+        FCITX_ASSERT(paged->size() >= 3 && rest.size() == 3);
+        for (int i = 0; i < 3; ++i) {
+          FCITX_ASSERT(paged->candidate(i).text().toString() == prefix[3 + i]);
+          FCITX_ASSERT(rest[i].text == prefix[3 + i] && rest[i].nativeIndex == 3 + i);
+        }
+        commit(rest[2].nativeIndex, prefix[5]);
+
+        ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit) | CapabilityFlag::Sensitive);
+        configure(false, 0);
+        replace("http,1=固定\nhttp,auto=超文本传输协议\nhttp,auto=第二条\n");
+        words = candidates("http");
+        FCITX_ASSERT(std::ranges::count(complete(), "http") == 0);
+        FCITX_ASSERT(words.size() > 3 && words[0].text == "固定" &&
+                     words[1].text == "超文本传输协议" && words[2].text == "第二条");
+        FCITX_ASSERT(ic->inputPanel().candidateList()->candidate(1).text().toString() == words[1].text);
+        commit(words[2].nativeIndex, "第二条");
+        if (std::string_view(scheme) == "pinyin") restore(savedPinyin);
+      }
+      configure(true, -1);
+      replace("beat,auto=节拍\n");
+      typeBwar(); // Group representatives bwar match the actual dictionary code beat.
+      auto compact = frontend.getCandidates(0, 512);
+      auto beat = std::ranges::find(compact, "beat", &CandidateEntity::text);
+      FCITX_ASSERT(beat != compact.end() && std::next(beat) != compact.end() &&
+                   std::next(beat)->text == "节拍");
+      commit(std::next(beat)->nativeIndex, "节拍");
+      frontend.resetInputContext();
+      press(static_cast<KeySym>(0x0200e101));
+      for (const char key : std::string_view("beat")) exactLetter(key);
+      const auto exact = frontend.getCandidates(0, 512);
+      const auto exactBeat = std::ranges::find(exact, "beat", &CandidateEntity::text);
+      FCITX_ASSERT(exactBeat != exact.end() && std::next(exactBeat) != exact.end() &&
+                   std::next(exactBeat)->text == "节拍");
+      commit(std::next(exactBeat)->nativeIndex, "节拍");
+      press(static_cast<KeySym>(0x0200e100));
+      replace("HTTP,auto=大写跟随\nHTTP,-auto=大写停用\n");
+      auto literal = candidates("HTTP");
+      FCITX_ASSERT(literal.size() >= 2 && literal[0].text == "HTTP" &&
+                   literal[1].text == "大写跟随" && !contains(literal, "大写停用"));
+      commit(literal[1].nativeIndex, "大写跟随");
+      restore(savedShuangpin);
       // Enable normal learning: selecting this source must not secretly leave
       // its Chinese value in the English history after deleting the source.
       ic->setCapabilityFlags(CapabilityFlags(CapabilityFlag::Preedit));

@@ -10,7 +10,10 @@ import kotlin.math.absoluteValue
 data class PinyinCustomPhrase(
     val key: String,
     val order: Int,
-    val value: String
+    val value: String,
+    // Automatic entries use only the sign of order (1 / -1). All numeric
+    // positions, including Int.MAX_VALUE, remain valid fixed positions.
+    val autoFollow: Boolean = false,
 ) {
     val enabled: Boolean get() = order > 0
 
@@ -18,5 +21,6 @@ data class PinyinCustomPhrase(
         return copy(order = (if (e) 1 else -1) * order.absoluteValue)
     }
 
-    fun serialize() = "$key,${order.absoluteValue}=${FcitxUtils.escapeForValue(value)}"
+    fun serialize(autoLabel: String = "auto") =
+        "$key,${if (autoFollow) autoLabel else order.absoluteValue}=${FcitxUtils.escapeForValue(value)}"
 }

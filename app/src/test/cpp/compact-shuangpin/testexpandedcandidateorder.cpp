@@ -29,6 +29,16 @@ static void expectOrder(const std::vector<int> &sources, int firstHiddenIndex,
 
 int main() {
     using fcitx::expandedCandidateOrder;
+    // A hidden or split run precedes folded symbols, even across a sparse row.
+    const std::vector<int> followers = {2, 3};
+    const std::vector<int> withSymbols = {-1, -1, -1, -1, 1, 0, -1};
+    require(expandedCandidateOrder(withSymbols, 0, {}, {}, {}, followers) ==
+            std::vector<int>({0, 5, 1, 2, 3, 4, 6}));
+    require(expandedCandidateOrder(withSymbols, 2, {}, {}, {}, followers) ==
+            std::vector<int>({2, 3, 5, 4, 6}));
+    require(expandedCandidateOrder(withSymbols, 0, std::vector<int>{1, 2},
+                                   std::vector<int>{1, 2}, {}, followers) ==
+            std::vector<int>({3, 4, 0, 5, 6}));
     // 或 获 活 火 海鸥 | 货 🚚 和 祸 伙 惑 霍 🔥
     expectOrder({-1, -1, -1, -1, -1, -1, 5, -1, -1, -1, -1, -1, 3}, 5,
                 {12, 5, 6, 7, 8, 9, 10, 11},

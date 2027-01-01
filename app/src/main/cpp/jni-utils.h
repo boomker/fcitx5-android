@@ -137,6 +137,7 @@ public:
     jfieldID PinyinCustomPhraseKey;
     jfieldID PinyinCustomPhraseOrder;
     jfieldID PinyinCustomPhraseValue;
+    jfieldID PinyinCustomPhraseAutoFollow;
 
     jclass CandidateAction;
     jmethodID CandidateActionInit;
@@ -188,9 +189,10 @@ public:
         FormattedTextFromByteCursor = env->GetStaticMethodID(FormattedText, "fromByteCursor", "([Ljava/lang/String;[II)Lorg/fxboomk/fcitx5/android/core/FormattedText;");
 
         PinyinCustomPhrase = reinterpret_cast<jclass>(env->NewGlobalRef(env->FindClass("org/fxboomk/fcitx5/android/data/pinyin/customphrase/PinyinCustomPhrase")));
-        PinyinCustomPhraseInit = env->GetMethodID(PinyinCustomPhrase, "<init>", "(Ljava/lang/String;ILjava/lang/String;)V");
+        PinyinCustomPhraseInit = env->GetMethodID(PinyinCustomPhrase, "<init>", "(Ljava/lang/String;ILjava/lang/String;Z)V");
         PinyinCustomPhraseKey = env->GetFieldID(PinyinCustomPhrase, "key", "Ljava/lang/String;");
         PinyinCustomPhraseOrder = env->GetFieldID(PinyinCustomPhrase, "order", "I");
+        PinyinCustomPhraseAutoFollow = env->GetFieldID(PinyinCustomPhrase, "autoFollow", "Z");
         PinyinCustomPhraseValue = env->GetFieldID(PinyinCustomPhrase, "value", "Ljava/lang/String;");
 
         CandidateAction = reinterpret_cast<jclass>(env->NewGlobalRef(env->FindClass("org/fxboomk/fcitx5/android/core/CandidateAction")));

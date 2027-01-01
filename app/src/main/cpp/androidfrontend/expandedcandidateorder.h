@@ -19,7 +19,8 @@ inline std::vector<int>
 expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
                        std::span<const int> excludedIndices = {},
                        std::span<const int> visibleIndices = {},
-                       const std::function<bool(int)> &isLua = {}) {
+                       const std::function<bool(int)> &isLua = {},
+                       std::span<const int> following = {}) {
     const int total = static_cast<int>(sources.size());
     const int start = std::clamp(firstHiddenIndex, 0, total);
     std::vector<bool> excluded(total, false);
@@ -70,6 +71,31 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
         if (excluded[index] || grouped[index]) continue;
         order.push_back(index);
         appendGroup(index);
+    }
+    if (!following.empty()) {
+        // Bulk indices already place each run directly after its code. Keep
+        // that adjacency when symbols are regrouped or a sparse row splits it.
+        std::vector<bool> follows(total, false);
+        for (int index : following) {
+            if (index > 0 && index < total) follows[index] = true;
+        }
+        std::vector<int> result;
+        result.reserve(order.size());
+        const auto appendRun = [&](int source) {
+            for (int i = source + 1; i < total && follows[i] && !excluded[i]; ++i) {
+                result.push_back(i);
+            }
+        };
+        for (int index : following) {
+            if (index < start || index <= 0 || index >= total || excluded[index]) continue;
+            if (index == start || excluded[index - 1]) appendRun(index - 1);
+        }
+        for (int index : order) {
+            if (follows[index]) continue;
+            result.push_back(index);
+            appendRun(index);
+        }
+        return result;
     }
     return order;
 }

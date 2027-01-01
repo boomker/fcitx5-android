@@ -2037,7 +2037,8 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_loadNative(JNIEn
                                        JRef(env, env->NewObject(GlobalRef->PinyinCustomPhrase, GlobalRef->PinyinCustomPhraseInit,
                                                                 *JString(env, key),
                                                                 item.order(),
-                                                                *JString(env, item.value())
+                                                                *JString(env, item.value()),
+                                                                static_cast<jboolean>(item.autoFollow())
                                             )
                                        )
             );
@@ -2058,7 +2059,8 @@ Java_org_fxboomk_fcitx5_android_data_pinyin_CustomPhraseManager_saveNative(JNIEn
         auto phraseValue = JRef<jstring>(env, env->GetObjectField(phrase, GlobalRef->PinyinCustomPhraseValue));
         dict.addPhrase(*CString(env, phraseKey),
                        *CString(env, phraseValue),
-                       static_cast<int>(phraseOrder));
+                       static_cast<int>(phraseOrder),
+                       env->GetBooleanField(phrase, GlobalRef->PinyinCustomPhraseAutoFollow));
     }
     return fcitx::StandardPaths::global().safeSave(
             fcitx::StandardPathsType::PkgData, "pinyin/customphrase",
