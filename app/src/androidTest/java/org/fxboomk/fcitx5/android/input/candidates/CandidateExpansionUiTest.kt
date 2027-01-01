@@ -1115,6 +1115,12 @@ class CandidateExpansionUiTest {
                             session.pressLetterKey(label, swipe = -1)
                             session.pressLetterKey(label, swipe = 1)
                             expectPhrases(longer)
+                            session.pressLetterKey(label, popupLetter = "B")
+                            await("uppercase popup on a complete code", diagnostics = ::diagnostics) {
+                                session.connection.runImmediately { clientPreeditCached.toString() == "bnB" }
+                            }
+                            session.pressLetterKey("Backspace")
+                            expectPhrases(longer)
                             longer
                         }
                         compact -> {

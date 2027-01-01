@@ -1107,6 +1107,29 @@ static void runTest(bool reload) {
       exactLetter('n');
       FCITX_ASSERT(hasPhrase("双键词组") && !hasPhrase("混合双键"));
     }
+    // An uppercase popup can leave a display prefix after it is erased.
+    // A restored whole-code phrase must still replace the entire input.
+    for (bool grouped : {false, true}) {
+      frontend.resetInputContext();
+      if (grouped) {
+        groupKey(16);
+      } else {
+        exactLetter('b');
+      }
+      popupLetter('N');
+      press(FcitxKey_BackSpace);
+      const auto words = frontend.getCandidates(0, 256);
+      const auto restored = std::ranges::find_if(words, [](const auto &word) {
+        return word.text == "小写首字母";
+      });
+      FCITX_ASSERT(restored != words.end());
+      FCITX_ASSERT(commits.empty());
+      FCITX_ASSERT(frontend.selectCandidate(restored->nativeIndex));
+      FCITX_ASSERT(commits == std::vector<std::string>{"小写首字母"})
+          << "grouped=" << grouped << " commits=" << commits;
+      FCITX_ASSERT(ic->inputPanel().clientPreedit().empty());
+      commits.clear();
+    }
     frontend.resetInputContext();
     popupLetter('b');
     exactLetter('n');
