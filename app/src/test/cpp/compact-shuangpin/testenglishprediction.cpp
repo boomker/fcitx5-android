@@ -160,6 +160,57 @@ int main() {
   FCITX_ASSERT(predictor.match({"w"}, 0).empty());
   FCITX_ASSERT(predictor.match({"q", "z"}, 10).empty());
 
+  {
+    fcitx::EnglishPredictor recall;
+    std::istringstream data(dictionary({{"class", 1000},
+                                        {"classic", 2000},
+                                        {"classes", 500},
+                                        {"buffer", 2000},
+                                        {"buffet", 1000},
+                                        {"i'll", 1000},
+                                        {"illness", 2000}}));
+    FCITX_ASSERT(recall.load(data));
+    fcitx::EnglishPredictor::LearnedFrequencies history{
+        {"class", 20},  {"classic", 10}, {"buffer", 14},
+        {"buffet", 11}, {"i'll", 3},     {"illness", 9}};
+    std::vector<std::string> queries;
+    const auto lookup = [&](std::string_view word) {
+      queries.emplace_back(word);
+      const auto it = history.find(std::string(word));
+      return it == history.end() ? 0 : it->second;
+    };
+    const auto check = [&] {
+      queries.clear();
+      FCITX_ASSERT(words(recall.match({"c", "l", "a", "s", "s"}, 1, {}, 5, {},
+                                      false, lookup)) ==
+                   std::vector<std::string>({"class", "classic"}));
+      // The unlearned, cheaper classes cannot steal the one completion slot.
+      FCITX_ASSERT(queries.size() == 3);
+      queries.clear();
+      FCITX_ASSERT(words(recall.match({"b", "u", "f"}, 1, {}, std::nullopt, {},
+                                      false, lookup)) ==
+                   std::vector<std::string>({"buffer"}));
+      FCITX_ASSERT(queries.size() == 2);
+      queries.clear();
+      FCITX_ASSERT(words(recall.match({"i", "l", "l"}, 1, {}, std::nullopt, {},
+                                      false, lookup)) ==
+                   std::vector<std::string>({"illness"}));
+      FCITX_ASSERT(std::ranges::is_permutation(
+          queries, std::vector<std::string>({"i'll", "illness"})));
+    };
+    check();
+    // Dense alphabetic histories sharing buf, or the alias prefix i, must
+    // not change the set or count of point queries into history.
+    for (int i = 0; i < 20000; ++i) {
+      std::string suffix;
+      for (int value = i, j = 0; j < 4; ++j, value /= 26)
+        suffix += char('a' + value % 26);
+      history["buf" + suffix] = 100;
+      history["i" + suffix] = 100;
+    }
+    check();
+  }
+
   // Use encoded costs directly to exercise adjacent values at each cutoff.
   std::istringstream boundaries(dictionary({
       {"World", 14657},
