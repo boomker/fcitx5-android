@@ -29,6 +29,16 @@ static void expectOrder(const std::vector<int> &sources, int firstHiddenIndex,
 
 int main() {
     using fcitx::expandedCandidateOrder;
+    // Zero symbol quota: 时间 00:45 | 0时45分 〇时四十五分 ⌚.
+    // The deferred clock has a lower bulk index than the visible Lua tail.
+    const std::vector<int> sparseLua = {-1, 0, -1, -1, -1, -1};
+    const auto isTime = [](int index) { return index >= 2 && index <= 4; };
+    require(expandedCandidateOrder(sparseLua, 1, std::vector<int>{2},
+                                   std::vector<int>{0, 2}, isTime) ==
+            std::vector<int>({3, 4, 1, 5}));
+    // With no visible Lua tail the deferred clock retains its priority.
+    require(expandedCandidateOrder(sparseLua, 1, {}, std::vector<int>{0}, isTime) ==
+            std::vector<int>({1, 2, 3, 4, 5}));
     // A hidden or split run precedes folded symbols, even across a sparse row.
     const std::vector<int> followers = {2, 3};
     const std::vector<int> withSymbols = {-1, -1, -1, -1, 1, 0, -1};

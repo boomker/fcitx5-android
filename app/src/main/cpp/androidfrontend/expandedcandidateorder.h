@@ -44,12 +44,16 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
     order.reserve(total - start);
     // A reserved hint can move ahead of the Lua run. Check the actual row
     // tail so a fully hidden run doesn't jump ahead of deferred symbols.
-    int next = start;
-    if (isLua && start > 0 && start < total &&
-        (visibleIndices.empty() || visibleIndices.back() == start - 1) &&
-        isLua(start - 1)) {
-        while (next < total && !excluded[next] && !grouped[next] && isLua(next)) {
-            order.push_back(next++);
+    const int tail = visibleIndices.empty() ? start - 1 : visibleIndices.back();
+    int luaStart = total;
+    int luaEnd = total;
+    if (isLua && tail >= 0 && tail < total && isLua(tail)) {
+        // A zero symbol quota can leave an earlier symbol hole before the
+        // visible Lua tail. Continue from the actual tail, not that hole.
+        luaStart = std::max(start, tail + 1);
+        luaEnd = luaStart;
+        while (luaEnd < total && !excluded[luaEnd] && !grouped[luaEnd] && isLua(luaEnd)) {
+            order.push_back(luaEnd++);
         }
     }
 
@@ -65,10 +69,10 @@ expandedCandidateOrder(std::span<const int> sources, int firstHiddenIndex,
     }
     // Callers without row order can still use the source's engine position.
     for (int source = 0; source < total; ++source) {
-        if (source < next || excluded[source]) appendGroup(source);
+        if (source < start || excluded[source] || (source >= luaStart && source < luaEnd)) appendGroup(source);
     }
-    for (int index = next; index < total; ++index) {
-        if (excluded[index] || grouped[index]) continue;
+    for (int index = start; index < total; ++index) {
+        if (excluded[index] || grouped[index] || (index >= luaStart && index < luaEnd)) continue;
         order.push_back(index);
         appendGroup(index);
     }
