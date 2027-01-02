@@ -19,6 +19,7 @@ import android.widget.TextView
 import androidx.annotation.Size
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.fxboomk.fcitx5.android.R
@@ -131,7 +132,9 @@ class CandidatesView(
             return
         }
         val version = ++viewportRequestVersion
-        viewportJob = service.lifecycleScope.launch {
+        // Main.immediate can finish a no-op probe before launch returns. Install
+        // the job first so finally cannot be overwritten by a completed job.
+        val job = service.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             var retry = false
             try {
                 val snapshot = fcitx.runOnReady { getCandidateViewportSnapshot(1) }
@@ -160,6 +163,8 @@ class CandidatesView(
                 }
             }
         }
+        viewportJob = job
+        job.start()
     }
 
     /**
