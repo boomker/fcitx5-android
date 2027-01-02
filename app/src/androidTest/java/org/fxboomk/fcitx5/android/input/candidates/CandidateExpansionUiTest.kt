@@ -34,6 +34,7 @@ import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexboxLayoutManager
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.fxboomk.fcitx5.android.R
 import org.fxboomk.fcitx5.android.core.CandidateAction
 import org.fxboomk.fcitx5.android.core.CandidateWord
@@ -207,18 +210,22 @@ class CandidateExpansionUiTest {
             for (floatingMode in listOf(false, true)) {
                 onMain { mode.setValue(if (floatingMode) FloatingCandidatesMode.Always else FloatingCandidatesMode.InputDevice) }
                 instrumentation.waitForIdleSync()
-                session.connection.runImmediately { reset() }
-                instrumentation.waitForIdleSync()
-                onMain { session.editor.setText(""); session.editor.setSelection(0) }
-                instrumentation.waitForIdleSync()
-                session.connection.runImmediately { reset() }
-                instrumentation.waitForIdleSync()
+                session.clearEditor("Rime ni")
+                // First activation may still be deploying schemas. Keys sent
+                // before the schema menu is populated pass through literally.
+                await("Rime schema menu after activation") {
+                    session.connection.runImmediately {
+                        statusArea().any { action ->
+                            action.menu.orEmpty().any { it.name.startsWith("fcitx-rime-schema-") }
+                        }
+                    }
+                }
                 await("cleared Rime editor/native preedit") {
                     session.editor.text.isEmpty() && session.connection.runImmediately {
                         inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
                     }
                 }
-                session.connection.runImmediately {
+                session.runServiceJob {
                     "ni".forEach {
                         sendKey(it.toString(), states = KeyStates.Virtual.states)
                         Log.i("CandidatePerf", "RIME_KEY key=$it ime=${inputMethodEntryCached.uniqueName} " +
@@ -1170,7 +1177,7 @@ class CandidateExpansionUiTest {
                 it.isShown && when (label) {
                     "Caps" -> it.def.viewId == R.id.button_caps
                     "Backspace" -> it.def.viewId == R.id.button_backspace
-                    else -> it is TextKeyView && it.mainText.text.toString() == label
+                    else -> it is TextKeyView && matchesLetterLabel(it, label)
                 }
             }
             if (key == null || !center(key)) return@await false
@@ -1203,6 +1210,9 @@ class CandidateExpansionUiTest {
             touch(down, MotionEvent.ACTION_UP, point[0], point[1])
         }
     }
+
+    private fun matchesLetterLabel(key: TextKeyView, label: String): Boolean =
+        key.mainText.text.toString().let { it == label || (label == "l;" && it == "l") }
 
     @Test
     fun compactLongPressPinsAndDeletesCandidateAfterRelease() = checkCandidatePin(compact = true)
@@ -1285,6 +1295,9 @@ class CandidateExpansionUiTest {
                             labels.any { it.isCandidateFrequencyResetActionText() } &&
                             session.inputView.context.getString(R.string.block_candidate) in labels
                     }
+                    // The popup can expose its final accessibility bounds
+                    // before its animated list reaches the touch position.
+                    instrumentation.uiAutomation.waitForIdle(300, 3_000)
                     tapMenuAction(label)
                     await("closed $label menu") { session.ordinaryMenu() == null }
                 }
@@ -1319,7 +1332,9 @@ class CandidateExpansionUiTest {
                     }
                     val unpin = session.inputView.context.getString(R.string.unpin_candidate)
                     pressAndTap(word, unpin)
-                    await("restored original order after unpinning $word") {
+                    await("restored original order after unpinning $word", diagnostics = {
+                        "first=$first, pins=${pins.length()}, ${session.luaDiagnostics()}"
+                    }) {
                         session.isLuaRowReady() && session.visibleTexts().first() == first && pins.length() == 0L
                     }
                     session.connection.runImmediately { reloadPinyinCustomPhrase() }
@@ -1805,7 +1820,12 @@ class CandidateExpansionUiTest {
     }
 
     @Test
-    fun incompleteShuangpinKeepsLuaCandidatesTogetherAcrossExpansion() {
+    fun incompleteShuangpinKeepsLuaCandidatesTogetherAcrossExpansion() = checkLuaExpansion(-1)
+
+    @Test
+    fun zeroSymbolQuotaKeepsLuaCandidatesTogetherAcrossExpansion() = checkLuaExpansion(0)
+
+    private fun checkLuaExpansion(symbolQuota: Int) {
         val ime = "shuangpin-xiaohe"
         withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", prepare = { connection ->
             connection.runImmediately {
@@ -1818,6 +1838,7 @@ class CandidateExpansionUiTest {
                     getOrCreate("SymbolsEnabled").value = "True"
                     getOrCreate("FoldSymbolCandidates").value = "True"
                     getOrCreate("PartialSpLength").value = "2"
+                    getOrCreate("FirstPageSymbolQuota").value = symbolQuota.toString()
                     getOrCreate("PinyinAnnotation").value = "Do not show"
                 })
             }
@@ -1881,9 +1902,19 @@ class CandidateExpansionUiTest {
                                 lua.map { it.text }, combined.drop(first).take(3).map { it.text })
                             assertEquals(diagnostics, combined.size, combined.map { it.nativeIndex }.distinct().size)
                         }
-                        session.expandedHolder(expanded, lua.last().text)
+                        val lastLua = lua.last()
+                        val lastOnRow = onMainValue { session.visibleHolders().any {
+                            it.candidate.nativeIndex == lastLua.nativeIndex && it.text == lastLua.text
+                        } }
+                        if (!lastOnRow) session.expandedHolder(expanded, lastLua.text)
                         session.capture("lua-$keys-$width.png")
-                        session.expectCommit(lua.last().text, session.expandedHolder(expanded, lua.last().text).itemView)
+                        if (lastOnRow) {
+                            session.expectCommit(lastLua.text) {
+                                if (!session.isPinRowReady()) null else session.visibleHolders().firstOrNull {
+                                    it.candidate.nativeIndex == lastLua.nativeIndex && it.text == lastLua.text
+                                }?.itemView
+                            }
+                        } else session.expectCommit(lastLua.text, session.expandedHolder(expanded, lastLua.text).itemView)
                     }
                 }
             } finally {
@@ -1963,7 +1994,9 @@ class CandidateExpansionUiTest {
                     session.editor.text.toString() == "cu*m" && "custom" in session.visibleTexts()
                 }
                 assertFalse(session.connection.runImmediately { getCandidates(0, 256).any { it.text == "customer" } })
-                session.expectCommit("custom", session.visibleHolders().first { it.text == "custom" }.itemView)
+                session.expectCommit("custom") {
+                    session.visibleHolders().firstOrNull { it.text == "custom" }?.itemView
+                }
 
                 // Exercise the real TextKeyboard.onAction Caps transformation.
                 session.type("cu")
@@ -2115,7 +2148,7 @@ class CandidateExpansionUiTest {
                 await("active $ime") { connection.runImmediately { inputMethodEntryCached.uniqueName } == ime }
             }) { session ->
                 fun tapRow(keys: String): List<String> {
-                    session.connection.runImmediately { reset() }
+                    session.runServiceJob { reset() }
                     instrumentation.waitForIdleSync()
                     onMain { session.editor.setText("") }
                     await("cleared composition before $keys") {
@@ -2535,23 +2568,22 @@ class CandidateExpansionUiTest {
                         // The floating view ignores clicks while applying a new
                         // viewport. Wait for the final binding before tapping it.
                         if (useFloating) {
-                            val floating = session.floatingView()
                             val applying = CandidatesView::class.java.getDeclaredField("viewportApplying")
                                 .apply { isAccessible = true }
                             val job = CandidatesView::class.java.getDeclaredField("viewportJob")
                                 .apply { isAccessible = true }
-                            await("clickable floating gets candidate") {
-                                !applying.getBoolean(floating) && job.get(floating) == null &&
-                                    firstPageTexts().firstOrNull() == "gets" &&
-                                    session.floatingUi(floating).root.getChildAt(0)?.isShown == true
+                            session.expectCommit("gets") {
+                                val floating = session.floatingView()
+                                if (applying.getBoolean(floating) || job.get(floating) != null ||
+                                    firstPageTexts().firstOrNull() != "gets") null
+                                else session.floatingUi(floating).root.getChildAt(0)?.takeIf { it.isShown }
+                            }
+                        } else {
+                            session.expectCommit("gets") {
+                                if (!session.isPinRowReady()) null
+                                else session.visibleHolders().firstOrNull { it.text == "gets" }?.itemView
                             }
                         }
-                        lateinit var choice: View
-                        onMain {
-                            choice = if (useFloating) session.floatingUi(session.floatingView()).root.getChildAt(0)
-                            else session.visibleHolders().first { it.text == "gets" }.itemView
-                        }
-                        session.expectCommit("gets", choice)
                     } finally {
                         onMain { keyboardWindow.switchLayout(TextKeyboard.Name, remember = false) }
                     }
@@ -2640,6 +2672,426 @@ class CandidateExpansionUiTest {
         }
     }
 
+
+    @Test
+    fun observingQueuedServiceWorkDoesNotStartItAheadOfEarlierKeys() = runBlocking {
+        // The service alone may start the lazy job when it reaches the
+        // head of the queue. Start the observer synchronously so that a
+        // premature start is observable before the dispatcher runs the job.
+        val queued = launch(start = CoroutineStart.LAZY) { }
+        val observer = launch(start = CoroutineStart.UNDISPATCHED) { awaitServiceJob(queued) }
+        try {
+            assertFalse("Waiting bypassed the service queue", queued.isActive)
+            assertFalse(observer.isCompleted)
+            queued.start()
+            observer.join()
+            assertTrue(queued.isCompleted && !queued.isCancelled)
+        } finally {
+            queued.cancel()
+        }
+    }
+
+    private suspend fun awaitServiceJob(job: Job) {
+        // join() would start a LAZY job ahead of the service queue consumer.
+        val done = CompletableDeferred<Unit>()
+        job.invokeOnCompletion { cause ->
+            if (cause == null) done.complete(Unit) else done.completeExceptionally(cause)
+        }
+        withTimeout(10_000) { done.await() }
+    }
+
+    @Test
+    fun candidateFixtureTracksTheAttachedViewAfterAnEditorRefresh() = withEditor { session ->
+        val previous = session.inputView
+        onMain {
+            FcitxInputMethodService::class.java.getDeclaredMethod("refreshViewsForFontChange")
+                .apply { isAccessible = true }.invoke(previous.service)
+        }
+        await("replacement input view") { previous.service.inputView !== previous }
+        onMain {
+            assertTrue("The fixture must resolve the attached input view",
+                session.inputView === previous.service.inputView)
+            assertTrue("The fixture must resolve the replacement candidate row",
+                session.row.isAttachedToWindow)
+        }
+        session.type("ni")
+        // The first layout can still contain the row for "n". Pin both the
+        // text and native index from the completed "ni" viewport.
+        session.awaitLuaRow("ni after editor refresh")
+        val first = onMainValue { session.visibleHolders().first().candidate }
+        session.expectCommit(first.text) {
+            if (!session.isPinRowReady()) null
+            else session.visibleHolders().firstOrNull {
+                it.text == first.text && it.candidate.nativeIndex == first.nativeIndex
+            }?.itemView
+        }
+    }
+
+    @Test
+    fun rapidInputResetAndEditorChangesKeepSingleCandidateCommits() = withEditor { first ->
+        val host = first.editor.context as GestureEditingTestActivity
+        val secondEditor = onMainValue {
+            EditText(host).apply {
+                id = View.generateViewId()
+                inputType = InputType.TYPE_CLASS_TEXT
+                imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            }
+        }
+        for (round in 0 until 8) {
+            val editor = if (round % 2 == 0) first.editor else secondEditor
+            onMain {
+                host.setContentView(editor)
+                editor.requestFocus()
+                host.getSystemService(InputMethodManager::class.java).showSoftInput(editor, 0)
+            }
+            await("active editor $round") {
+                runningService()?.currentInputEditorInfo?.fieldId == editor.id && editor.hasWindowFocus()
+            }
+            val current = UiSession(first.connection, editor, requireNotNull(runningService()))
+            current.type(if (round % 2 == 0) "ni" else "hao")
+            current.awaitLuaRow("editor $round")
+            val word = onMainValue { current.visibleTexts().first() }
+            current.expectCommit(word) {
+                if (!current.isPinRowReady()) null
+                else current.visibleHolders().firstOrNull { it.text == word }?.itemView
+            }
+            assertTrue(current.connection.runImmediately { clientPreeditCached.isEmpty() })
+        }
+    }
+
+    @Test
+    fun ziguangDefaultSymbolQuotaKeepsLearnedCompletionExpandable() {
+        val ime = "shuangpin-ziguang"
+        val mode = AppPrefs.getInstance().candidates.mode
+        val previousMode = mode.getValue()
+        val previousLayout = ShuangpinKeyboardLayouts.read(ime)
+        try {
+            onMain {
+                mode.setValue(FloatingCandidatesMode.Disabled)
+                ShuangpinKeyboardLayouts.write(ime, ShuangpinKeyboardLayout.Full)
+            }
+            withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", allowLearning = true, prepare = { connection ->
+                connection.runImmediately {
+                    val enabled = enabledIme().map { it.uniqueName }
+                    if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                    activateIme(ime)
+                    setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                        getOrCreate("FirstPageSymbolQuota").value = "-1"
+                        getOrCreate("EnglishLongWordCandidateLimit").value = "3"
+                        getOrCreate("SpellEnabled").value = "True"
+                        getOrCreate("Learning").value = "True"
+                        getOrCreate("Prediction").value = "False"
+                    })
+                }
+            }) { session ->
+                fun chooseBuffer() {
+                    if (onMainValue { session.visibleHolders().any { it.text == "buffer" } }) {
+                        session.expectCommit("buffer") {
+                            if (!session.isPinRowReady()) null
+                            else session.visibleHolders().firstOrNull { it.text == "buffer" }?.itemView
+                        }
+                    } else {
+                        val expanded = session.expand()
+                        session.expectCommit("buffer", session.expandedHolder(expanded, "buffer").itemView)
+                    }
+                }
+                repeat(10) {
+                    session.type("buffer")
+                    session.awaitLuaRow("Ziguang buffer learning $it")
+                    chooseBuffer()
+                }
+                session.type("buff")
+                session.awaitLuaRow("Ziguang default quota")
+                val all = session.connection.runImmediately {
+                    getCandidates(0, getCandidateViewportSnapshot(1).total).toList()
+                }
+                assertEquals(1, all.count { it.text == "buffer" })
+                chooseBuffer()
+                assertEquals("-1", session.connection.runImmediately {
+                    getImConfig(ime)["cfg"]["FirstPageSymbolQuota"].value
+                })
+            }
+        } finally {
+            onMain { mode.setValue(previousMode); ShuangpinKeyboardLayouts.write(ime, previousLayout) }
+        }
+    }
+
+    /** Host runs train/reload in separate processes on an isolated, backed-up device. */
+    @Test
+    fun learnedEnglishPrefixesSurviveRealSelectionAndProcessRestart() {
+        val args = InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue("Requires isolated history and host process restart",
+            args.getString("englishPrefixIsolated") == "true")
+        val ime = args.getString("englishPrefixIme") ?: "pinyin"
+        val phase = args.getString("englishPrefixPhase") ?: "train"
+        val compact = args.getString("englishPrefixLayout") == "18"
+        val physical = args.getString("englishPrefixTouch") == "true"
+        val prefs = AppPrefs.getInstance()
+        val originalLayout = ShuangpinKeyboardLayouts.read(ime)
+        val originalMode = prefs.candidates.mode.getValue()
+        val originalUppercase = prefs.keyboard.keepLettersUppercase.getValue()
+        val originalCustom = org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore.load()
+        val custom = ime == "shuangpin-custom"
+        try {
+            if (custom) {
+                val text = instrumentation.context.assets.open("learned-english/shoudao.ini").bufferedReader().use { it.readText() }
+                org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore.save(
+                    org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeCodec.parseSpDat(text).copy(id = "custom")
+                ).getOrThrow()
+            }
+            onMain {
+                prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
+                prefs.keyboard.keepLettersUppercase.setValue(false)
+                ShuangpinKeyboardLayouts.write(ime, if (compact) ShuangpinKeyboardLayout.Compact18 else ShuangpinKeyboardLayout.Full)
+            }
+            withEditor(extraConfigFile = "config/conf/pinyin/$ime.conf", allowLearning = true, prepare = { connection ->
+                connection.runImmediately {
+                    val available = availableIme().map { it.uniqueName }
+                    println("ENGLISH_PREFIX_AVAILABLE=$available")
+                    assertTrue("Product has no $ime entry: $available", ime in available)
+                    val enabled = enabledIme().map { it.uniqueName }
+                    if (ime !in enabled) setEnabledIme((enabled + ime).toTypedArray())
+                    activateIme(ime)
+                    setImConfig(ime, getImConfig(ime)["cfg"].apply {
+                        mapOf("Learning" to "True", "SpellEnabled" to "True", "Prediction" to "False",
+                            "PageSize" to "7", "EnglishLongWordCandidateLimit" to "3",
+                            "FirstPageSymbolQuota" to "0",
+                            "PreeditMode" to "Composing pinyin", "PinyinInPreedit" to "False",
+                            "PartialSpLength" to "0").forEach { (key, value) -> getOrCreate(key).value = value }
+                    })
+                    setGlobalConfig(RawConfig().apply {
+                        getOrCreate("Behavior").getOrCreate("AllowInputMethodForPassword").value = "True"
+                    })
+                    assertEquals(ime, currentIme().uniqueName)
+                    assertEquals("0", getImConfig(ime)["cfg"]["FirstPageSymbolQuota"].value)
+                }
+            }) { session ->
+                if (phase == "inventory") return@withEditor
+                try {
+                val baseline = File(context.cacheDir, "english-prefix-private-$ime-$compact.txt")
+                val prefixes = listOf("b", "bu", "buf", "buff", "buffe", "buffer")
+                fun setting(key: String, value: String) = session.runServiceJob {
+                    reset()
+                    setImConfig(ime, getImConfig(ime)["cfg"].apply { getOrCreate(key).value = value })
+                }
+                fun compose(keys: String, touchKeys: Boolean = physical): List<CandidateWord> {
+                    onMain { session.wm.attachWindow(KeyboardWindow) }
+                    // The native-key branch calls type(), which prepares the editor itself.
+                    if (touchKeys) session.clearEditor(keys)
+                    if (touchKeys) keys.forEach { letter ->
+                        onMain {
+                            val label = if (compact) Shuangpin18Keys.groups.single { letter in it } else letter.toString()
+                            val key = session.inputView.allViews.filterIsInstance<TextKeyView>().single {
+                                it.isShown && matchesLetterLabel(it, label)
+                            }
+                            val bounds = Rect()
+                            assertTrue(key.getLocalVisibleRect(bounds))
+                            val location = IntArray(2).also(key::getLocationOnScreen)
+                            bounds.set(location[0], location[1], location[0] + key.width, location[1] + key.height)
+                            println("ENGLISH_PREFIX_KEY label=$label bounds=$bounds")
+                        }
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        session.pressLetterKey(if (compact) Shuangpin18Keys.groups.single { letter in it } else letter.toString())
+                        println("ENGLISH_PREFIX_INJECT_NS " + (SystemClock.elapsedRealtimeNanos() - start))
+                    } else session.type(keys) {
+                        val mode = Shuangpin18Keys.modeAction(compact)
+                        if (ime != "pinyin") { sendKey(mode.sym, mode.states); sendKey(mode.sym, mode.states, up = true) }
+                        keys.forEach { letter ->
+                            if (compact) {
+                                val group = Shuangpin18Keys.groups.indexOfFirst { letter in it }
+                                sendKey(0x0200E000 + group, KeyStates.Virtual.states)
+                                sendKey(0x0200E000 + group, KeyStates.Virtual.states, up = true)
+                            } else { sendKey(letter.toString(), states = KeyStates.Virtual.states) }
+                        }
+                    }
+                    session.runServiceJob { }
+                    println("ENGLISH_PREFIX_BEFORE_ROW code=" + keys + " touch=" + touchKeys + " state=" + session.connection.runImmediately { currentIme().uniqueName + ":" + clientPreeditCached + ":" + getCandidateViewportSnapshot(1) })
+                    try {
+                        session.awaitLuaRow(keys)
+                    } catch (failure: Throwable) {
+                        session.capture("english-prefix-failure.png")
+                        println("ENGLISH_PREFIX_FAILURE " + session.luaDiagnostics())
+                        throw failure
+                    }
+                    await("editor mirrors complete native preedit for $keys", { session.editor.text.toString() + " " + session.luaDiagnostics() }) {
+                        val preedit = session.connection.runImmediately { clientPreeditCached.toString() }
+                        session.editor.text.toString() == preedit &&
+                            (!touchKeys || preedit.count { it != ' ' } == keys.length)
+                    }
+                    return session.connection.runImmediately {
+                        val snapshot = getCandidateViewportSnapshot(1)
+                        getCandidates(0, snapshot.total).toList().also {
+                            println("ENGLISH_PREFIX phase=$phase ime=$ime compact=$compact code=$keys " +
+                                "preedit=$clientPreeditCached viewport=$snapshot candidates=${it.map { c -> c.nativeIndex to c.text }}")
+                        }
+                    }
+                }
+                fun english(words: List<CandidateWord>) = words.filter { it.text.isNotEmpty() && it.text.all { c -> c in 'a'..'z' } }
+                fun record(stage: String) {
+                    for (keys in prefixes) {
+                        val words = english(compose(keys))
+                        assertTrue("duplicate buffer", words.count { it.text == "buffer" } <= 1)
+                        assertTrue("completion quota $keys", words.count { it.text.length > keys.length } <= 3)
+                        if (keys.length < 3) assertTrue(words.none { it.text == "buffer" })
+                        else if (stage != "cold") {
+                            assertEquals("learned prefix $keys $words", "buffer", words.first().text)
+                            assertTrue("buffer must be visible on first row", onMainValue { "buffer" in session.visibleTexts() })
+                        }
+                        if (physical && keys in listOf("buf", "buffe", "buffer")) {
+                            session.capture("english-prefix-$ime-$compact-$stage-$keys-row.png")
+                            val expanded = session.expand()
+                            println("ENGLISH_PREFIX_EXPANDED $stage $keys ${session.luaDiagnostics(expanded)}")
+                            session.capture("english-prefix-$ime-$compact-$stage-$keys-expanded.png")
+                        }
+                    }
+                }
+                fun select(code: String, word: String, count: Int = 1, touchSelection: Boolean = physical) {
+                    repeat(count) { iteration ->
+                        val list = compose(code, touchSelection)
+                        val target = list.singleOrNull { it.text == word }
+                        assertNotNull("$code must offer $word: $list", target)
+                        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+                        val commits = CopyOnWriteArrayList<String>()
+                        try {
+                            val flow = session.connection.runImmediately { eventFlow }
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                flow.filterIsInstance<FcitxEvent.CommitStringEvent>().collect { commits.add(it.data.text) }
+                            }
+                            if (touchSelection) {
+                                var click: View? = null
+                                await("bound $word candidate", { session.luaDiagnostics() }) {
+                                    if (!session.isPinRowReady()) return@await false
+                                    click = session.visibleHolders().singleOrNull {
+                                        it.text == word && it.candidate.nativeIndex == target!!.nativeIndex
+                                    }?.itemView
+                                    click != null || session.isPinRowReady()
+                                }
+                                if (click == null) {
+                                    val expanded = session.expand()
+                                    click = session.expandedHolder(expanded, word).itemView
+                                }
+                                val bounds = Rect()
+                                var previousBounds: Rect? = null
+                                await("stable screen bounds for $word", { session.luaDiagnostics() }) {
+                                    val view = requireNotNull(click)
+                                    if (!view.isShown || view.isLayoutRequested || !view.getLocalVisibleRect(bounds) ||
+                                        bounds != Rect(0, 0, view.width, view.height)) return@await false
+                                    val location = IntArray(2).also(view::getLocationOnScreen)
+                                    bounds.set(location[0], location[1], location[0] + view.width, location[1] + view.height)
+                                    val stable = previousBounds == bounds
+                                    previousBounds = Rect(bounds)
+                                    stable
+                                }
+                                println("ENGLISH_PREFIX_TOUCH candidate=$word native=${target!!.nativeIndex} bounds=$bounds")
+                                val down = SystemClock.uptimeMillis()
+                                touch(down, MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY())
+                                touch(down, MotionEvent.ACTION_UP, bounds.centerX(), bounds.centerY())
+                            } else session.runServiceJob { assertTrue(select(target!!.nativeIndex)) }
+                            await("single finished $word commit", { "editor=${session.editor.text} commits=$commits ${session.luaDiagnostics()}" }) {
+                                session.editor.text.toString() == word && commits.toList() == listOf(word) &&
+                                    BaseInputConnection.getComposingSpanStart(session.editor.text) == -1 &&
+                                    BaseInputConnection.getComposingSpanEnd(session.editor.text) == -1 &&
+                                    session.connection.runImmediately { clientPreeditCached.isEmpty() }
+                            }
+                            println("ENGLISH_PREFIX_SELECTED $ime $code $word $iteration commits=$commits composition=empty")
+                        } finally { scope.cancel() }
+                    }
+                }
+                // Validate actual decoded readings, not only the requested scheme name.
+                if (ime != "pinyin" && !compact) {
+                    setting("PinyinInPreedit", "True")
+                    val profile = if (ime == "shuangpin") "ziranma" else ime.removePrefix("shuangpin-")
+                    val mappings = instrumentation.context.assets.open("learned-english/profiles.tsv")
+                        .bufferedReader().use { it.readLines() }.map { it.split('\t') }.filter { it[0] == profile }
+                    assertTrue(mappings.isNotEmpty())
+                    for ((_, code, expected) in mappings) {
+                        compose(code, false)
+                        assertEquals("loaded mapping $ime $code", expected, session.connection.runImmediately { clientPreeditCached.toString() })
+                        println("ENGLISH_PREFIX_MAPPING $ime $code=$expected")
+                    }
+                    setting("PinyinInPreedit", "False")
+                }
+                fun privateWords(flag: CapabilityFlag): String {
+                    val inputType = onMainValue { session.editor.inputType }
+                    val options = onMainValue { session.editor.imeOptions }
+                    fun editorPrivacy(type: Int, imeOptions: Int, expected: CapabilityFlag?) {
+                        onMain {
+                            session.editor.setRawInputType(type)
+                            session.editor.imeOptions = imeOptions
+                            context.getSystemService(InputMethodManager::class.java).restartInput(session.editor)
+                        }
+                        instrumentation.waitForIdleSync()
+                        await("actual editor privacy $expected", { runningService()?.currentInputEditorInfo.toString() }) {
+                            val info = runningService()?.currentInputEditorInfo ?: return@await false
+                            info.inputType == type && ((info.imeOptions xor imeOptions) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+                        }
+                        session.runServiceJob {
+                            val flags = CapabilityFlags.fromEditorInfo(requireNotNull(runningService()?.currentInputEditorInfo))
+                            if (expected != null) assertTrue(flags.has(expected))
+                            setCapFlags(CapabilityFlags(flags.flags or CapabilityFlag.ClientSideInputPanel.flag))
+                            activateIme(ime)
+                        }
+                    }
+                    println("ENGLISH_PREFIX_PRIVATE " + flag)
+                    editorPrivacy(
+                        if (flag == CapabilityFlag.Password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else inputType,
+                        if (flag == CapabilityFlag.Sensitive) options or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING else options,
+                        flag,
+                    )
+                    return try {
+                        prefixes.joinToString("\n") { code -> english(compose(code, false)).map { it.text }.toString() }.also {
+                            select("buffer", "buffer", touchSelection = false)
+                        }
+                    } finally { editorPrivacy(inputType, options, null) }
+                }
+                if (phase == "train") {
+                    record("cold")
+                    baseline.writeText(listOf(CapabilityFlag.Sensitive, CapabilityFlag.Password).joinToString("\n---\n") { privateWords(it) })
+                    select("buffer", "buffer", 10)
+                    record("learned")
+                    for (code in listOf("buf", "buff", "buffe")) select(code, "buffer")
+                    select("class", "class", 20)
+                    select("classic", "classic", 10)
+                } else record("reload")
+                setting("EnglishLongWordCandidateLimit", "1")
+                val classWords = english(compose("class"))
+                assertEquals(1, classWords.count { it.text == "class" })
+                assertEquals(1, classWords.count { it.text == "classic" })
+                assertEquals(1, classWords.count { it.text.length > 5 })
+                assertTrue(classWords.none { it.text == "classes" })
+                if (phase == "train") select("class", "classic")
+                setting("EnglishLongWordCandidateLimit", "0")
+                for (code in prefixes) assertTrue(english(compose(code, false)).none { it.text.length > code.length })
+                setting("EnglishLongWordCandidateLimit", "3")
+                val private = listOf(CapabilityFlag.Sensitive, CapabilityFlag.Password).joinToString("\n---\n") { privateWords(it) }
+                assertEquals("Sensitive/Password must not expose learned history", baseline.readText(), private)
+                setting("SpellEnabled", "False")
+                for (code in prefixes) assertTrue(compose(code, false).none { it.text in listOf("buffer", "buffet", "bug") })
+                session.connection.runImmediately { reset(); save() }
+                println("ENGLISH_PREFIX_PHASE_OK $phase $ime $compact touch=$physical")
+                } catch (failure: Throwable) {
+                    session.capture("english-prefix-failure.png")
+                    println("ENGLISH_PREFIX_FAILURE " + session.luaDiagnostics())
+                    throw failure
+                }
+            }
+        } finally {
+            onMain {
+                ShuangpinKeyboardLayouts.write(ime, originalLayout)
+                prefs.candidates.mode.setValue(originalMode)
+                prefs.keyboard.keepLettersUppercase.setValue(originalUppercase)
+            }
+            if (custom) org.fxboomk.fcitx5.android.data.pinyin.CustomShuangpinSchemeStore.save(originalCustom).getOrThrow()
+        }
+    }
+
+    private fun <T> onMainValue(block: () -> T): T {
+        var value: T? = null
+        onMain { value = block() }
+        @Suppress("UNCHECKED_CAST")
+        return value as T
+    }
+
     private fun withEditor(
         extraConfigFile: String? = null,
         allowLearning: Boolean = false,
@@ -2710,15 +3162,11 @@ class CandidateExpansionUiTest {
             // Scheme activation and preparation can change toolbarHeight, which posts
             // a theme-driven InputView replacement. Capture the final attached view.
             instrumentation.waitForIdleSync()
-            val inputView = requireNotNull(activeService.inputView)
-            val wm = windowManager(activeService)
-            lateinit var row: RecyclerView
+            session = UiSession(connection, editor, activeService)
+            requireNotNull(session).runServiceJob { }
             onMain {
-                wm.attachWindow(KeyboardWindow)
-                row = inputView.allViews.filterIsInstance<RecyclerView>()
-                    .first { it.adapter is HorizontalCandidateViewAdapter }
+                requireNotNull(session).wm.attachWindow(KeyboardWindow)
             }
-            session = UiSession(connection, editor, inputView, row, wm)
             body(requireNotNull(session))
         } finally {
             try {
@@ -2759,27 +3207,55 @@ class CandidateExpansionUiTest {
     private inner class UiSession(
         val connection: FcitxConnection,
         val editor: EditText,
-        val inputView: InputView,
-        val row: RecyclerView,
-        val wm: InputWindowManager,
+        private val service: FcitxInputMethodService,
     ) {
+        // Editor restarts and queued theme/font updates may replace these views.
+        // Resolve the current surface together with the holder on main.
+        val inputView: InputView get() = requireNotNull(service.inputView)
+        val row: RecyclerView get() = inputView.allViews.filterIsInstance<RecyclerView>()
+            .first { it.adapter is HorizontalCandidateViewAdapter }
+        val wm: InputWindowManager get() = windowManager(service)
         private var originalRowParams: LinearLayout.LayoutParams? = null
+        private var constrainedRow: RecyclerView? = null
 
-        fun type(keys: String, sendKeys: suspend FcitxAPI.(String) -> Unit = { text ->
-            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
-        }) {
-            connection.runImmediately { reset() }
+        fun runServiceJob(block: suspend FcitxAPI.() -> Unit) {
+            lateinit var job: Job
+            onMain { job = service.postFcitxJob(block) }
+            runBlocking { awaitServiceJob(job) }
+        }
+
+        fun clearEditor(keys: String) {
+            runServiceJob { reset() }
             instrumentation.waitForIdleSync()
-            onMain { editor.setText(""); editor.setSelection(0) }
+            // setText() implicitly restarts input. Make the restart explicit
+            // and wait for its new connection before queuing the next keys.
+            val previous = onMainValue {
+                val old = service.currentInputConnection
+                editor.text.clear()
+                editor.setSelection(0)
+                editor.context.getSystemService(InputMethodManager::class.java).restartInput(editor)
+                old
+            }
+            await("new input connection before $keys", { editorDiagnostics() }) {
+                service.currentInputEditorInfo?.fieldId == editor.id &&
+                    service.currentInputConnection?.let { it !== previous } == true
+            }
+            // onStartInput schedules focus(false/true) on the service queue.
+            // The main looper can go idle while these jobs are still pending.
+            runServiceJob { reset() }
             instrumentation.waitForIdleSync()
-            connection.runImmediately { reset() }
-            instrumentation.waitForIdleSync()
-            await("cleared editor/native preedit", diagnostics = { editorDiagnostics() }) {
+            await("cleared editor/native preedit before $keys", diagnostics = { editorDiagnostics() }) {
                 editor.text.isEmpty() && connection.runImmediately {
                     inputPanelCached.preedit.isEmpty() && clientPreeditCached.isEmpty()
                 }
             }
-            connection.runImmediately { sendKeys(keys) }
+        }
+
+        fun type(keys: String, sendKeys: suspend FcitxAPI.(String) -> Unit = { text ->
+            text.forEach { sendKey(it.toString(), states = KeyStates.Virtual.states) }
+        }) {
+            clearEditor(keys)
+            runServiceJob { sendKeys(keys) }
             await("visible candidate presentation", diagnostics = { rowDiagnostics() }) {
                 if (AppPrefs.getInstance().candidates.mode.getValue() == FloatingCandidatesMode.Always) {
                     val floating = floatingView()
@@ -2818,7 +3294,7 @@ class CandidateExpansionUiTest {
         fun constrainRow(width: Int) {
             onMain {
                 val params = row.layoutParams as LinearLayout.LayoutParams
-                if (originalRowParams == null) originalRowParams = params
+                if (originalRowParams == null) { originalRowParams = params; constrainedRow = row }
                 row.layoutParams = LinearLayout.LayoutParams(params).apply { this.width = width; weight = 0f }
                 row.requestLayout()
             }
@@ -2828,7 +3304,7 @@ class CandidateExpansionUiTest {
         }
 
         fun restoreRow() {
-            originalRowParams?.let { row.layoutParams = it; row.requestLayout() }
+            originalRowParams?.let { params -> constrainedRow?.let { it.layoutParams = params; it.requestLayout() } }
         }
 
         fun visibleHolders(): List<CandidateViewHolder> {
@@ -2962,10 +3438,9 @@ class CandidateExpansionUiTest {
             }
         }
 
-        private val component by lazy {
+        private val component get() =
             InputView::class.java.getDeclaredField("horizontalCandidate").apply { isAccessible = true }
                 .get(inputView) as HorizontalCandidateComponent
-        }
 
         // onSizeChanged posts the viewport probe. A completed layout can still present the old width.
         private val completedGeometry = HorizontalCandidateComponent::class.java
@@ -3005,6 +3480,7 @@ class CandidateExpansionUiTest {
             "${rowDiagnostics()}, actual=${visibleHolders().map { it.candidate.nativeIndex }}, " +
                 "presented=${component.expandedCandidateRow.replayCache.lastOrNull()}, " +
                 "geometry=${completedGeometry.get(component)}, current=${completedSource.get(component) === currentSource.get(component)}, " +
+                "applying=${viewportApplying.getBoolean(component)}, inputVersion=${inputVersion.getLong(component)}, completedVersion=${completedVersion.getLong(component)}, " +
                 "offset=${expanded?.adapter?.offset}, items=${expanded?.adapter?.snapshot()?.items?.take(10)?.map { it.nativeIndex to it.text }}"
 
         fun rowDiagnostics(): String =
@@ -3014,6 +3490,7 @@ class CandidateExpansionUiTest {
 
         private fun editorDiagnostics(): String =
             "text=${editor.text}, selection=${editor.selectionStart}..${editor.selectionEnd}, " +
+                "editor=${editor.id}, serviceEditor=${service.currentInputEditorInfo?.fieldId}, inputConnection=${System.identityHashCode(service.currentInputConnection)}, " +
                 "composing=${BaseInputConnection.getComposingSpanStart(editor.text)}.." +
                 BaseInputConnection.getComposingSpanEnd(editor.text)
     }

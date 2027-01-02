@@ -40,6 +40,7 @@ import org.fxboomk.fcitx5.android.core.FcitxEvent
 import org.fxboomk.fcitx5.android.core.FormattedText
 import org.fxboomk.fcitx5.android.core.InputMethodEntry
 import org.fxboomk.fcitx5.android.daemon.FcitxConnection
+import org.fxboomk.fcitx5.android.data.prefs.AppPrefs
 import org.fxboomk.fcitx5.android.data.theme.Theme
 import org.fxboomk.fcitx5.android.data.theme.ThemePreset
 import org.fxboomk.fcitx5.android.input.BaseInputView
@@ -481,6 +482,8 @@ class CandidateSymbolPopupTest {
     fun longCandidateKeepsItsLastCharacterAndActionsReachableInAWideCard() = withSession { session ->
         val candidate = "中华人民共和国".repeat(5) + "〇𳑹"
         session.onMain {
+            session.connection.candidateText = candidate
+            session.connection.actions = emptyArray()
             session.input.bindCandidateGesture(session.anchor, 2, candidate)
         }
         session.open()
@@ -936,10 +939,22 @@ class CandidateSymbolPopupTest {
         theme: Theme = ThemePreset.MaterialLight,
         block: (Session) -> Unit
     ) {
-        val activity = instrumentation.startActivitySync(
-            Intent(instrumentation.targetContext, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ) as MainActivity
+        // MainActivity may open a notification permission dialog over the
+        // menu on a fresh install, taking the active accessibility window.
+        val notifications = AppPrefs.getInstance().internal.needNotifications
+        val original = notifications.sharedPreferences.all[notifications.key] as? Boolean
+        val activity = try {
+            instrumentation.runOnMainSync { notifications.setValue(false) }
+            instrumentation.startActivitySync(
+                Intent(instrumentation.targetContext, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ) as MainActivity
+        } finally {
+            instrumentation.runOnMainSync {
+                if (original == null) notifications.sharedPreferences.edit().remove(notifications.key).apply()
+                else notifications.setValue(original)
+            }
+        }
         var session: Session? = null
         try {
             instrumentation.runOnMainSync {
